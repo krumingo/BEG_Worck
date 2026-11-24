@@ -94,7 +94,7 @@
  ],
  "mongo": "local replica set (oplog)",
  "outbound_http": "closed local port",
- "seconds": 28.6,
+ "seconds": 26.4,
  "amount_rows": [
   {
    "mode": "off",
@@ -4461,7 +4461,7 @@
     409
    ],
    "retry_payment_ids": [
-    "75bb745e-8b7c-5c8b-a823-1783dc8618e1"
+    "ab13bd6d-b214-5f0c-b7ff-2c791b01b224"
    ],
    "ledger_rows_added": 1,
    "allocations_added": 1,
@@ -4485,7 +4485,7 @@
     409
    ],
    "retry_payment_ids": [
-    "6d350168-21d3-5140-b84b-28879635a4f2"
+    "0e450b64-06b5-52a8-865f-1a1571bcbc97"
    ],
    "ledger_rows_added": 1,
    "allocations_added": 1,
@@ -4509,7 +4509,7 @@
     409
    ],
    "retry_payment_ids": [
-    "70cb5d92-349c-5499-90ae-aa9006ec3517"
+    "9947782d-32a1-5ed9-9a15-ee571545b60a"
    ],
    "ledger_rows_added": 1,
    "allocations_added": 1,
