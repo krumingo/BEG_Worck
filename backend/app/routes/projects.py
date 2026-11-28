@@ -1020,15 +1020,57 @@ async def get_person(person_id: str, user: dict = Depends(get_current_user)):
     return person
 
 
+# ── BAZA-09 (R112): clients of an object are kept only by the office ──────────
+# R112 (Krum, 28.11.2026): clients / counterparties are created only by Admin, Owner and
+# the Accountant; the same rule applies to CHANGING them (name, VAT number, address, ...
+# land on the invoice: invoice-context, import-client-invoice). The same role list as
+# ``finance_permission`` (clients.py / counterparties.py / finance.py). Refused BEFORE the
+# record is read, so the answer does not depend on whether the id exists. Every change
+# records one canonical AuditEvent (W0-04 ``record_event`` + ``build_event``) with the
+# before/after of the fields that actually changed — written only after the update, so a
+# refused or no-op request leaves no event. The update stays inside the route handler, so the
+# A1 tenant-access guard still sees it. FLOW-010 (clients/contacts), R1 (the data is
+# copied onto invoices).
+CLIENT_WRITE_ROLES = ("Admin", "Owner", "Accountant")
+
+
+def _require_client_write(user: dict) -> None:
+    if user.get("role") not in CLIENT_WRITE_ROLES:
+        raise HTTPException(status_code=403, detail="Insufficient permissions")
+
+
+def _changed_fields(record: dict, update: dict) -> dict:
+    """The fields of ``update`` whose value differs from the stored record."""
+    return {k: v for k, v in update.items() if v != record.get(k)}
+
+
+async def _record_client_change(user: dict, entity_type: str, collection: str, record: dict,
+                                changed: dict) -> None:
+    from app.audit.envelope import ACTOR_HUMAN, RETENTION_R1_CRITICAL_BUSINESS, build_event
+    from app.audit.store import record_event
+    await record_event(db, build_event(
+        tenant_id=user["org_id"], actor_type=ACTOR_HUMAN, actor_id=user["id"],
+        action=entity_type + ".updated", source_flow="FLOW-010",
+        retention_class=RETENTION_R1_CRITICAL_BUSINESS,
+        entity_type=entity_type, entity_id=record["id"],
+        structured_diff={"before": {k: record.get(k) for k in changed}, "after": dict(changed)},
+        effective_role_assignments=[user.get("role") or ""], source_channel="api",
+        tool_or_endpoint="PUT /%s/{id}" % collection))
+
+
 @router.put("/persons/{person_id}")
 async def update_person(person_id: str, data: PersonUpdate, user: dict = Depends(get_current_user)):
-    """Update person"""
+    """Update person (BAZA-09 / R112: Admin, Owner, Accountant only)"""
+    _require_client_write(user)
     person = await _tenant(user).persons.get(person_id)
     if not person:
         raise HTTPException(status_code=404, detail="Person not found")
     update = {k: v.strip() if isinstance(v, str) else v for k, v in data.model_dump().items() if v is not None}
-    update["updated_at"] = datetime.now(timezone.utc).isoformat()
-    await _tenant(user).persons.update_one({"id": person_id}, {"$set": update})
+    changed = _changed_fields(person, update)
+    if changed:
+        await _tenant(user).persons.update_one(
+            {"id": person_id}, {"$set": {**changed, "updated_at": datetime.now(timezone.utc).isoformat()}})
+        await _record_client_change(user, "person", "persons", person, changed)
     return await _tenant(user).persons.get(person_id, {"_id": 0})
 
 
@@ -1142,7 +1184,8 @@ async def get_company(company_id: str, user: dict = Depends(get_current_user)):
 
 @router.put("/companies/{company_id}")
 async def update_company(company_id: str, data: CompanyUpdate, user: dict = Depends(get_current_user)):
-    """Update company"""
+    """Update company (BAZA-09 / R112: Admin, Owner, Accountant only)"""
+    _require_client_write(user)
     company = await _tenant(user).companies.get(company_id)
     if not company:
         raise HTTPException(status_code=404, detail="Company not found")
@@ -1155,8 +1198,11 @@ async def update_company(company_id: str, data: CompanyUpdate, user: dict = Depe
                 update[k] = v.strip()
             else:
                 update[k] = v
-    update["updated_at"] = datetime.now(timezone.utc).isoformat()
-    await _tenant(user).companies.update_one({"id": company_id}, {"$set": update})
+    changed = _changed_fields(company, update)
+    if changed:
+        await _tenant(user).companies.update_one(
+            {"id": company_id}, {"$set": {**changed, "updated_at": datetime.now(timezone.utc).isoformat()}})
+        await _record_client_change(user, "company", "companies", company, changed)
     return await _tenant(user).companies.get(company_id, {"_id": 0})
 
 
