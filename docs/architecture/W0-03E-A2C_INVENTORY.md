@@ -9,15 +9,15 @@
 
 The inventory covers the **whole active backend**, derived from the filesystem rather than a hand-written list: every `app/**/*.py`, `server.py`, and the operator scripts declared in the guard.
 
-* modules inventoried: **243**
-* tenant-owned accesses found: **2209** (1613 reads, 596 writes)
+* modules inventoried: **247**
+* tenant-owned accesses found: **2275** (1652 reads, 623 writes)
 * static guard on the same scope: **0 violation(s)**
 
 ## 2. Classification summary
 
 | class | accesses | reads | writes | meaning |
 | --- | --- | --- | --- | --- |
-| `TENANT_VIEW` | 2007 | 1496 | 511 | none — predicate applied by the access layer |
+| `TENANT_VIEW` | 2073 | 1535 | 538 | none — predicate applied by the access layer |
 | `RAW_SCOPED` | 139 | 73 | 66 | low — predicate present but hand-written |
 | `TENANT_DATABASE` | 24 | 14 | 10 | none — handle is this tenant's own database |
 | `BOUNDARY_CODE` | 7 | 6 | 1 | n/a — this code IS the boundary |
@@ -104,7 +104,7 @@ Migration: `backend/scripts/w0_03e_a2c_settings_identity_migration.py` (dry run 
 
 Ordered by class, then path. Nothing is omitted.
 
-### TENANT_VIEW (2007)
+### TENANT_VIEW (2073)
 
 | path | function | collection | operation | current tenant predicate | risk | action |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -264,14 +264,18 @@ Ordered by class, then path. Nothing is omitted.
 | `app/routes/assets_qr.py` | `resolve_qr()` | `asset_qr_codes` | find_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/routes/assets_qr.py` | `resolve_qr()` | `asset_qr_codes` | update_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/routes/assets_qr.py` | `set_qr_status()` | `asset_qr_codes` | update_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/routes/assets_repairs.py` | `_claim_invoice()` | `invoices` | update_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/routes/assets_repairs.py` | `_custody_to()` | `asset_custody` | insert_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/routes/assets_repairs.py` | `_custody_to()` | `asset_custody` | update_many | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/routes/assets_repairs.py` | `_holder()` | `asset_custody` | find_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/routes/assets_repairs.py` | `_ledger_paid()` | `payment_allocations` | find | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/routes/assets_repairs.py` | `_location_ok()` | `projects` | find_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/routes/assets_repairs.py` | `_location_ok()` | `warehouses` | find_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/routes/assets_repairs.py` | `_other_repair_on_invoice()` | `asset_repairs` | find_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/routes/assets_repairs.py` | `_person_by_id()` | `users` | find_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/routes/assets_repairs.py` | `_release_invoice()` | `invoices` | update_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/routes/assets_repairs.py` | `_repair_or_404()` | `asset_repairs` | find_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/routes/assets_repairs.py` | `_undo_claim()` | `invoices` | update_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/routes/assets_repairs.py` | `_unit_or_404()` | `asset_units` | find_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/routes/assets_repairs.py` | `body()` | `asset_repairs` | find_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/routes/assets_repairs.py` | `body()` | `asset_repairs` | find_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
@@ -333,7 +337,8 @@ Ordered by class, then path. Nothing is omitted.
 | `app/routes/attendance.py` | `get_missing_attendance_today()` | `projects` | find_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/routes/attendance.py` | `get_missing_attendance_today()` | `users` | find_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/routes/attendance.py` | `get_my_attendance_range()` | `attendance_entries` | find | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
-| `app/routes/attendance.py` | `get_my_attendance_today()` | `attendance_entries` | find_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/routes/attendance.py` | `get_my_attendance_today()` | `attendance_entries` | find | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/routes/attendance.py` | `get_my_attendance_today()` | `projects` | find | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/routes/attendance.py` | `get_my_attendance_today()` | `projects` | find | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/routes/attendance.py` | `get_my_notifications()` | `notifications` | count_documents | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/routes/attendance.py` | `get_my_notifications()` | `notifications` | find | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
@@ -396,6 +401,8 @@ Ordered by class, then path. Nothing is omitted.
 | `app/routes/auth.py` | `list_audit_logs()` | `audit_logs` | find | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/routes/auth.py` | `list_feature_flags()` | `feature_flags` | find | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/routes/auth.py` | `list_users()` | `users` | find | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/routes/auth.py` | `toggle_feature_flag()` | `feature_flags` | find | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/routes/auth.py` | `toggle_feature_flag()` | `feature_flags` | find | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/routes/auth.py` | `toggle_feature_flag()` | `feature_flags` | find | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/routes/auth.py` | `toggle_feature_flag()` | `feature_flags` | update_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/routes/billing.py` | `_apply_checkout_completed()` | `billing_checkout_sessions` | update_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
@@ -781,7 +788,7 @@ Ordered by class, then path. Nothing is omitted.
 | `app/routes/hr.py` | `get_employee_calendar()` | `projects` | find_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/routes/hr.py` | `get_employee_calendar()` | `projects` | find_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/routes/hr.py` | `get_employee_dashboard()` | `attendance_entries` | count_documents | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
-| `app/routes/hr.py` | `get_employee_dashboard()` | `attendance_entries` | count_documents | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/routes/hr.py` | `get_employee_dashboard()` | `attendance_entries` | distinct | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/routes/hr.py` | `get_employee_dashboard()` | `attendance_entries` | find | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/routes/hr.py` | `get_employee_dashboard()` | `attendance_entries` | find_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/routes/hr.py` | `get_employee_dashboard()` | `employee_daily_reports` | distinct | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
@@ -1039,12 +1046,12 @@ Ordered by class, then path. Nothing is omitted.
 | `app/routes/ocr_invoice.py` | `review_intake()` | `ocr_invoice_intake` | find_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/routes/ocr_invoice.py` | `review_intake()` | `ocr_invoice_intake` | update_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/routes/ocr_invoice.py` | `upload_invoice()` | `media_files` | insert_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/routes/offer_budget.py` | `body()` | `offer_line_budgets` | update_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/routes/offer_budget.py` | `get_offer_budgets()` | `offer_line_budgets` | find | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/routes/offer_budget.py` | `get_offer_budgets()` | `offers` | find_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/routes/offer_budget.py` | `get_offer_planned_materials()` | `extra_work_drafts` | find | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/routes/offer_budget.py` | `get_offer_planned_materials()` | `offers` | find_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/routes/offer_budget.py` | `get_offer_planned_materials()` | `planned_materials` | find | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
-| `app/routes/offer_budget.py` | `save_offer_budgets()` | `offer_line_budgets` | update_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/routes/offer_budget.py` | `save_offer_budgets()` | `offers` | find_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/routes/offer_versions.py` | `create_offer_version()` | `offer_versions` | insert_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/routes/offer_versions.py` | `create_offer_version()` | `offers` | find_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
@@ -1126,8 +1133,8 @@ Ordered by class, then path. Nothing is omitted.
 | `app/routes/overhead.py` | `delete_overhead_asset()` | `overhead_assets` | find_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/routes/overhead.py` | `delete_overhead_category()` | `overhead_categories` | find_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/routes/overhead.py` | `delete_overhead_cost()` | `overhead_costs` | find_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
-| `app/routes/overhead.py` | `get_dashboard_stats()` | `attendance_entries` | count_documents | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
-| `app/routes/overhead.py` | `get_dashboard_stats()` | `attendance_entries` | count_documents | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/routes/overhead.py` | `get_dashboard_stats()` | `attendance_entries` | distinct | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/routes/overhead.py` | `get_dashboard_stats()` | `attendance_entries` | distinct | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/routes/overhead.py` | `get_dashboard_stats()` | `projects` | aggregate | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/routes/overhead.py` | `get_dashboard_stats()` | `users` | count_documents | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/routes/overhead.py` | `get_dashboard_stats()` | `work_reports` | count_documents | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
@@ -1689,6 +1696,13 @@ Ordered by class, then path. Nothing is omitted.
 | `app/routes/subcontractors.py` | `remove_package_line()` | `subcontractor_package_lines` | delete_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/routes/subcontractors.py` | `remove_package_line()` | `subcontractor_package_lines` | find_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/routes/subcontractors.py` | `remove_package_line()` | `subcontractor_packages` | find_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/routes/technician.py` | `_insert_auto_attendance()` | `attendance_entries` | insert_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/routes/technician.py` | `_write()` | `attendance_entries` | find_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/routes/technician.py` | `_write()` | `employee_daily_reports` | insert_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/routes/technician.py` | `_write()` | `missing_smr` | insert_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/routes/technician.py` | `_write()` | `work_reports` | find_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/routes/technician.py` | `_write()` | `work_reports` | insert_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/routes/technician.py` | `_write()` | `work_reports` | update_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/routes/technician.py` | `add_workers_to_roster()` | `site_daily_rosters` | find_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/routes/technician.py` | `add_workers_to_roster()` | `site_daily_rosters` | find_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/routes/technician.py` | `add_workers_to_roster()` | `site_daily_rosters` | insert_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
@@ -1704,7 +1718,6 @@ Ordered by class, then path. Nothing is omitted.
 | `app/routes/technician.py` | `copy_yesterday_roster()` | `site_daily_rosters` | find_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/routes/technician.py` | `copy_yesterday_roster()` | `site_daily_rosters` | insert_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/routes/technician.py` | `copy_yesterday_roster()` | `site_daily_rosters` | update_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
-| `app/routes/technician.py` | `delete_draft()` | `employee_daily_reports` | delete_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/routes/technician.py` | `delete_draft()` | `employee_daily_reports` | find_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/routes/technician.py` | `get_available_people()` | `employee_profiles` | find | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/routes/technician.py` | `get_available_people()` | `site_daily_rosters` | find | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
@@ -1747,11 +1760,13 @@ Ordered by class, then path. Nothing is omitted.
 | `app/routes/technician.py` | `reject_expense()` | `pending_expenses` | update_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/routes/technician.py` | `remove_worker_from_roster()` | `site_daily_rosters` | find_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/routes/technician.py` | `remove_worker_from_roster()` | `site_daily_rosters` | update_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
-| `app/routes/technician.py` | `remove_worker_with_drafts()` | `attendance_entries` | delete_many | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/routes/technician.py` | `remove_worker_with_drafts()` | `attendance_entries` | find | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/routes/technician.py` | `remove_worker_with_drafts()` | `employee_daily_reports` | count_documents | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
-| `app/routes/technician.py` | `remove_worker_with_drafts()` | `employee_daily_reports` | delete_many | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/routes/technician.py` | `remove_worker_with_drafts()` | `employee_daily_reports` | count_documents | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/routes/technician.py` | `remove_worker_with_drafts()` | `employee_daily_reports` | find | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/routes/technician.py` | `remove_worker_with_drafts()` | `site_daily_rosters` | find_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/routes/technician.py` | `remove_worker_with_drafts()` | `site_daily_rosters` | update_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/routes/technician.py` | `report_auto_presence_enabled()` | `feature_flags` | find_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/routes/technician.py` | `request_equipment()` | `equipment_requests` | insert_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/routes/technician.py` | `roster_suggestions()` | `employee_profiles` | find | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/routes/technician.py` | `roster_suggestions()` | `site_daily_rosters` | find | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
@@ -1762,34 +1777,31 @@ Ordered by class, then path. Nothing is omitted.
 | `app/routes/technician.py` | `save_roster()` | `site_daily_rosters` | find_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/routes/technician.py` | `save_roster()` | `site_daily_rosters` | insert_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/routes/technician.py` | `save_roster()` | `site_daily_rosters` | update_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
-| `app/routes/technician.py` | `save_site_attendance()` | `attendance_entries` | delete_many | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/routes/technician.py` | `save_site_attendance()` | `attendance_entries` | find | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/routes/technician.py` | `save_site_attendance()` | `attendance_entries` | find_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/routes/technician.py` | `save_site_attendance()` | `attendance_entries` | find_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/routes/technician.py` | `save_site_attendance()` | `attendance_entries` | insert_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/routes/technician.py` | `save_site_attendance()` | `attendance_entries` | update_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/routes/technician.py` | `save_site_attendance()` | `attendance_entries` | update_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/routes/technician.py` | `save_site_attendance()` | `site_daily_rosters` | find_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/routes/technician.py` | `save_site_attendance()` | `site_daily_rosters` | find_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/routes/technician.py` | `save_site_attendance()` | `site_daily_rosters` | insert_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/routes/technician.py` | `save_site_attendance()` | `site_daily_rosters` | update_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/routes/technician.py` | `set_report_auto_presence()` | `feature_flags` | update_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/routes/technician.py` | `site_tasks()` | `activity_budgets` | find | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/routes/technician.py` | `site_tasks()` | `extra_work_drafts` | find | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/routes/technician.py` | `site_tasks()` | `missing_smr` | find | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/routes/technician.py` | `site_tasks()` | `offers` | find | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/routes/technician.py` | `site_tasks()` | `smr_analyses` | find | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/routes/technician.py` | `site_tasks()` | `work_sessions` | distinct | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
-| `app/routes/technician.py` | `submit_daily_report()` | `activity_budgets` | find | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
-| `app/routes/technician.py` | `submit_daily_report()` | `attendance_entries` | find_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
-| `app/routes/technician.py` | `submit_daily_report()` | `attendance_entries` | find_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
-| `app/routes/technician.py` | `submit_daily_report()` | `attendance_entries` | insert_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
-| `app/routes/technician.py` | `submit_daily_report()` | `employee_daily_reports` | insert_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
-| `app/routes/technician.py` | `submit_daily_report()` | `missing_smr` | insert_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
-| `app/routes/technician.py` | `submit_daily_report()` | `offers` | find | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
-| `app/routes/technician.py` | `submit_daily_report()` | `projects` | find_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
-| `app/routes/technician.py` | `submit_daily_report()` | `site_daily_rosters` | find_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
-| `app/routes/technician.py` | `submit_daily_report()` | `smr_analyses` | find | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
-| `app/routes/technician.py` | `submit_daily_report()` | `work_reports` | find_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
-| `app/routes/technician.py` | `submit_daily_report()` | `work_reports` | insert_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
-| `app/routes/technician.py` | `submit_daily_report()` | `work_reports` | update_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
-| `app/routes/technician.py` | `submit_daily_report()` | `worker_calendar` | find_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/routes/technician.py` | `submit_daily_report_core()` | `activity_budgets` | find | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/routes/technician.py` | `submit_daily_report_core()` | `attendance_entries` | find_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/routes/technician.py` | `submit_daily_report_core()` | `attendance_entries` | find_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/routes/technician.py` | `submit_daily_report_core()` | `offers` | find | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/routes/technician.py` | `submit_daily_report_core()` | `projects` | find_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/routes/technician.py` | `submit_daily_report_core()` | `site_daily_rosters` | find_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/routes/technician.py` | `submit_daily_report_core()` | `smr_analyses` | find | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/routes/technician.py` | `submit_daily_report_core()` | `worker_calendar` | find_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/routes/technician.py` | `update_draft()` | `employee_daily_reports` | find_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/routes/technician.py` | `update_draft()` | `employee_daily_reports` | find_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/routes/technician.py` | `update_draft()` | `employee_daily_reports` | update_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
@@ -1904,6 +1916,18 @@ Ordered by class, then path. Nothing is omitted.
 | `app/services/alarm_engine.py` | `evaluate_rule()` | `work_sessions` | aggregate | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/services/alarm_engine.py` | `evaluate_rule()` | `work_sessions` | count_documents | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/services/alarm_engine.py` | `evaluate_rule()` | `work_sessions` | find | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/services/attendance_void.py` | `_link_event()` | `_raw` | update_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/services/attendance_void.py` | `attendance_in_use()` | `employee_daily_reports` | find_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/services/attendance_void.py` | `console_fix()` | `_raw` | update_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/services/attendance_void.py` | `console_fix()` | `attendance_entries` | find_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/services/attendance_void.py` | `console_fix()` | `attendance_entries` | update_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/services/attendance_void.py` | `console_presence()` | `attendance_entries` | find | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/services/attendance_void.py` | `correction_locked()` | `employee_daily_reports` | find_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/services/attendance_void.py` | `correction_locked()` | `pay_runs` | find_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/services/attendance_void.py` | `correction_locked()` | `work_reports` | find_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/services/attendance_void.py` | `void_attendance()` | `attendance_entries` | update_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/services/attendance_void.py` | `void_reports()` | `employee_daily_reports` | update_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/services/attendance_void.py` | `voided_history()` | `users` | find | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/services/audit.py` | `log_audit()` | `audit_logs` | insert_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/services/canonical_material_cost.py` | `_existing_line_ids()` | `invoice_lines` | find | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/services/canonical_material_cost.py` | `canonical_movement_lines()` | `warehouse_transactions` | find | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
@@ -2015,6 +2039,48 @@ Ordered by class, then path. Nothing is omitted.
 | `app/services/morning_briefing.py` | `build_morning_briefing()` | `work_sessions` | find | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/services/morning_briefing.py` | `build_morning_briefing()` | `worker_calendar` | count_documents | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/services/ocr_invoice.py` | `create_ocr_intake()` | `ocr_invoice_intake` | insert_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/services/offline_sync.py` | `_author()` | `users` | find_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/services/offline_sync.py` | `_claim()` | `sync_receipts` | find_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/services/offline_sync.py` | `_claim()` | `sync_receipts` | insert_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/services/offline_sync.py` | `_claim()` | `sync_receipts` | update_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/services/offline_sync.py` | `_claim()` | `sync_receipts` | update_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/services/offline_sync.py` | `_claim_decision()` | `tenant.collection(coll)` | find_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/services/offline_sync.py` | `_claim_decision()` | `tenant.collection(coll)` | find_one_and_update | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/services/offline_sync.py` | `_claim_decision()` | `tenant.collection(coll)` | find_one_and_update | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/services/offline_sync.py` | `_finish()` | `sync_receipts` | update_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/services/offline_sync.py` | `_process_item()` | `sync_conflicts` | insert_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/services/offline_sync.py` | `_process_item()` | `sync_late` | insert_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/services/offline_sync.py` | `_process_item()` | `sync_quarantine` | insert_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/services/offline_sync.py` | `_reopen()` | `_tenant(user).collection(coll)` | update_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/services/offline_sync.py` | `_settle_receipt()` | `sync_receipts` | update_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/services/offline_sync.py` | `console()` | `sync_conflicts` | find | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/services/offline_sync.py` | `console()` | `sync_devices` | find | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/services/offline_sync.py` | `console()` | `sync_late` | find | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/services/offline_sync.py` | `console()` | `sync_quarantine` | find | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/services/offline_sync.py` | `console()` | `sync_receipts` | aggregate | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/services/offline_sync.py` | `decide_late()` | `sync_late` | find_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/services/offline_sync.py` | `decide_late()` | `sync_late` | find_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/services/offline_sync.py` | `decide_late()` | `sync_late` | update_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/services/offline_sync.py` | `decide_late()` | `sync_late` | update_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/services/offline_sync.py` | `get_device()` | `sync_devices` | find_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/services/offline_sync.py` | `is_enabled()` | `feature_flags` | find_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/services/offline_sync.py` | `my_receipts()` | `sync_receipts` | find | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/services/offline_sync.py` | `process_batch()` | `sync_devices` | update_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/services/offline_sync.py` | `process_item()` | `sync_receipts` | update_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/services/offline_sync.py` | `register_device()` | `sync_devices` | update_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/services/offline_sync.py` | `resolve_conflict()` | `attendance_entries` | find_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/services/offline_sync.py` | `resolve_conflict()` | `sync_conflicts` | find_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/services/offline_sync.py` | `resolve_conflict()` | `sync_conflicts` | find_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/services/offline_sync.py` | `resolve_conflict()` | `sync_conflicts` | update_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/services/offline_sync.py` | `revoke_device()` | `sync_devices` | update_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/services/offline_sync.py` | `set_enabled()` | `feature_flags` | update_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/services/offline_sync_handlers.py` | `_attendance()` | `attendance_entries` | find_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/services/offline_sync_handlers.py` | `_attendance()` | `attendance_entries` | find_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/services/offline_sync_handlers.py` | `already()` | `employee_daily_reports` | find | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/services/offline_sync_handlers.py` | `attendance_apply()` | `attendance_entries` | find_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/services/offline_sync_handlers.py` | `attendance_apply()` | `attendance_entries` | find_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/services/offline_sync_handlers.py` | `attendance_apply()` | `attendance_entries` | update_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
+| `app/services/offline_sync_handlers.py` | `attendance_apply()` | `sync_conflicts` | update_one | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/services/overhead_lifecycle.py` | `_read_current_pointers()` | `tenant.collection(PERIOD_LOCKS_COLLECTIO` | find | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/services/overhead_lifecycle.py` | `current_allocations()` | `overhead_snapshots` | find | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
 | `app/services/overhead_lifecycle.py` | `current_allocations()` | `project_overhead_allocations` | find | TenantData applies it to filter and write filter | none — predicate applied by the access layer | keep |
@@ -2344,7 +2410,7 @@ Ordered by class, then path. Nothing is omitted.
 
 Every collection the application names is classified in `app/tenancy/ownership.py`; an unclassified one fails the guard (`A2C-UNCLASSIFIED`) rather than passing.
 
-* `ORG_KEYED` (tenant-owned, `org_id`): **134**
+* `ORG_KEYED` (tenant-owned, `org_id`): **139**
 * `TENANT_ID_KEYED` (W0-03/W0-04, `tenant_id`): **4** + prefixes ['md_']
 * `TENANT_ROOT`: `organizations`
-* `TECHNICAL`: **4**
+* `TECHNICAL`: **5**
