@@ -57,6 +57,7 @@ import OvertimeOverrideModal from "@/components/OvertimeOverrideModal";
 import { ProjectPersonnelCard } from "@/components/DailyReportDialog";
 import ObjectDailyReportTab from "@/components/ObjectDailyReportTab";
 import ProjectAssetsTab from "@/components/ProjectAssetsTab";
+import ObjectCashBoard from "@/components/ObjectCashBoard";
 
 const STATUS_COLORS = {
   Draft: "bg-gray-500/20 text-gray-400 border-gray-500/30",
@@ -475,6 +476,9 @@ export default function ProjectDetailPage() {
 
         {/* ════ TAB: FINANCE ════ */}
         <TabsContent value="finance" className="space-y-4 mt-4">
+          {/* BOARD-01 (Р105/Р106): the object board — finance roles only (SEC-02 R20-2) */}
+          {seesFinance && <ObjectCashBoard projectId={projectId} />}
+
           {/* Financial Results: Cash / Operating / Fully Loaded */}
           {seesFinance && (
           <div className="bg-gray-800/50 border border-gray-700 rounded-lg p-4">

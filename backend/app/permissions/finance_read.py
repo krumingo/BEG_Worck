@@ -133,6 +133,8 @@ FINANCE_READS: List[FinanceRead] = [
     _E("GET", "/api/payroll-weeks", "finance.payroll_week.read", R20_1, CANON_PAY),
     _E("GET", "/api/org/pnl-overview", "finance.org_pnl_overview.read", R20_1, CANON_COMPANY),
     _E("GET", "/api/finance/cash-transactions", "finance.cash_transaction.read", R20_1, CANON_COMPANY),
+    # BOARD-01 (Р105): all objects against Каса + Банка — company finance (R20-1)
+    _E("GET", "/api/cash-board/all-projects", "finance.cash_board_all_projects.read", R20_1, CANON_COMPANY),
     _E("GET", "/api/finance/overhead-transactions", "finance.overhead_transaction.read", R20_1, CANON_COMPANY),
     _E("GET", "/api/finance/bonus-payments", "finance.bonus_payment.read", R20_1, CANON_PAY),
     _E("GET", "/api/prices", "finance.purchase_price_history.read", R20_1, CANON_PRICING),
@@ -170,6 +172,8 @@ FINANCE_READS: List[FinanceRead] = [
     _E("GET", "/api/projects/{project_id}/centralized-reports/personnel", "finance.project_centralized_personnel.read", R20_2, CANON_PAY),
     _E("GET", "/api/projects/{project_id}/financial-results", "finance.project_financial_result.read", R20_2, CANON_PROJECT),
     _E("GET", "/api/projects/{project_id}/financial-results/breakdown", "finance.project_financial_result_breakdown.read", R20_2, CANON_PROJECT),
+    # BOARD-01 (Р105/Р106): the object cash board — project money (R20-2)
+    _E("GET", "/api/projects/{project_id}/cash-board", "finance.project_cash_board.read", R20_2, CANON_PROJECT),
     _E("GET", "/api/financial-alerts/{project_id}", "finance.project_financial_alert.read", R20_2, CANON_PROJECT),
     _E("GET", "/api/project-net-profit/{project_id}", "finance.project_net_profit.read", R20_2, CANON_PROJECT),
     _E("GET", "/api/project-risk/{project_id}", "finance.project_risk.read", R20_2, CANON_PROJECT),

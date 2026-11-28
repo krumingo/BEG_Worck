@@ -321,6 +321,9 @@ api_router.include_router(resource_model_router)
 # Import financial results router
 from app.routes.financial_results import router as financial_results_router
 api_router.include_router(financial_results_router)
+# BOARD-01 (Р105/Р106): object cash board + all-projects reconciliation (read-only)
+from app.routes.cash_board import router as cash_board_router
+api_router.include_router(cash_board_router)
 
 # Import OCR invoice router
 from app.routes.ocr_invoice import router as ocr_invoice_router

@@ -17,6 +17,7 @@ import {
   Wallet,
   Building2,
 } from "lucide-react";
+import AllProjectsCashBoard from "@/components/AllProjectsCashBoard";
 
 export default function FinanceOverviewPage() {
   const { t } = useTranslation();
@@ -265,6 +266,9 @@ export default function FinanceOverviewPage() {
           </div>
         </div>
       </div>
+
+      {/* BOARD-01 (Р105): all objects against Каса + Банка — finance roles (SEC-02 R20-1) */}
+      {canManage && <div className="mt-6"><AllProjectsCashBoard /></div>}
     </div>
   );
 }
