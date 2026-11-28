@@ -67,3 +67,7 @@
   - от 01.10 насам има 249 commit-а с author и committer `krumingo` (не през GitHub UI), срещу 1 344 от `Claude`;
   - вероятният източник е инструмент, свързан с акаунта на Крум (Emergent или Codex); не е доказано;
   - Крум реши да изключи Emergent (Р109).
+- **28.11, 18:10 (+0200):**
+  - Крум деинсталира GitHub App „Emergent.sh“ от акаунта (Settings → Applications → Installed GitHub Apps). Видяно на снимка на екрана: „A job has been queued to uninstall the 'Emergent.sh' app“.
+  - Остават инсталирани: ChatGPT Codex Connector и Claude. Claude има чакаща заявка за повече права, тя не е одобрена.
+  - Следва проверка на Authorized GitHub Apps и OAuth Apps, на токените и на SSH ключовете.
