@@ -5,7 +5,7 @@ import {
   canManageAssets, canPreviewPayRun, canCreatePayRun, canUseAiCalibration, canUseHistoricalOffers,
   canOpenSiteManagerScreens, canManageProjects, canReadAllProjects, canCreateProjects, canManageUsers,
   canEditCompanySettings, canWriteWarehouses, canWriteItems, canDeleteItems, canWriteClients,
-  canReadFinanceSettings,
+  canReadFinanceSettings, canWriteOffers,
 } from "@/lib/screenAccess";
 import { FINANCE_ROLES } from "@/lib/financeAccess";
 
@@ -94,6 +94,7 @@ describe("buttons and tabs", () => {
     [canWriteWarehouses, ["Admin", "Owner", "SiteManager", "Warehousekeeper"]],
     [canWriteItems, ["Accountant", "Admin", "Owner", "Warehousekeeper"]],
     [canWriteClients, ["Accountant", "Admin", "Owner"]],
+    [canWriteOffers, ["Accountant", "Admin", "Owner"]],     // FIX-PERM-04 (R67): save / restore a version
     [canReadFinanceSettings, ["Accountant", "Admin", "Owner"]],
   ])("%p", (fn, roles) => {
     expect(who(fn)).toEqual(roles);
@@ -101,6 +102,11 @@ describe("buttons and tabs", () => {
   });
   test("finance_read equals the SEC-02 finance roles", () => {
     expect([...rolesFor("finance_read")].sort()).toEqual([...FINANCE_ROLES].sort());
+  });
+  test("FIX-PERM-04 (R67): offer version writes = the SEC-02 finance roles; SiteManager reads only", () => {
+    expect([...rolesFor("offer_write")].sort()).toEqual([...FINANCE_ROLES].sort());
+    expect(canWriteOffers("SiteManager")).toBe(false);
+    expect(canManageProjects("SiteManager")).toBe(true);   // still sees the panel (list / preview)
   });
   test("an unknown rule is an error, not a silent yes", () => {
     expect(() => allows("no_such_rule", "Admin")).toThrow();

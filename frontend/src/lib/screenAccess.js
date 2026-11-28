@@ -51,13 +51,14 @@ export const canUseHistoricalOffers = (role) => allows("historical_offers", role
 export const canOpenSiteManagerScreens = (role) => allows("site_manager_screens", role); // site attendance, review reports
 export const canManageProjects = (role) => allows("project_manage", role);    // offer versions, project team (SiteManager: own projects)
 export const canReadAllProjects = (role) => allows("project_read_all", role); // read-only: project, team, offer versions
-export const canCreateProjects = (role) => allows("project_create", role);     // Admin/Owner (R111)
+export const canCreateProjects = (role) => allows("project_create", role);     // Admin/Owner (R111): object, sub-object, group
 export const canManageUsers = (role) => allows("user_manage", role);
 export const canEditCompanySettings = (role) => allows("company_settings_write", role);
 export const canWriteWarehouses = (role) => allows("warehouse_write", role);
 export const canWriteItems = (role) => allows("item_write", role);
 export const canDeleteItems = (role) => allows("item_delete", role);
 export const canWriteClients = (role) => allows("client_write", role);       // clients and counterparties
+export const canWriteOffers = (role) => allows("offer_write", role);         // R67: save / restore an offer version
 export const canReadFinanceSettings = (role) => allows("finance_read", role); // invoice settings, hourly rates, sales
 
 /**

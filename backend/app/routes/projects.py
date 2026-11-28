@@ -975,6 +975,9 @@ async def list_persons(user: dict = Depends(get_current_user), q: Optional[str] 
 async def create_person(data: PersonCreate, user: dict = Depends(get_current_user)):
     """Create a new person"""
     tenant = _tenant(user)
+    # FIX-PERM-04 (R112, Krum): a person (a client of an object) is created only by Admin, Owner and the Accountant.
+    if user["role"] not in ["Admin", "Owner", "Accountant"]:
+        raise HTTPException(status_code=403, detail="Insufficient permissions")
     org_id = user["org_id"]
     phone = normalize_phone(data.phone)
     if not phone:
@@ -1092,6 +1095,9 @@ async def list_companies(user: dict = Depends(get_current_user), q: Optional[str
 async def create_company(data: CompanyCreate, user: dict = Depends(get_current_user)):
     """Create a new company"""
     tenant = _tenant(user)
+    # FIX-PERM-04 (R112, Krum): a company (a client of an object) is created only by Admin, Owner and the Accountant.
+    if user["role"] not in ["Admin", "Owner", "Accountant"]:
+        raise HTTPException(status_code=403, detail="Insufficient permissions")
     org_id = user["org_id"]
     eik = normalize_eik(data.eik)
     if not eik:
@@ -1888,7 +1894,8 @@ async def create_sub_project(project_id: str, data: CreateSubProjectRequest, use
     Subsequent calls: new child В, Г, Д...
     """
     tenant = _tenant(user)
-    if user["role"] not in ["Admin", "Owner", "SiteManager"]:
+    # FIX-PERM-04 (R111, Krum): only Admin or Owner create an object (also a sub-object / group).
+    if user["role"] not in ["Admin", "Owner"]:
         raise HTTPException(status_code=403, detail="Insufficient permissions")
 
     org_id = user["org_id"]
@@ -2134,7 +2141,8 @@ async def wrap_in_group(project_id: str, data: WrapInGroupRequest, user: dict = 
     Creates: new empty group (parent) + reassigns existing project as child + new empty sub-project.
     """
     tenant = _tenant(user)
-    if user["role"] not in ["Admin", "Owner", "SiteManager"]:
+    # FIX-PERM-04 (R111, Krum): only Admin or Owner create an object (also a sub-object / group).
+    if user["role"] not in ["Admin", "Owner"]:
         raise HTTPException(status_code=403, detail="Insufficient permissions")
 
     org_id = user["org_id"]
@@ -2242,7 +2250,8 @@ async def add_subproject_to_group(group_id: str, data: AddSubProjectRequest, use
     Add a new empty sub-project to an existing group (parent project).
     """
     tenant = _tenant(user)
-    if user["role"] not in ["Admin", "Owner", "SiteManager"]:
+    # FIX-PERM-04 (R111, Krum): only Admin or Owner create an object (also a sub-object / group).
+    if user["role"] not in ["Admin", "Owner"]:
         raise HTTPException(status_code=403, detail="Insufficient permissions")
 
     org_id = user["org_id"]

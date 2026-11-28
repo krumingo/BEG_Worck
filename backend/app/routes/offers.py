@@ -421,7 +421,9 @@ async def list_offers(
     query = {}
     
     if project_id:
-        if not await can_access_project(user, project_id):
+        # FIX-PERM-04 (R20): + the Accountant (every project of his own tenant), as the
+        # list without project_id; read only.
+        if not await can_read_project(user, project_id):
             raise HTTPException(status_code=403, detail="Access denied to project")
         query["project_id"] = project_id
     elif user["role"] not in ["Admin", "Owner", "Accountant"]:

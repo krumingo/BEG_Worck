@@ -314,6 +314,10 @@ async def delete_client(client_id: str, request: Request, user: dict = Depends(r
 async def find_or_create_client(data: ClientCreate, user: dict = Depends(require_m5)):
     """Find existing client by phone or create new one"""
     tenant = _tenant(user)
+    # FIX-PERM-04 (R112, Krum): clients are created only by Admin, Owner and the Accountant.
+    # Refused before the lookup, so the answer does not depend on whether the phone exists.
+    if not finance_permission(user):
+        raise HTTPException(status_code=403, detail="Insufficient permissions")
     phone_normalized = normalize_phone(data.phone)
     
     if not phone_normalized:
@@ -511,6 +515,9 @@ async def create_company_client(
 ):
     """Create a new company client with duplicate detection"""
     tenant = _tenant(user)
+    # FIX-PERM-04 (R112, Krum): clients are created only by Admin, Owner and the Accountant.
+    if not finance_permission(user):
+        raise HTTPException(status_code=403, detail="Insufficient permissions")
     org_id = user["org_id"]
     
     eik = normalize_eik(data.eik)
@@ -571,6 +578,9 @@ async def create_person_client(
 ):
     """Create a new person client with duplicate detection"""
     tenant = _tenant(user)
+    # FIX-PERM-04 (R112, Krum): clients are created only by Admin, Owner and the Accountant.
+    if not finance_permission(user):
+        raise HTTPException(status_code=403, detail="Insufficient permissions")
     org_id = user["org_id"]
     
     egn = normalize_egn(data.egn) if data.egn else None

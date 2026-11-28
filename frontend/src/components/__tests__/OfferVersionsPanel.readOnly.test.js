@@ -2,6 +2,8 @@
  * FIX-PERM-03 (R20): the Accountant reads the offer version history company-wide
  * (offer_versions.list_offer_versions / get_offer_version) — the panel is shown read-only:
  * the list and "Преглед", no "Запази версия" and no "Възстанови".
+ * FIX-PERM-04 (R67): readOnly now follows the server WRITE rule (require_money_write:
+ * Owner/Admin/Accountant) - the SiteManager gets readOnly, the Accountant does not.
  */
 import React from "react";
 import { render, screen, waitFor } from "@testing-library/react";
@@ -34,7 +36,7 @@ test("readOnly: the list and preview, no save and no restore", async () => {
   expect(mockPost).not.toHaveBeenCalled();
 });
 
-test("default (Admin / Owner / SiteManager): save and restore stay", async () => {
+test("default (Admin / Owner / Accountant): save and restore stay", async () => {
   render(<OfferVersionsPanel offerId="o-1" />);
   await waitFor(() => expect(screen.getByTestId("version-item-1")).toBeInTheDocument());
   expect(screen.getByTestId("save-version-btn")).toBeInTheDocument();

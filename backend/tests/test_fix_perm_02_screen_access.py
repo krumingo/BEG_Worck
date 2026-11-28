@@ -226,6 +226,16 @@ def test_static_rules_match_the_backend(monkeypatch):
         assert rules["client_write"] == sorted(
             r for r in ALL_ROLES if mod.finance_permission({"role": r}))
     assert rules["finance_read"] == sorted(FINANCE_WRITE_ROLES)
+    # FIX-PERM-04 (R112): the other client-creating routes ask the same helper
+    for fn in (clients.create_client, clients.find_or_create_client,
+               clients.create_company_client, clients.create_person_client):
+        assert "if not finance_permission(user):" in inspect.getsource(fn), fn.__name__
+    # FIX-PERM-04 (R67): saving / restoring an offer version is require_money_write with the
+    # default roles (FINANCE_WRITE_ROLES) - the panel's "Запази версия" / "Възстанови"
+    assert rules["offer_write"] == sorted(FINANCE_WRITE_ROLES)
+    for fn in (offer_versions.create_offer_version, offer_versions.restore_offer_version):
+        src = inspect.getsource(fn)
+        assert "require_money_write(" in src and "roles=" not in src, fn.__name__
 
     # inline role checks of the routes
     inline = {
@@ -237,7 +247,10 @@ def test_static_rules_match_the_backend(monkeypatch):
                               historical_offers.historical_import_confirm],
         "site_manager_screens": [attendance.get_site_attendance_today,
                                  attendance.get_project_day_reports],
-        "project_create": [projects.create_project],
+        "project_create": [projects.create_project,           # FIX-PERM-04 (R111): + sub-objects
+                           projects.create_sub_project, projects.wrap_in_group,
+                           projects.add_subproject_to_group],
+        "client_write": [projects.create_person, projects.create_company],   # FIX-PERM-04 (R112)
         "user_manage": [auth_routes.create_user, auth_routes.update_user],
         "company_settings_write": [settings.update_payroll_week],
         "item_write": [items.create_item, items.update_item],
@@ -276,7 +289,13 @@ def test_the_screens_use_the_mirror():
     assert "mayAssignSites" in src("pages/EmployeeDetailPage.js")
     assert "if (!canReadFinanceSettings(user?.role)) return;" in src("pages/CompanySettingsPage.js")
     assert "canReadAllProjects(user?.role)) && (" in src("pages/OfferEditorPage.js")
-    assert "readOnly={!canManageProjects(user?.role)}" in src("pages/OfferEditorPage.js")
+    assert "readOnly={!canWriteOffers(user?.role)}" in src("pages/OfferEditorPage.js")   # FIX-PERM-04
+    detail = src("pages/ProjectDetailPage.js")                                           # FIX-PERM-04
+    assert "const mayCreateObjects = canCreateProjects(user?.role);" in detail
+    assert detail.count("{mayCreateObjects && ") == 2
+    assert "const mayPickClient = canWriteClients(user?.role);" in detail
+    assert detail.count("{mayPickClient && <Button") == 2
+    assert detail.count("setShowClientPicker(true)") == 2
     assert "!mayGenerate" in src("components/AssetQrBlock.js")
     app_js = src("App.js")
     for route, page, guard in (("/ai-calibration", "AICalibrationPage", "OwnerAdminRoute"),

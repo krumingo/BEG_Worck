@@ -44,7 +44,7 @@
       "roles": ["Admin", "Owner", "Accountant"]
     },
     "project_create": {
-      "backend": "app.routes.projects.create_project (FIX-PERM-03 R111: Admin/Owner only)",
+      "backend": "app.routes.projects.create_project / create_sub_project / wrap_in_group / add_subproject_to_group (FIX-PERM-03/04 R111: Admin/Owner only)",
       "roles": ["Admin", "Owner"]
     },
     "user_manage": {
@@ -68,7 +68,11 @@
       "roles": ["Admin", "Owner"]
     },
     "client_write": {
-      "backend": "app.routes.clients.finance_permission / app.routes.counterparties.finance_permission",
+      "backend": "app.routes.clients.finance_permission / app.routes.counterparties.finance_permission (R112; FIX-PERM-04: + POST /clients/find-or-create, /clients/company, /clients/person; app.routes.projects.create_person / create_company)",
+      "roles": ["Admin", "Owner", "Accountant"]
+    },
+    "offer_write": {
+      "backend": "app.permissions.money_write.FINANCE_WRITE_ROLES via require_money_write (R67: POST /offers/{id}/versions, /offers/{id}/versions/{n}/restore)",
       "roles": ["Admin", "Owner", "Accountant"]
     },
     "finance_read": {

@@ -57,8 +57,9 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
-// FIX-PERM-03 (R20): readOnly — the list and the preview only (the Accountant); no
-// "Запази версия" / "Възстанови".
+// FIX-PERM-03 (R20): readOnly — the list and the preview only; no "Запази версия" /
+// "Възстанови". FIX-PERM-04 (R67): set for every role outside the server write rule
+// (OfferEditorPage: !canWriteOffers - the SiteManager), not for the Accountant.
 export default function OfferVersionsPanel({ offerId, onRestore, readOnly = false }) {
   const [versions, setVersions] = useState([]);
   const [loading, setLoading] = useState(true);
