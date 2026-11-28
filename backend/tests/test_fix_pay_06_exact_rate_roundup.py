@@ -13,7 +13,8 @@ closes with remainder 0, so the next month starts at 0.
   carries 0,65 + 454,55 = 455,20 → 456, round-up 0,80; Σ paid 1 819 == P&L; remainder 0;
 * a remainder of exactly 0 → no round-up line;
 * a second mark-paid → 409, no second round-up, no second Outflow;
-* a period crossing the month end (23.02–01.03) → no round-up (Р113 only; open question);
+* a period crossing the month end (23.02–01.03) → rounded up too since FIX-PAY-07 / Р116
+  (it was „no round-up, open question" in FIX-PAY-06);
 * a FIX-PAY-04 row (``salary_rule = "R110"``, no ``rate_rule``) keeps its 1 818,20.
 
 Same harness as ``test_lab_r96_rules.py`` (mongomock and, with ``W0_03_REAL_MONGO_URL``, a
@@ -208,13 +209,13 @@ def test_round_up_is_at_most_one_euro_up_and_partial_pays_carry(monkeypatch, bac
     run(monkeypatch, backend, scenario)
 
 
-def test_period_crossing_the_month_end_has_no_round_up(monkeypatch, backend):
-    """23.02–01.03 crosses the month end → Р113 only (rounded down, the cents carried)."""
+def test_period_crossing_the_month_end_rounds_up(monkeypatch, backend):
+    """23.02–01.03 contains 28.02 → Р116 (FIX-PAY-07): the whole due rounded UP (was: Р113 only)."""
     async def scenario(c, op):
         await salary_2000(op)
         await lines(op, W2, 3)
         w = await gen(c, "2026-02-23", "2026-03-01", W2)
-        assert (w["month_end_roundup"], w["payable_now"], w["roundup_preview"]) == (False, 454, 0)
+        assert (w["month_end_roundup"], w["payable_now"], w["roundup_preview"]) == (True, 455, 0.45)
     run(monkeypatch, backend, scenario)
 
 

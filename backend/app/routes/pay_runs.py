@@ -64,8 +64,12 @@ PAYOUT_RULE = "R113"
 # whole euro: payable_now = the due amount rounded UP. When that is paid, the difference is the
 # row's visible line „закръгляне" (``roundup_amount``) — labor cost, split over the run's lines
 # (``roundup_line_amounts``, read by labor_cost_reader) — and the remainder carried out is 0, so
-# the next month starts at 0. A period that crosses a month boundary (e.g. 29.11–05.12) gets no
-# round-up (Р113 carry only) — how to split it is an open question for Krum.
+# the next month starts at 0.
+# FIX-PAY-07 / Р116 (Krum 28.11.2026, „В тази седмица, цялата"): the month-closing run is the
+# one whose period CONTAINS the last day of a calendar month — also a week across the month end
+# (e.g. 29.11–05.12). It rounds UP the whole due amount (the whole week's earned + the carried
+# remainder) in one payment, without splitting the week; a period containing two month ends
+# still rounds up once (one row, one „закръгляне" under 1 €).
 # Still one cash movement: the salary Outflow of mark-paid (FLOW-006) pays paid_now_amount.
 ROUNDUP_RULE = "R115"
 ROUNDUP_TITLE = "закръгляне"
@@ -78,14 +82,19 @@ def euros_up(amount) -> int:
 
 
 def closes_month(period_start: str, period_end: str) -> bool:
-    """Р115: does this pay run period end on the last day of a calendar month, within it?"""
+    """Р115 + Р116: does this pay run period contain the last day of a calendar month?
+    True for a period ending on a month end (FIX-PAY-06) and for one crossing a month end
+    (29.11–05.12, FIX-PAY-07): a period that starts in one month and ends in a later one
+    contains the start month's last day."""
     try:
         start = datetime.strptime(period_start, "%Y-%m-%d")
         end = datetime.strptime(period_end, "%Y-%m-%d")
     except (TypeError, ValueError):
         return False
-    return (start <= end and (start.year, start.month) == (end.year, end.month)
-            and (end + timedelta(days=1)).month != end.month)
+    if start > end:
+        return False
+    return ((start.year, start.month) != (end.year, end.month)
+            or (end + timedelta(days=1)).month != end.month)
 
 
 def _roundup_fields(row: dict, due: float, paid_now: float) -> dict:
