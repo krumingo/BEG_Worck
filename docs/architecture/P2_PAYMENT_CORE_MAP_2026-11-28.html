@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="bg">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Един регистър за парите</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: a flow map read left to right (screens -> writers -> register -> readers), stacked top to bottom on a phone. */
+:root {
+  --bg: #f6f7f5;
+  --panel: #ffffff;
+  --ink: #1d2421;
+  --muted: #5b6661;
+  --line: #d5dbd7;
+  --reg: #1f5f8b;        /* the register */
+  --reg-soft: #e3eef6;
+  --ok: #2f7d4f;         /* through the one service */
+  --ok-soft: #e2f1e7;
+  --warn: #9a6a00;       /* in the register, but its own direct write */
+  --warn-soft: #fbf0d6;
+  --bad: #b23a2e;        /* outside the register / money without a row */
+  --bad-soft: #f8e3e0;
+  --font-body: "IBM Plex Sans", "Segoe UI", Roboto, Arial, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #131816; --panel: #1b2220; --ink: #e6ece9; --muted: #9aa7a1; --line: #2f3a36;
+    --reg: #7db8e0; --reg-soft: #17303f;
+    --ok: #6cc795; --ok-soft: #163325;
+    --warn: #e2b54a; --warn-soft: #3a2f12;
+    --bad: #f08a7e; --bad-soft: #3d1d19;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #131816; --panel: #1b2220; --ink: #e6ece9; --muted: #9aa7a1; --line: #2f3a36;
+  --reg: #7db8e0; --reg-soft: #17303f;
+  --ok: #6cc795; --ok-soft: #163325;
+  --warn: #e2b54a; --warn-soft: #3a2f12;
+  --bad: #f08a7e; --bad-soft: #3d1d19;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  background: var(--bg); color: var(--ink); font-family: var(--font-body);
+  font-size: 15px; line-height: 1.5;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 24px 48px;
+}
+.wrap { max-width: 1180px; margin: 0 auto; display: flex; flex-direction: column; gap: 32px; }
+h1, h2, h3 { text-wrap: balance; margin: 0; line-height: 1.2; }
+h1 { font-size: 1.9rem; font-weight: 700; }
+h2 { font-size: 1.3rem; font-weight: 600; }
+h3 { font-size: 0.78rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+p { margin: 0; max-width: 68ch; }
+code, .mono { font-family: var(--font-mono); font-size: 0.86em; }
+.lead { color: var(--muted); }
+header { display: flex; flex-direction: column; gap: 10px; }
+.eyebrow { font-family: var(--font-mono); font-size: 0.8rem; color: var(--muted); }
+
+.tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.tile { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; display: flex; flex-direction: column; gap: 4px; }
+.tile b { font-size: 1.9rem; font-variant-numeric: tabular-nums; line-height: 1; }
+.tile span { color: var(--muted); font-size: 0.88rem; }
+.tile.bad b { color: var(--bad); } .tile.ok b { color: var(--ok); } .tile.warn b { color: var(--warn); }
+
+.legend { display: flex; flex-wrap: wrap; gap: 10px 18px; font-size: 0.88rem; color: var(--muted); }
+.legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; border: 2px solid; }
+.lg-ok { background: var(--ok-soft); border-color: var(--ok) !important; }
+.lg-warn { background: var(--warn-soft); border-color: var(--warn) !important; }
+.lg-bad { background: var(--bad-soft); border-color: var(--bad) !important; }
+.lg-reg { background: var(--reg-soft); border-color: var(--reg) !important; }
+
+section.map { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 20px; display: flex; flex-direction: column; gap: 16px; }
+.map-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 16px; }
+.pill { font-family: var(--font-mono); font-size: 0.78rem; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
+.flow { display: grid; grid-template-columns: 1fr 1.25fr 1fr 1.1fr; gap: 28px; align-items: start; }
+.col { display: flex; flex-direction: column; gap: 8px; min-width: 0; position: relative; }
+.col + .col::before {
+  content: "→"; position: absolute; left: -22px; top: 26px; color: var(--muted); font-size: 1.1rem;
+}
+.box { border: 2px solid var(--line); border-radius: 7px; padding: 8px 10px; background: var(--bg); display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.box strong { font-size: 0.93rem; font-weight: 600; }
+.box small { color: var(--muted); font-size: 0.8rem; line-height: 1.35; overflow-wrap: anywhere; }
+.box.ok { border-color: var(--ok); background: var(--ok-soft); }
+.box.warn { border-color: var(--warn); background: var(--warn-soft); }
+.box.bad { border-color: var(--bad); background: var(--bad-soft); }
+.box.reg { border-color: var(--reg); background: var(--reg-soft); }
+.box.core { border-color: var(--ok); background: var(--ok-soft); border-width: 3px; }
+.box .n { font-family: var(--font-mono); font-size: 0.75rem; color: var(--muted); }
+.checks { margin: 4px 0 0; padding-left: 18px; font-size: 0.82rem; color: var(--ink); display: grid; gap: 1px; }
+.note { font-size: 0.88rem; color: var(--muted); border-top: 1px dashed var(--line); padding-top: 10px; }
+
+.steps { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 10px; }
+.step { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; display: flex; flex-direction: column; gap: 4px; }
+.step .k { font-family: var(--font-mono); font-size: 0.78rem; color: var(--reg); }
+.step strong { font-size: 0.95rem; }
+.step small { color: var(--muted); font-size: 0.84rem; }
+.rule { background: var(--reg-soft); border: 1px solid var(--reg); border-radius: 8px; padding: 12px 14px; }
+
+.qs { display: grid; gap: 10px; counter-reset: q; }
+.q { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; display: grid; gap: 4px; }
+.q strong::before { counter-increment: q; content: "Въпрос " counter(q) ". "; color: var(--reg); }
+.q .ex { color: var(--muted); font-size: 0.9rem; }
+.done { font-size: 0.9rem; color: var(--muted); }
+.done li { margin-bottom: 2px; }
+
+@media (max-width: 860px) {
+  .flow { grid-template-columns: 1fr; gap: 26px; }
+  .col + .col::before { content: "↓"; left: 50%; top: -24px; }
+  .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  h1 { font-size: 1.5rem; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="eyebrow">П2 · FLOW-006 · main de720f94 · 28.11.2026 · само карта, без код</div>
+    <h1>Парите трябва да минават през един регистър</h1>
+    <p class="lead">Днес парите се записват от 5 файла на 23 места, а таблото на фирмата чете три отделни регистъра. След поправката само една услуга пише плащания и всички екрани четат от едно място.</p>
+  </header>
+
+  <div class="tiles">
+    <div class="tile bad"><b>23</b><span>места пишат пари или салдо</span></div>
+    <div class="tile warn"><b>14</b><span>от тях са извън финансовия модул</span></div>
+    <div class="tile ok"><b>1 + 5</b><span>поправени в клон: напълно + частично</span></div>
+    <div class="tile bad"><b>0</b><span>минават през обща услуга</span></div>
+  </div>
+
+  <div class="legend">
+    <span><i class="lg-ok"></i>през общата услуга / правилно</span>
+    <span><i class="lg-warn"></i>в регистъра, но пише сам</span>
+    <span><i class="lg-bad"></i>пари без ред в регистъра или отделен регистър</span>
+    <span><i class="lg-reg"></i>регистърът (FLOW-006)</span>
+  </div>
+
+  <section class="map" aria-labelledby="today">
+    <div class="map-head"><h2 id="today">Днес</h2><span class="pill">main de720f94</span></div>
+    <div class="flow">
+      <div class="col">
+        <h3>Екран</h3>
+        <div class="box"><strong>Плащания, Фактури, Сметки</strong><small>финансовият модул</small></div>
+        <div class="box"><strong>Аванси</strong><small>аванс, удръжка, връщане</small></div>
+        <div class="box"><strong>Договори с бригади</strong><small>бутон „Платен“ на транш</small></div>
+        <div class="box"><strong>Ведомости</strong><small>бутон „Платена“</small></div>
+        <div class="box"><strong>Операции на обекта</strong><small>подизпълнители: плащане, аванс</small></div>
+        <div class="box"><strong>Няма екран</strong><small>само API и демо скрипт</small></div>
+      </div>
+      <div class="col">
+        <h3>Кой пише</h3>
+        <div class="box warn"><span class="n">№1–9 · finance.py</span><strong>Финансовият модул</strong><small>ключ ✔, сторно ✔, одитът е стар</small></div>
+        <div class="box bad"><span class="n">№11–13 · hr.py:283, 341, 374</span><strong>Аванси</strong><small>сметката е по избор: аванс без пари в касата; без одит при връщане</small></div>
+        <div class="box bad"><span class="n">№14 · hr.py:929</span><strong>Транш</strong><small>„платен“ без ред в регистъра</small></div>
+        <div class="box bad"><span class="n">№16–17 · pay_runs.py:1359</span><strong>Ведомост</strong><small>сметката се избира сама; без сметка фишът е „платен“ без пари</small></div>
+        <div class="box warn"><span class="n">№18–20 · subcontractors.py:926, 1127</span><strong>Подизпълнители</strong><small>ключ ✔, сторно ✗</small></div>
+        <div class="box bad"><span class="n">№21–23 · reports.py:990, 1055, 1120</span><strong>Каса, режийни, бонуси</strong><small>пишат в свои колекции, не в регистъра</small></div>
+      </div>
+      <div class="col">
+        <h3>Къде отиват парите</h3>
+        <div class="box reg"><strong>finance_payments</strong><small>+ payment_allocations · регистърът</small></div>
+        <div class="box bad"><strong>contract_payments.tranches</strong><small>статус „paid“ без пари (до FIX-PAY-01)</small></div>
+        <div class="box bad"><strong>advances.remaining_amount</strong><small>удръжка без движение</small></div>
+        <div class="box bad"><strong>cash_transactions</strong><small>втора каса</small></div>
+        <div class="box bad"><strong>overhead_transactions</strong><small>режийни извън касата</small></div>
+        <div class="box bad"><strong>bonus_payments</strong><small>бонус без плащане</small></div>
+      </div>
+      <div class="col">
+        <h3>Кой чете</h3>
+        <div class="box bad"><strong>Табло на фирмата</strong><small>reports.py:533 · чете трите отделни регистъра, не касата</small></div>
+        <div class="box bad"><strong>Финансови детайли</strong><small>dashboard.py:504 · същото</small></div>
+        <div class="box warn"><strong>Печалба по обект, прогноза</strong><small>project_pnl.py:103, cashflow_forecast.py:74 · от модулите</small></div>
+        <div class="box warn"><strong>Разход за подизпълнители</strong><small>subcontract_cost.py:31 · от модула</small></div>
+        <div class="box ok"><strong>Салда на сметките</strong><small>finance.py:476 · от регистъра</small></div>
+      </div>
+    </div>
+    <p class="note">Пример от бота: платен транш 2 000 € влиза в разхода, но касата не мърда. Друг пример: запис „разход 200 €“ в <code>cash_transactions</code> се вижда на таблото, а касата не го знае.</p>
+  </section>
+
+  <section class="map" aria-labelledby="after">
+    <div class="map-head"><h2 id="after">След поправката</h2><span class="pill">стъпки 0–8</span></div>
+    <div class="flow">
+      <div class="col">
+        <h3>Екран</h3>
+        <div class="box"><strong>Същите екрани</strong><small>нищо не изчезва за Крум</small></div>
+        <div class="box"><strong>Всеки бутон за пари</strong><small>пита: от коя сметка, с коя дата</small></div>
+      </div>
+      <div class="col">
+        <h3>Модулът прави задължение</h3>
+        <div class="box ok"><strong>Транш, аванс, ведомост</strong><small>FLOW-028: какво дължим</small></div>
+        <div class="box ok"><strong>Плащане и аванс на подизпълнител</strong><small>FLOW-021: таван по пакет, остатък</small></div>
+        <div class="box ok"><strong>Фактура, друг разход</strong><small>FLOW-006</small></div>
+        <div class="box ok"><strong>Бонус</strong><small>задължение, после плащане</small></div>
+      </div>
+      <div class="col">
+        <h3>Една услуга пише</h3>
+        <div class="box core">
+          <strong>payment_core</strong>
+          <small>единственият, който пише в регистъра</small>
+          <ol class="checks">
+            <li>фирма и право</li>
+            <li>сума: число, > 0, до стотинка</li>
+            <li>активна сметка (без сметка няма плащане)</li>
+            <li>проверен IBAN / касов документ</li>
+            <li>основание: одобрено, неплатено</li>
+            <li>Approval по лимит (въпрос 1)</li>
+            <li>Idempotency-Key</li>
+            <li>един ред на основание</li>
+            <li>запис + AuditEvent</li>
+            <li>модулът маркира „платено“ след реда</li>
+          </ol>
+        </div>
+        <div class="box reg"><strong>finance_payments</strong><small>+ payment_allocations · сторно = обратен ред</small></div>
+      </div>
+      <div class="col">
+        <h3>Всички четат регистъра</h3>
+        <div class="box ok"><strong>Табло на фирмата</strong><small>касата е касата</small></div>
+        <div class="box ok"><strong>Финансови детайли</strong></div>
+        <div class="box ok"><strong>Печалба по обект, прогноза</strong><small>платеното по основание</small></div>
+        <div class="box ok"><strong>Салда на сметките</strong></div>
+        <div class="box"><strong>Старите отделни регистри</strong><small>само за четене, като история</small></div>
+      </div>
+    </div>
+    <p class="note">Сторно: плащането не се трие. Добавя се обратен ред, модулът връща задължението в „чакащо“. Две лица там, където правилото го иска (Р104 за транш).</p>
+  </section>
+
+  <section aria-labelledby="steps" style="display:flex;flex-direction:column;gap:12px">
+    <h2 id="steps">Стъпки, всяка в отделен малък клон</h2>
+    <p class="rule">Правило за реда: в един клон старият писач на потока се маха в същия commit, в който потокът минава през услугата. Така никога няма два писача в един поток.</p>
+    <div class="steps">
+      <div class="step"><span class="k">0 · p2-00-rules-tests</span><strong>Само тестове</strong><small>скенер „кой пише в регистъра“ (днес 4 файла, целта 1) и правилата като xfail</small></div>
+      <div class="step"><span class="k">1 · p2-01-payment-core</span><strong>Услугата се ражда</strong><small>от сегашния код на finance.py, същото поведение, плюс каноничен одит</small></div>
+      <div class="step"><span class="k">2 · p2-02-subcontractors</span><strong>Подизпълнители</strong><small>плащане, аванс, приспадане; получават сторно</small></div>
+      <div class="step"><span class="k">3 · p2-03-tranches</span><strong>Траншове</strong><small>FIX-PAY-01/02 викат услугата; поведението от Р97 и Р104 остава</small></div>
+      <div class="step"><span class="k">4 · p2-04-advances</span><strong>Аванси</strong><small>сметката става задължителна; одит навсякъде</small></div>
+      <div class="step"><span class="k">5 · p2-05-pay-run</span><strong>Ведомост</strong><small>пита за сметка, иска ключ; без ред фишът не е „платен“</small></div>
+      <div class="step"><span class="k">6 · p2-06-side-registers</span><strong>Спират отделните регистри</strong><small>каса, режийни, бонуси; старите редове остават за четене</small></div>
+      <div class="step"><span class="k">7 · p2-07-readers</span><strong>Читателите</strong><small>таблото на фирмата и детайлите четат регистъра (PARI-01)</small></div>
+      <div class="step"><span class="k">8 · p2-08-salary-lock</span><strong>Начално салдо</strong><small>заключено след първото плащане; промяна само с движение</small></div>
+      <div class="step"><span class="k">9 · без код</span><strong>Стари данни</strong><small>първо бройки и суми (Q5–Q10, само четене, отделно „да“), после поправка с още едно „да“</small></div>
+    </div>
+  </section>
+
+  <section aria-labelledby="qs" style="display:flex;flex-direction:column;gap:12px">
+    <h2 id="qs">Въпроси към Крум</h2>
+    <p class="lead">Не са записани в FLOW-006/021/025/028/034/043, DECISIONS (Р1–Р116) и FIXES.</p>
+    <div class="qs">
+      <div class="q"><strong>Над колко евро плащането иска втори човек?</strong><span class="ex">Плащане 4 000 € на доставчик: плаща го сам счетоводителят или трябва още един?</span></div>
+      <div class="q"><strong>Сторното на всяко плащане ли е с две лица, или само на транш (Р104)?</strong><span class="ex">Платени 1 500 € на грешния подизпълнител: сам ли ги сторнира счетоводителят?</span></div>
+      <div class="q"><strong>Ведомост: една сметка за всички или по човек?</strong><span class="ex">5 души: 3 в брой от Каса, 2 по банка. Избор по човек или две отделни плащания?</span></div>
+      <div class="q"><strong>Ръчната удръжка от аванс без пари да остане ли?</strong><span class="ex">Дълг 300 €, „удръжка 300 €“ извън ведомостта: с одобрение и причина, или само във ведомостта?</span></div>
+      <div class="q"><strong>Върнат аванс над остатъка?</strong><span class="ex">Остатък 200 €, носи 300 €: отказ, приемаме 200 € и връщаме 100 €, или 100 € стават вземане?</span></div>
+      <div class="q"><strong>Разход от джоба на техника как се връща?</strong><span class="ex">Материал за 80 €: отделно плащане от касата или в следващата ведомост?</span></div>
+      <div class="q"><strong>Същата IBAN защита ли важи за заплатата на служител?</strong><span class="ex">Работник сменя сметката за заплата: 2 източника и двойно одобрение, като при контрагент?</span></div>
+      <div class="q"><strong>Старите записи без сметка къде отиват?</strong><span class="ex">„Разход 200 €, гориво, 03.2026“: в Каса с тази дата (касата мърда назад), или само история, показана отделно?</span></div>
+    </div>
+    <div class="done">
+      <h3>Вече решено, не се пита</h3>
+      <ul>
+        <li>Нов и сменен IBAN на контрагент: Р48, Р50 (минимум 3 души при смяна).</li>
+        <li>Плащане в брой: касов документ и контрагент от списъка (Р50, Р59, Р71).</li>
+        <li>Без ключ няма запис на пари (R29). Плащане не се трие (Р23). Транш: Р97, Р104.</li>
+        <li>Плащане без сметка е забранено (FLOW-006).</li>
+      </ul>
+    </div>
+  </section>
+
+  <p class="eyebrow">Текстът с всички редове и номера: docs/architecture/P2_PAYMENT_CORE_MAP_2026-11-28.md</p>
+</div>
+</body>
+</html>
