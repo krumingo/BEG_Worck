@@ -978,6 +978,10 @@ async def submit_daily_report_core(data: DailyReportSubmit, user: dict, sync_sta
     """
     tenant = _tenant(user)
     org_id = user["org_id"]
+    # MEDIA-SEC-01 (FG-579): a retired photo / one with a pending retire request is
+    # refused BEFORE the report writes anything (the report write claims again, atomically)
+    from app.services.file_holders import claim as _claim_files
+    await _claim_files(tenant, org_id, list(data.photos or []))
     today = data.date or datetime.now(timezone.utc).strftime("%Y-%m-%d")
     now = datetime.now(timezone.utc).isoformat()
 
@@ -1192,6 +1196,14 @@ async def submit_daily_report_core(data: DailyReportSubmit, user: dict, sync_sta
         existing_report = await tenant.work_reports.find_one(
             {"org_id": org_id, "project_id": data.project_id, "user_id": user["id"], "date": today}, **kw
         )
+        # MEDIA-SEC-01 (FG-579): the report's photos are references to files — claimed
+        # BEFORE the reference write, in this writer's OWN session (the pattern offers.py
+        # accept and media_avatar.py use when the caller already owns the transaction).
+        # With a sync_stamp the claim and the write share PWA-02's transaction; without
+        # one the writer has no transaction and the claim runs on its own, as in
+        # ocr_invoice.py from-media.
+        from app.services.file_holders import claim as _claim_files
+        await _claim_files(tenant, org_id, list(data.photos or []), session=session)
         if existing_report:
             await tenant.work_reports.update_one({"id": existing_report["id"]}, {"$set": {
                 "entries_count": report["entries_count"], "total_hours": total_hours,
@@ -1277,7 +1289,9 @@ async def quick_smr(data: QuickSMR, user: dict = Depends(get_current_user)):
         "linked_offer_id": None,
         "linked_change_order_id": None,
     }
-    await tenant.missing_smr.insert_one(ms)
+    from app.services.file_holders import claimed_write   # MEDIA-SEC-01 FG-579
+    await claimed_write(tenant, org_id, list(data.photos or []),
+                        lambda s: tenant.missing_smr.insert_one(ms, session=s))
     return {"missing_smr_id": ms["id"]}
 
 
@@ -1320,6 +1334,9 @@ async def photo_invoice(
     tenant = _tenant(user)
     org_id = user["org_id"]
     now = datetime.now(timezone.utc).isoformat()
+    # MEDIA-SEC-01 (FG-575, R83(1)): the one upload guard, before the file is read
+    from app.deps.upload_guard import require_uploader
+    await require_uploader(user, project_id)
 
     # Upload file
     content = await file.read()
