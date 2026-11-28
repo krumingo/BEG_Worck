@@ -375,7 +375,9 @@ async def update_daily_report(report_id: str, data: dict, user: dict = Depends(r
                                    "report_corrected" if mode == CORRECTOR else "report_edited",
                                    session=session)
         await tenant.employee_daily_reports.update_one(
-            {"id": report_id}, {"$set": update, **({"$addToSet": add} if add else {})}, session=session)
+            {"id": report_id},
+            {"$inc": {"version": 1}, "$set": update, **({"$addToSet": add} if add else {})},
+            session=session)
     await run_transaction(tenant, _write)
     await reopen_effects(tenant, org_id, report, user, now)
     await audit_report_correction(db, user=user, mode=mode, report=report, before=before,
@@ -393,7 +395,7 @@ async def submit_daily_report(report_id: str, user: dict = Depends(require_m4)):
         raise HTTPException(status_code=400, detail="Only DRAFT/REJECTED can be submitted")
 
     now = datetime.now(timezone.utc).isoformat()
-    await tenant.employee_daily_reports.update_one({"id": report_id}, {"$set": {
+    await tenant.employee_daily_reports.update_one({"id": report_id}, {"$inc": {"version": 1}, "$set": {
         "approval_status": "SUBMITTED", "submitted_by": user["id"], "updated_at": now,
     }})
     return await tenant.employee_daily_reports.find_one({"id": report_id}, {"_id": 0})
@@ -613,7 +615,7 @@ async def approve_report_one(report: dict, actor: dict, override: dict | None = 
         "overtime_reason": reason_text if line_is_overtime else None,
         "labor_cost": labor_cost,
     }
-    await tenant.employee_daily_reports.update_one({"id": rid}, {"$set": update})
+    await tenant.employee_daily_reports.update_one({"id": rid}, {"$inc": {"version": 1}, "$set": update})
     result = await tenant.employee_daily_reports.find_one({"id": rid}, {"_id": 0})
 
     # E) Hours warnings (informational)
@@ -644,7 +646,7 @@ async def reject_report_one(report: dict, actor: dict, reason: str = "") -> dict
         return {"status": "skipped", "report_id": rid, "reason": "already_rejected"}
     # LAB-01-D (FG-72): bump + void BEFORE the status write
     await void_labor_approvals(tenant, actor["org_id"], rid, actor["id"], "report_rejected")
-    await tenant.employee_daily_reports.update_one({"id": rid}, {"$set": {
+    await tenant.employee_daily_reports.update_one({"id": rid}, {"$inc": {"version": 1}, "$set": {
         "approval_status": "REJECTED", "status": "REJECTED",
         "reject_reason": reason, "rejected_by": actor["id"], "updated_at": now,
     }})
@@ -839,7 +841,7 @@ async def reset_daily_report(report_id: str, user: dict = Depends(require_m4)):
             {"$set": dict(reset_fields, updated_at=now,
                           last_reset={"id": reset_id, "by": user["id"], "at": now,
                                       "budget_returned": True, "audit_written": True}),
-             "$inc": {"report_version": 1}}, session=session)
+             "$inc": {"report_version": 1, "version": 1}}, session=session)
         if not won:
             raise HTTPException(status_code=409, detail=(
                 "Отчетът току-що беше върнат или променен от друг човек — презаредете"))
@@ -1260,7 +1262,8 @@ async def batch_save_daily_entries(data: dict, user: dict = Depends(require_m4))
             await void_labor_approvals(tenant, org_id, existing["id"], user["id"],
                                        "report_corrected" if mode == CORRECTOR else "batch_saved")
             await tenant.employee_daily_reports.update_one(
-                {"id": existing["id"]}, {"$set": change, **({"$addToSet": add} if add else {})})
+                {"id": existing["id"]},
+                {"$inc": {"version": 1}, "$set": change, **({"$addToSet": add} if add else {})})
             await reopen_effects(tenant, org_id, existing, user, now)
             await audit_report_correction(
                 db, user=user, mode=mode, report=existing,
