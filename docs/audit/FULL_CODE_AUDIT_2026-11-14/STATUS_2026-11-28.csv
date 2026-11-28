@@ -1,0 +1,103 @@
+ID,Тежест,Първопричина,Състояние,Клон,Доказателство,Какво остава
+TRUD-01,ПАРИ,П1,поправена,claude/lab-r96-step2-labor-service,test_lab_r96_rules.py::test_r5_report_for_person_not_present_on_project_day_is_refused (daily_reports-sick); labor_report_service.py:180 check_presence,Нищо в кода. Старите отчети в базата не са проверени (ОП-2).
+TRUD-02,ПАРИ,П1,поправена,claude/lab-r96-step3-one-read,"test_lab_r96_step3_one_read.py::test_two_pay_runs_in_one_week_pay_each_line_once, ::test_paid_old_format_line_is_paid_per_entry_and_cost_frozen","Старите отчети, вече платени два пъти, не се поправят сами (ОП-2)."
+TRUD-03,ПАРИ,П1,поправена,claude/lab-r96-step2-labor-service,test_lab_r96_rules.py::test_r1_second_entry_for_same_person_day_project_activity_is_refused (technician_again); test_lab_r96_step2_labor_service.py::test_offline_sync_same_local_id_once_other_record_is_a_visible_conflict,Нищо в кода.
+TRUD-04,ПАРИ,П1,поправена,claude/lab-r96-step3b-readers,labor_cost_reader.py:483 (labor_entries не са разход); test_lab_r96_step3b_readers.py::test_every_moved_reader_gives_the_pay_run_number,"POST /labor-entries още записва редове (labor_smr.py:52), само не се броят. Да се реши дали входът да се махне."
+TRUD-05,ПАРИ,П1,поправена,claude/lab-r96-step2-labor-service + claude/lab-r96-step3-one-read,"test_lab_r96_rules.py::test_r9_clock_start_is_refused (410 CLOCK_REMOVED, work_sessions.py:137-151); часовникът е отделна видима част (labor_cost_reader.py:328)","Старите записи от часовника още се показват в P&L като отделна част, до решение след ОП-2."
+TRUD-06,ПАРИ,П1,частично,claude/lab-r96-step3-one-read,reset: отказаният ред не е разход (test_r7_holds_today_unapproved_report_is_not_in_pay_run_nor_pnl). Split: work_sessions.py:288-330 още пише нови сесии MANUAL,"Разделяне (split) на сесия: новите части са MANUAL и влизат в частта „часовник“ (labor_cost_reader.py:335), заедно с оригинала. 8 ч. се броят двойно в „counted“."
+TRUD-07,ПАРИ,П1,поправена,claude/lab-r96-step3-one-read + claude/lab-r96-step3b-readers,test_lab_r96_step3_one_read.py::test_nine_hour_day_one_number_everywhere; test_lab_r96_step3b_readers.py::test_every_moved_reader_gives_the_pay_run_number,Кешът execution_packages.actual_labor_cost остава стар до recompute; PUT /execution-packages позволява ръчен труд (виж SKLAD-06).
+TRUD-08,ПАРИ,П1,поправена,claude/lab-r96-step3-one-read,test_lab_r96_money_rules.py::test_r3_pnl_counts_an_approved_old_format_report_like_the_pay_run,Нищо в кода.
+TRUD-09,ПАРИ,П1,поправена,claude/lab-r96-step3-one-read + claude/fix-pay-03-payrun-flow028,labor_cost_reader.py:218 calc_earned (една формула); test_fix_pay_03_r108_overtime.py (коефициентът на одобрителя се плаща),manual_hourly_rate не се ползва от ведомостта (бизнес въпрос). Старият часовник ползва друга ставка.
+TRUD-10,ПАРИ,П2,дубликат,claude/fix-pay-01-tranche-ledger,виж PARI-02,Виж PARI-02.
+TRUD-11,ПАРИ,П2,частично,claude/fix-adv-01-advance-idempotency + claude/fix-adv-02-repay-key,"hr.py:310 MoneyWrite.begin (без ключ 428, същият ключ = същият аванс); test_fix_adv_01_advance_idempotency.py (само с истинска MongoDB)","Ръчната „удръжка“ (hr.py:418 apply-deduction) остава: затваря дълг без пари, без фиш и без одит."
+TRUD-12,ПАРИ,П1,частично,claude/lab-r96-step3-one-read,"Одобрените часове вече не се четат от work_sessions (labor_cost_reader.py:16), затова PUT на сесия не мени заплата/P&L за одобрен ред",PUT /work-sessions (work_sessions.py:407) още мени стари сесии без одит; DELETE (:449) трие физически.
+TRUD-13,ПАРИ,извън П1–П6 (одобрение),отворена,—,hr.py:147 PUT /employees: ставката се презаписва от един човек; няма „валидна от“,"Второ одобрение и история на ставката. Платените редове пазят замразена ставка (Р105), неплатените – не."
+TRUD-14,ПАРИ,П1,поправена,claude/lab-akord-01-quantity-approval + claude/fix-pay-03-payrun-flow028,test_fix_pay_03_payrun_flow028.py::test_akord_is_approved_quantity_times_unit_price; test_lab_akord_01_quantity_approval.py::test_enter_pending_blocked_then_approved_pays_240,Въпросите за акорда към Крум (кой одобрява количество) – в FIXES_2026-11-16.md.
+TRUD-15,ПАРИ,П1,отворена,—,"labor_report_service.py:203 търси leave/sick/vacation, а календарът пише sick_paid/vacation_paid (overhead_realtime.py:24); :644-654 презаписва деня на „working“",Болничен от календара не спира отчета и се губи при одобрение.
+TRUD-16,ДАННИ,П1,поправена,claude/lab-r96-step2-labor-service,test_lab_r96_rules.py::test_r6_backdated_report_by_non_admin_is_refused; test_lab_r96_step2_labor_service.py::test_admin_backdate_needs_a_reason,Нищо в кода.
+TRUD-17,ДАННИ,П1,отворена,—,labor_report_service.py:645 – календарът пази един ред на човек на ден (ключ работник+дата),Човек на два обекта в един ден: остава само последният обект.
+TRUD-18,ДАННИ,П1,отворена,—,"dashboard.py:105-112 „Персонал днес“ чете worker_calendar и site_daily_rosters, не присъствието",Dashboard да чете присъствието.
+TRUD-19,ДАННИ,П1,частично,claude/lab-r96-step2-labor-service,test_lab_r96_step2_labor_service.py::test_my_day_report_lines_are_labor_lines_with_four_eyes (часовете от „Моят ден“ стигат до заплатата),"Напомнянето „Липсва отчет“ още чете work_reports (attendance.py:231-249, pulse_generator.py:126)."
+TRUD-20,ДАННИ,П1,поправена,claude/lab-r96-step3b-readers,labor_entries не са разход никъде (labor_cost_reader.py:483); test_lab_r96_money_rules.py::test_r7_unapproved_worker_report_creates_no_revenue_expense_labor,"sync-from-work-reports (labor_smr.py:109) още пише labor_entries, но не се броят."
+TRUD-21,ДАННИ,П1,поправена,claude/lab-r96-step2-labor-service + claude/lab-r96-step3-one-read,labor_report_service.py:425-426 отказва редакция на одобрен ред; платен ред → 409 LABOR_LINE_PAID (test_lab_r96_step3_one_read.py::test_paid_or_batched_line_is_locked),Нищо в кода.
+TRUD-22,ДАННИ,П1,отворена,—,projects.py:1991-2015 (create-sub-project) мести само част от колекциите; FIX-PERM-04 само ограничава кой може (Admin/Owner),"Присъствие, labor_entries, календар и стар формат остават на родителя."
+TRUD-23,ДАННИ,П1,частично,claude/lab-r96-step2-labor-service + claude/lab-r96-step3-one-read,"test_r1 (daily_logs, smr_group_report) – един вход през услугата; бюджетът вече не смята daily_work_logs × 25 €",DELETE /daily-logs трие физически (work_logs.py:405).
+TRUD-24,ДАННИ,извън П1–П6,отворена,—,budget_progress.py:145-185 – свободен процент без одобрение,Измерване/одобрение на прогреса.
+TRUD-25,ДАННИ,П1,отворена,—,overhead.py:553-562 сумира work_reports.total_hours (там часове няма),Режийните „по часове“ да четат одобрените редове.
+TRUD-26,СИГУРНОСТ,П5,частично,claude/lab-r96-step2-labor-service,test_lab_r96_step2_labor_service.py::test_who_may_report_for_whom (отчет за чужд човек/чужд обект → 403),Присъствието от техника (technician.py:461) е без проверка на роля и обект; SiteManager одобрява отчет на всеки обект (daily_reports.py:430).
+TRUD-27,НИСКО,П1,отворена,—,attendance.py:86-87 – „днес“ по UTC; офлайн – по София (offline_sync_handlers.py:5),Един ден за онлайн и офлайн.
+PARI-01,ПАРИ,П2,отворена,—,"reports.py:998, 1063, 1128 пишат cash_transactions / overhead_transactions / bonus_payments извън finance_payments",Фирменото табло да чете регистъра FLOW-006.
+PARI-02,ПАРИ,П2,поправена,claude/fix-pay-01-tranche-ledger + claude/fix-pay-02-tranche-reversal,"test_fix_pay_01_tranche_ledger.py::test_01_pay_writes_one_ledger_outflow_then_marks_tranche, ::test_10_two_keys_one_tranche_one_outflow; hr.py:1088",Стари „платени“ траншове без плащане не са пипани (ОП-2). Неплатен договор без история още се трие физически (hr.py:1525).
+PARI-03,ПАРИ,П3,отворена,—,subcontractors.py няма invoice_id; canonical_material_cost.py не чете cost_category,Фактура на подизпълнител + плащане по пакет = двоен разход.
+PARI-04,ПАРИ,П2,отворена,—,finance.py:1921-1980 allocate_payment не проверява category „Други“; project_pnl.py:135 брои „Други“,„Други“ + ред от фактурата = двоен разход.
+PARI-05,ПАРИ,извън П1–П6,отворена,—,"project_financial_results.py:157, project_pnl.py и др. не различават Proforma/CreditNote; само новото табло (cash_board.py:231-237) ги различава",Проформа + фактура = двоен приход в P&L.
+PARI-06,ПАРИ,"П1, П3",частично,claude/lab-r96-step3b-readers + claude/fix-mat-02-official-invoices-only,трудът и материалите вече са едно число (test_nine_hour_day_one_number_everywhere; test_fix_mat_02...::test_08_one_rule_used_by_the_readers),Приходът и подизпълнителите още се смятат различно; три карти на един екран.
+PARI-07,ПАРИ,извън П1–П6,отворена,—,"project_financial_results.py:163-166 (board-01c): приходът е paid_amount с ДДС, разходите без ДДС",„Оперативен резултат“ да е без ДДС. BOARD-01b оправя само новото табло.
+PARI-08,ПАРИ,извън П1–П6,отворена,—,revenue_snapshot.py:252 rev = earned if earned > 0 else billed за всеки месец,Акт и фактура в различни месеци = двоен приход.
+PARI-09,ПАРИ,извън П1–П6,отворена,—,subcontractors.py:426-547 не е пипан,Два чакащи акта по един ред.
+PARI-10,ПАРИ,П3,частично,claude/fix-mat-02-official-invoices-only,"получените фактури: само официални (reports.py:186-197, dashboard.py:674-679; test_fix_mat_02...::test_03_not_official_status_is_zero_everywhere)","Издадените фактури – още без филтър по статус (reports.py:593, dashboard.py:343). Подизпълнители и бригади не се четат."
+PARI-11,ПАРИ,П2,частично,claude/fix-adv-01-advance-idempotency + claude/fix-adv-02-repay-key,"двойният клик е спрян (hr.py:310, MoneyWrite)",Сметката е по избор (hr.py:303) – аванс без пари в касата; ръчна удръжка без одит; заплата без сметка става „платена“ (pay_runs.py:1510).
+PARI-12,ПАРИ,извън П1–П6,отворена,—,"projects.py:1991-2015 не мести finance_payments, invoice_lines, client_acts",Разделянето на обект да мести всичко или да е забранено при пари.
+PARI-13,ПАРИ,извън П1–П6,отворена,—,routes/project_pnl.py:92-94 (не е пипан),Една печалба на фирмата.
+PARI-14,ПАРИ,П3,дубликат,claude/fix-mat-01-cancelled-invoice-cost,виж SKLAD-01,Виж SKLAD-01.
+PARI-15,ДАННИ,извън П1–П6,отворена,—,"overhead.py, overhead_realtime.py, reports.py:1063 не са пипани за режийни",Един вход за режийни.
+PARI-16,ДАННИ,П3,отворена,—,procurement.py:314-346 (supplier_invoices) и pending_expenses не са пипани,Един вход за фактура на доставчик.
+PARI-17,ПАРИ,извън П1–П6,отворена,—,subcontract_cost.py:39-50 (не е пипан): разход = платено,Едно правило: разход при приет акт.
+PARI-18,НИСКО,извън П1–П6,отворена,—,project_pnl.py:47 търси status confirmed и total_amount,Да чете Accepted и subtotal.
+PARI-19,СИГУРНОСТ,П5,не се потвърждава,—,"require_finance_read = същите роли като писането (Owner/Admin/Accountant, money_write.py:55, 214)",Не е пробив в правата. Остава дребно: снимка на прихода от неприета оферта (revenue_snapshot.py:41-46).
+SKLAD-01,ПАРИ,П3,поправена,claude/fix-mat-01-cancelled-invoice-cost + claude/fix-mat-02-official-invoices-only,test_fix_mat_01_cancelled_invoice_cost.py::test_01_allocated_line_counts_then_cancel_removes_it; test_fix_mat_02...::test_05_line_without_invoice_is_no_cost,Нищо в кода.
+SKLAD-02,ПАРИ,П3,отворена,—,warehouse_movements/service.py:181 (не е пипан); canonical_material_cost.py:241 „No link → summed“,Приемане без връзка към фактурния ред = двоен разход.
+SKLAD-03,ПАРИ,П3,отворена,—,canonical_material_cost.py не чете cost_category (board-01c),Ред „Subcontract“ се брои като материал.
+SKLAD-04,ПАРИ,извън П1–П6,отворена,—,missing_smr.py / extra_works.py: FIX-AUD-01 добави само одит,Едно СМР може да влезе в няколко оферти.
+SKLAD-05,ПАРИ,извън П1–П6,отворена,—,fifo_service.py:164-175 (не е пипан),„Стойност на склада“ да чете каноничните партиди.
+SKLAD-06,ПАРИ,"П1, П3",отворена,—,revenue_expense.py:367-396 PUT /execution-packages приема ръчен actual_*_cost; /project-profit го показва (:533-549),Ръчен разход по пакет без одит и причина.
+SKLAD-07,ПАРИ,извън П1–П6,отворена,—,activity_budgets.py:212-224 (board-01c): „изхарчени материали“ = офертите Accepted и Sent,Да чете склада/фактурите.
+SKLAD-08,ДАННИ,П3,дубликат,—,виж PARI-16,Виж PARI-16.
+SKLAD-09,ДАННИ,П4,отворена,—,assets_custody.py (не е пипан); FIX-AUD-02 добави одит на /move,Отговорността се сменя преди приемане.
+SKLAD-10,ДАННИ,П4,отворена,claude/fix-aud-02-more-audit (само одит),"assets_units.py PUT вече има одит, но още сменя мястото без движение",Редакцията тихо трие мястото.
+SKLAD-11,ДАННИ,извън П1–П6,отворена,—,"media.py, procurement.py и др. не са пипани",Един File Registry (CLAUDE §2.6).
+SKLAD-12,ДАННИ,извън П1–П6,отворена,—,"media.py:446-479 (не е пипан); изтриването на бройка има одит (FIX-AUD-02), но е физическо",Без физическо изтриване на доказателства.
+SKLAD-13,ДАННИ,извън П1–П6,отворена,—,procurement.py:663-680 (не е пипан),Двойна наличност стар/нов склад.
+SKLAD-18,СИГУРНОСТ,извън П1–П6,отворена,—,assets_custody.py:47-51 пише през глобалния db (не е пипан),Двама държатели; заобиколен Tenant Guard.
+SKLAD-14,НИСКО,извън П1–П6,отворена,—,assets_intake_pending.py:186-193 (не е пипан),Двойно одобрение = две бройки.
+SKLAD-15,НИСКО,извън П1–П6,отворена,—,warehouses.py:197-205 (не е пипан),Цена на бройката.
+SKLAD-16,НИСКО,извън П1–П6,отворена,—,technician.py material-request и procurement.py:121-165 не са уеднаквени,Един вход за заявка.
+SKLAD-17,НИСКО,извън П1–П6,отворена,—,materials_baseline.py:31-46 (не е пипан),Само приетата версия на офертата.
+BAZA-01,ПАРИ,П6,отворена,—,finance.py:894-925 (board-01c) не записва supplier_counterparty_id,Една идентичност на клиента.
+BAZA-02,ПАРИ,извън П1–П6,дубликат,—,виж SKLAD-04,Виж SKLAD-04.
+BAZA-03,ПАРИ,"П4, П5",отворена,—,price_modifiers.py:214-263 (не е пипан) мени цени и на заключен анализ,Заключен/одобрен анализ да не се мени. FIX-AUD-02 добави одит на approve/lock в smr_analysis.
+BAZA-04,ДАННИ,П6,отворена,—,"projects.py, clients.py, counterparties.py, subcontractors.py: 5 входа","FIX-PERM-04 ограничи кой създава клиент, но таблиците са още 4."
+BAZA-05,ДАННИ,П6,отворена,—,"clients.py:279, counterparties.py:253 (не са пипани за изтриване)",Без физическо изтриване на използван клиент.
+BAZA-06,ДАННИ,извън П1–П6,отворена,—,media.py:446-479 (не е пипан),Файл-доказателство на одобрение да не се трие.
+BAZA-07,ДАННИ,П4,отворена,—,dashboard.py:252-254 „Активност“ чете само audit_logs; новият одит (FIX-AUD-01/02) пише в audit_events,Екранът да чете единния одит.
+BAZA-08,ДАННИ,П4,частично,claude/fix-aud-01-missing-audit + claude/fix-aud-02-more-audit,"липсващо СМР и approve/lock на анализ вече имат одит (test_fix_aud_01_missing_audit.py, test_fix_aud_02_more_audit.py)","Клиенти, фирми, client-link, контрагенти, подизпълнители, аларми – още без одит."
+BAZA-09,СИГУРНОСТ,П5,частично,claude/fix-perm-04-r112-r111-r67,test_fix_perm_04...::test_r112_every_client_create_route_is_the_office (създаване само от офиса),"PUT /companies/{id} и PUT /persons/{id} (projects.py:1144, 1027) – още за всеки влязъл: ЕИК може да се смени от работник."
+BAZA-10,ДАННИ,П6,отворена,—,server.py:514 – неуникален индекс по ЕИК,Уникалност на ЕИК.
+BAZA-11,ДАННИ,извън П1–П6,отворена,—,"offers.py:55-70, extra_works.py:836-840 (count + 1)",Един генератор на номера.
+BAZA-12,ДАННИ,извън П1–П6,отворена,—,"work_logs.py, extra_works.py, missing_smr.py – 3 логики",Един вход за допълнително СМР.
+BAZA-13,ДАННИ,П4,отворена,claude/fix-aud-01-missing-audit (само одит),missing_smr.py client-approve: подписът и цената още по избор; одит вече има,Клиентско одобрение без цена и подпис.
+BAZA-14,ДАННИ,извън П1–П6,отворена,—,alarms.py:170-183 (не е пипан) – всеки влязъл „решава“ алармата,DQ проблемът да се решава само там.
+BAZA-15,ДАННИ,извън П1–П6,отворена,—,projects.py:194-195 – статусът при създаване не минава през преходите,FIX-PERM-03 ограничи само кой създава обект.
+BAZA-16,ДАННИ,извън П1–П6,отворена,—,offers.py:1031 каталогът още се трие физически (сега с одит),Една Master СМР.
+BAZA-17,СИГУРНОСТ,П5,отворена,—,excel_import_v2.py:121-129 commit – само get_current_user (не е пипан),Проверка на ролята и на повторен файл.
+BAZA-18,НИСКО,П6,отворена,—,projects.py:673-736 (не е пипан),Връзка фактура → контрагент.
+BAZA-19,НИСКО,П4,отворена,—,"projects.py фази, smr_groups.py:297, offers.py:1031 – физическо изтриване (каталогът вече с одит)",Без физическо изтриване.
+PLATFORMA-01,ПАРИ,извън П1–П6 (AI),отворена,—,ai_proposal.py:227-238 „Цените са в лв (BGN)“; офертата е в EUR (не е пипан),Превод лв → € или AI в евро.
+PLATFORMA-02,ПАРИ,извън П1–П6 (AI),отворена,—,"pricing_engine.py:3-4 „simulated“, :92-94 random (не е пипан)",Без измислени цени и линкове.
+PLATFORMA-03,ПАРИ,извън П1–П6 (AI),отворена,—,ai_proposal.py:280-281 подразбиране 10 / 15 (не е пипан),Без цена по подразбиране; човешко потвърждение.
+PLATFORMA-04,ПАРИ,извън П1–П6,дубликат,—,виж BAZA-13,Виж BAZA-13.
+PLATFORMA-05,ПАРИ,П3,дубликат,claude/fix-mat-02-official-invoices-only,виж PARI-10,Виж PARI-10 (частично).
+PLATFORMA-06,ПАРИ,извън П1–П6,дубликат,—,виж PARI-15,Виж PARI-15.
+PLATFORMA-07,ПАРИ,П1,дубликат,claude/lab-r96-step3b-readers,виж TRUD-07 (/profit-by-period вече чете одобрените редове),Виж TRUD-07.
+PLATFORMA-08,ПАРИ,П4,отворена,—,"ai_calibration.py:372-381 delete_one, без одит (не е пипан)",История и одит на коефициента.
+PLATFORMA-09,ПАРИ,извън П1–П6,дубликат,—,виж BAZA-12,Виж BAZA-12.
+PLATFORMA-10,ДАННИ,извън П1–П6 (FLOW-050),отворена,—,deps/modules.py:13-58 лимити 3 души / 2 обекта (не е пипан),Модел по FLOW-050.
+PLATFORMA-11,ДАННИ,извън П1–П6 (FLOW-050),отворена,—,deps/modules.py:63-93 (не е пипан),Един механизъм за включени модули.
+PLATFORMA-12,ДАННИ,П1,отворена,—,"pulse_generator.py, alarm_engine.py вече четат одобрените редове (3б), но не присъствието",„Кой е на работа“ от едно място.
+PLATFORMA-13,ДАННИ,извън П1–П6,отворена,—,alarm_engine.py:188-197 и alarms.py:170-183 (не са пипани в тази част),Аларма да не мига и да не се решава от всеки.
+PLATFORMA-14,ДАННИ,извън П1–П6,отворена,—,"ops/synology/atlas_backup.sh:60,73-80 (не е пипан)",Checksum/manifest; restore на една фирма с Approval.
+PLATFORMA-15,НИСКО,извън П1–П6,отворена,—,morning_briefing чете запомнения пулс,Брифингът да чете източника.
+PLATFORMA-16,НИСКО,извън П1–П6 (AI),отворена,—,"smr_analysis.py: FIX-AUD-02 добави одит на AI промените, но заключеният анализ още се мени",AI само като чернова (CLAUDE §10).
+PLATFORMA-17,НИСКО,извън П1–П6,отворена,—,resource_model.py:33 (не е пипан),Една ставка за осигуровки.
+PLATFORMA-18,НИСКО,извън П1–П6 (FLOW-050),отворена,—,billing.py:480-515 (не е пипан),Проверка на валута и период.
+PLATFORMA-19,НИСКО,П5,отворена,—,ai_calibration.py:328 гледа users.role (не е пипан),Правата от RoleAssignments.
