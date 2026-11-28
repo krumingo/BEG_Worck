@@ -102,6 +102,8 @@ BACKEND = Path(__file__).resolve().parent.parent
 #: function-level carve-outs.
 PROTECTED_MODULES: Tuple[str, ...] = (
     "app/routes/finance.py",
+    # П2 step 1 (W0-05): the Payment Core took the ledger writes out of finance.py — same rules.
+    "app/services/payment_core.py",
     "app/routes/offers.py",
     "app/routes/reports.py",
     "app/routes/dashboard.py",

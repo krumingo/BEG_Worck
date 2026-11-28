@@ -5,7 +5,7 @@ from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from typing import Optional
 from datetime import datetime, timezone, timedelta
-from contextlib import AsyncExitStack, asynccontextmanager
+from contextlib import AsyncExitStack
 import uuid
 import io
 import logging
@@ -20,9 +20,10 @@ from app.tenancy.data_access import TenantData, assigned_project_ids
 from app.deps.modules import require_m5, enforce_limit
 from app.utils.audit import log_audit
 from app.services.money_amount import check_reason, positive_amount
+from app.services import payment_core
 from app.services.payment_state import (
-    ALLOCATION_CANCELLED, PAYMENT_REVERSAL, PAYMENT_REVERSED, SOURCE_MODULE_REVERSAL_REQUIRED,
-    active_allocations, active_payments, opposite_direction, payment_counts, source_module,
+    ALLOCATION_CANCELLED, PAYMENT_REVERSAL, PAYMENT_REVERSED,
+    active_allocations, active_payments, payment_counts,
 )
 from ..models.finance import (
     ACCOUNT_TYPES, INVOICE_DIRECTIONS, INVOICE_STATUSES,
@@ -39,6 +40,30 @@ router = APIRouter(tags=["Finance"])
 def _tenant(user: dict) -> TenantData:
     """W0-03E-A1: the session user's tenant view — every record below is read through it."""
     return TenantData.for_user(db, user)
+
+
+class _FinanceSteps:
+    """П2 step 1: the Payment Core steps, routed through this module's historical names
+    (``_ensure_reversal_row``, ``_reversal_audit``, ``_audit_once``) so the FLOW-006
+    fault-injection suites that patch them keep working unchanged (debt P2-S1-D2)."""
+
+    async def write_reversal_row(self, ctx, original: dict, now: str) -> str:
+        return await _ensure_reversal_row(ctx.tenant, ctx.user, original, now)
+
+    async def record_reversal_event(self, ctx, original: dict, idem_key: Optional[str]) -> None:
+        await _reversal_audit(ctx.user, original, idem_key)
+
+    async def record_event_once(self, ctx, action, entity_type, entity_id, reason, diff, idem_key) -> None:
+        await _audit_once(ctx.user, action, entity_type, entity_id, reason, diff, idem_key)
+
+
+_STEPS = _FinanceSteps()
+
+
+def _ctx(user: dict, tenant: Optional[TenantData] = None) -> "payment_core.PaymentContext":
+    """П2 (W0-05): the Payment Core context of this request — the session user, its tenant
+    view and this module's database handle (the tenant's AuditEvent chain)."""
+    return payment_core.PaymentContext(user=user, db=db, tenant=tenant or _tenant(user), steps=_STEPS)
 
 
 IDEMPOTENCY_KEY_REQUIRED = "IDEMPOTENCY_KEY_REQUIRED"
@@ -505,23 +530,10 @@ async def create_transfer(data: dict, user: dict = Depends(require_m5),
             raise HTTPException(status_code=404, detail="Сметката не е намерена")
         date = data.get("date") or datetime.now(timezone.utc).strftime("%Y-%m-%d")
         note = data.get("note", "")
-        transfer_id = str(uuid.uuid4())
-        now = datetime.now(timezone.utc).isoformat()
-        out_entry = {
-            "id": str(uuid.uuid4()), "org_id": org, "direction": "Outflow", "amount": amount,
-            "currency": src.get("currency", "EUR"), "date": date, "method": "Transfer",
-            "account_id": from_id, "counterparty_name": f"Прехвърляне към {dst.get('name', '')}",
-            "reference": transfer_id, "note": note, "transfer_id": transfer_id,
-            "created_at": now, "updated_at": now,
-        }
-        in_entry = {
-            "id": str(uuid.uuid4()), "org_id": org, "direction": "Inflow", "amount": amount,
-            "currency": dst.get("currency", "EUR"), "date": date, "method": "Transfer",
-            "account_id": to_id, "counterparty_name": f"Прехвърляне от {src.get('name', '')}",
-            "reference": transfer_id, "note": note, "transfer_id": transfer_id,
-            "created_at": now, "updated_at": now,
-        }
-        await tenant.finance_payments.insert_many([out_entry, in_entry])
+        written = await payment_core.transfer(_ctx(user, tenant), source_account=src,
+                                              destination_account=dst, amount=amount, date=date,
+                                              note=note, idempotency_key=key)
+        transfer_id = written["transfer_id"]
         await log_audit(org, user["id"], user["email"], "transfer_created", "transfer", transfer_id,
                         {"amount": amount, "from": from_id, "to": to_id})
         return {"transfer_id": transfer_id, "amount": amount, "from_account_id": from_id, "to_account_id": to_id}
@@ -549,15 +561,11 @@ async def fund_account(data: dict, user: dict = Depends(require_m5),
         if not dst:
             raise HTTPException(status_code=404, detail="Сметката не е намерена")
         date = data.get("date") or datetime.now(timezone.utc).strftime("%Y-%m-%d")
-        now = datetime.now(timezone.utc).isoformat()
-        payment = {
-            "id": str(uuid.uuid4()), "org_id": org, "direction": "Inflow", "amount": amount,
-            "currency": dst.get("currency", "EUR"), "date": date, "method": "Funding",
-            "account_id": to_id, "counterparty_name": "Захранване на сметка",
-            "reference": "", "note": data.get("note", ""), "is_funding": True,
-            "created_at": now, "updated_at": now,
-        }
-        await tenant.finance_payments.insert_one(payment)
+        payment = await payment_core.record_payment(
+            _ctx(user, tenant), direction="Inflow", amount=amount,
+            currency=dst.get("currency", "EUR"), date=date, method="Funding", account_id=to_id,
+            counterparty_name="Захранване на сметка", reference="", note=data.get("note", ""),
+            extra={"is_funding": True}, idempotency_key=key, source="account_funding")
         await log_audit(org, user["id"], user["email"], "account_funded", "payment", payment["id"],
                         {"amount": amount, "account_id": to_id})
         return {"id": payment["id"], "amount": amount, "account_id": to_id}
@@ -589,16 +597,12 @@ async def create_other_expense(data: dict, user: dict = Depends(require_m5),
         if not account:
             raise HTTPException(status_code=404, detail="Сметката не е намерена")
         date = data.get("date") or datetime.now(timezone.utc).strftime("%Y-%m-%d")
-        now = datetime.now(timezone.utc).isoformat()
-        payment = {
-            "id": str(uuid.uuid4()), "org_id": org, "direction": "Outflow", "amount": amount,
-            "currency": account.get("currency", "EUR"), "date": date, "method": method,
-            "account_id": account_id, "counterparty_name": data.get("counterparty_name", ""),
-            "reference": "", "note": data.get("note", ""),
-            "project_id": project_id, "category": "Други", "is_expense": True,
-            "created_at": now, "updated_at": now,
-        }
-        await tenant.finance_payments.insert_one(payment)
+        payment = await payment_core.record_payment(
+            _ctx(user, tenant), direction="Outflow", amount=amount,
+            currency=account.get("currency", "EUR"), date=date, method=method, account_id=account_id,
+            counterparty_name=data.get("counterparty_name", ""), reference="", note=data.get("note", ""),
+            extra={"project_id": project_id, "category": "Други", "is_expense": True},
+            idempotency_key=key, source="other_expense")
         await log_audit(org, user["id"], user["email"], "other_expense_created", "payment", payment["id"],
                         {"amount": amount, "project_id": project_id})
         return {"id": payment["id"], "amount": amount, "project_id": project_id}
@@ -628,16 +632,12 @@ async def create_other_income(data: dict, user: dict = Depends(require_m5),
         if not account:
             raise HTTPException(status_code=404, detail="Сметката не е намерена")
         date = data.get("date") or datetime.now(timezone.utc).strftime("%Y-%m-%d")
-        now = datetime.now(timezone.utc).isoformat()
-        payment = {
-            "id": str(uuid.uuid4()), "org_id": org, "direction": "Inflow", "amount": amount,
-            "currency": account.get("currency", "EUR"), "date": date, "method": method,
-            "account_id": account_id, "counterparty_name": data.get("counterparty_name", ""),
-            "reference": "", "note": data.get("note", ""),
-            "project_id": project_id, "category": "Други приход", "is_revenue": False,
-            "created_at": now, "updated_at": now,
-        }
-        await tenant.finance_payments.insert_one(payment)
+        payment = await payment_core.record_payment(
+            _ctx(user, tenant), direction="Inflow", amount=amount,
+            currency=account.get("currency", "EUR"), date=date, method=method, account_id=account_id,
+            counterparty_name=data.get("counterparty_name", ""), reference="", note=data.get("note", ""),
+            extra={"project_id": project_id, "category": "Други приход", "is_revenue": False},
+            idempotency_key=key, source="other_income")
         await log_audit(org, user["id"], user["email"], "other_income_created", "payment", payment["id"],
                         {"amount": amount, "project_id": project_id})
         return {"id": payment["id"], "amount": amount, "project_id": project_id}
@@ -1377,7 +1377,7 @@ async def _quick_pay_locked(tenant: TenantData, user: dict, invoice_id: str, dat
     from app.services.invoice_allocation import ensure_payable
     await ensure_payable(tenant, invoice)
 
-    payment_id = str(uuid.uuid5(uuid.NAMESPACE_URL, "beg-quick-pay:%s:%s:%s" % (org_id, invoice_id, key)))
+    payment_id = payment_core.quick_pay_payment_id(org_id, invoice_id, key)
     allocation_id = _allocation_id(org_id, payment_id, key, 0)
     remaining = await _invoice_remaining(tenant, invoice, [allocation_id])
     if amount > remaining + 0.01:  # small tolerance for rounding
@@ -1394,33 +1394,19 @@ async def _quick_pay_locked(tenant: TenantData, user: dict, invoice_id: str, dat
     payment_date = data.get("date") or data.get("payment_date", datetime.now(timezone.utc).strftime("%Y-%m-%d"))
     reference = data.get("reference") or data.get("payment_reference", "")
     note = data.get("note") or data.get("notes", "")
-    now = datetime.now(timezone.utc).isoformat()
 
-    payment = {
-        "id": payment_id,
-        "org_id": org_id,
-        "direction": payment_direction,
-        "amount": amount,
-        "currency": invoice.get("currency", "EUR"),
-        "date": payment_date,
-        "method": method,
-        "account_id": account_id,
-        "counterparty_name": invoice.get("counterparty_name", ""),
-        "reference": reference,
-        "note": note or f"Плащане по ф-ра {invoice.get('invoice_no', '')}",
-        "created_at": now,
-        "updated_at": now,
-    }
-    await tenant.finance_payments.update_one({"id": payment_id}, {"$setOnInsert": payment}, upsert=True)
-    allocation = {
-        "id": allocation_id,
-        "org_id": org_id,
-        "payment_id": payment_id,
-        "invoice_id": invoice_id,
-        "amount_allocated": amount,
-        "allocated_at": now,
-    }
-    await tenant.payment_allocations.update_one({"id": allocation_id}, {"$setOnInsert": allocation}, upsert=True)
+    # П2 step 1: the payment row and its allocation are written by the Payment Core (one
+    # canonical event each); the derived ids and the upserts are unchanged (D5).
+    ctx = _ctx(user, tenant)
+    payment = await payment_core.record_payment(
+        ctx, direction=payment_direction, amount=amount, currency=invoice.get("currency", "EUR"),
+        date=payment_date, method=method, account_id=account_id,
+        counterparty_name=invoice.get("counterparty_name", ""), reference=reference,
+        note=note or f"Плащане по ф-ра {invoice.get('invoice_no', '')}",
+        payment_id=payment_id, idempotency_key=key, source="invoice_quick_pay")
+    await payment_core.allocate(ctx, payment_id, [
+        {"id": allocation_id, "invoice_id": invoice_id, "amount": amount}], key,
+        now=payment["created_at"])
     await update_invoice_status(tenant, invoice_id)
     await log_audit(org_id, user["id"], user["email"], "invoice_payment_added", "invoice", invoice_id,
                     {"amount": amount, "payment_id": payment_id})
@@ -1446,130 +1432,47 @@ class _Request:
 
 
 def _source_module_refusal(payment: Optional[dict]) -> Optional[HTTPException]:
-    """PAY-01-C01 Addendum A (FG-45): a payment owned by another module (pay run, hr
-    advance/loan/repayment, subcontractor) is reversed in that module, not here → 409."""
-    module = source_module(payment)
-    if module is None:
-        return None
-    return HTTPException(status_code=409, detail={
-        "error_code": SOURCE_MODULE_REVERSAL_REQUIRED, "source_module": module,
-        "message": "Плащането е създадено от друг модул (%s) — сторнирайте го там" % module})
+    """PAY-01-C01 Addendum A (FG-45) — now in the Payment Core (П2 step 1)."""
+    return payment_core.source_module_refusal(payment)
 
 
 def _allocation_id(org_id: str, payment_id: str, idem_key: str, index: int) -> str:
     """D5: deterministic id of the index-th allocation of an allocate request — one per key."""
-    return str(uuid.uuid5(uuid.NAMESPACE_URL,
-                          "beg-payment-allocation:%s:%s:%s:%d" % (org_id, payment_id, idem_key, index)))
+    return payment_core.allocation_id(org_id, payment_id, idem_key, index)
 
 
 def _reversal_id(payment_id: str) -> str:
     """Deterministic id of THE reversal row of a payment — at most one per original."""
-    return str(uuid.uuid5(uuid.NAMESPACE_URL, "beg-payment-reversal:%s" % payment_id))
+    return payment_core.reversal_id(payment_id)
 
 
 async def _audit(user: dict, action: str, entity_type: str, entity_id: str, reason: str,
                  diff: dict, idem_key: Optional[str]) -> None:
-    """Canonical W0-04 AuditEvent in the same database as the business write (D-08).
-    Written after the write (an event must never claim a write that did not happen)."""
-    from app.audit.envelope import ACTOR_HUMAN, RETENTION_R1_CRITICAL_BUSINESS, build_event
-    from app.audit.store import record_event
-    event = build_event(
-        tenant_id=user["org_id"], actor_type=ACTOR_HUMAN, actor_id=user["id"],
-        action=action, source_flow="FLOW-006", retention_class=RETENTION_R1_CRITICAL_BUSINESS,
-        entity_type=entity_type, entity_id=entity_id, reason=reason, structured_diff=diff,
-        effective_role_assignments=[user.get("role") or ""], idempotency_key=idem_key,
-        source_channel="api",
-    )
-    await record_event(db, event)
+    """Canonical W0-04 AuditEvent in the same database as the business write (D-08)."""
+    await payment_core.record_event(_ctx(user), action, entity_type, entity_id, reason, diff, idem_key)
 
 
 async def _audit_once(user: dict, action: str, entity_type: str, entity_id: str, reason: str,
                       diff: dict, idem_key: Optional[str]) -> None:
-    """F-70-02: the canonical AuditEvent of a once-per-entity action (payment reversed,
-    allocation cancelled), recorded exactly once. Called on the normal path AND on the
-    recovery of an interrupted request — always under the payment lock, so the
-    check-then-write cannot race."""
-    from app.audit.store import has_event
-    if await has_event(db, tenant_id=user["org_id"], action=action, entity_id=entity_id):
-        return
-    await _audit(user, action, entity_type, entity_id, reason, diff, idem_key)
+    """F-70-02: the canonical AuditEvent of a once-per-entity action, recorded exactly once."""
+    await payment_core.record_event_once(_ctx(user), action, entity_type, entity_id, reason, diff, idem_key)
 
 
 async def _reversal_audit(user: dict, original: dict, idem_key: Optional[str]) -> None:
-    await _audit_once(user, "finance.payment.reversed", "finance.payment", original["id"],
-                      original.get("reversal_reason") or "", {
-                          "status": {"before": "active", "after": PAYMENT_REVERSED},
-                          "amount": original.get("amount"), "direction": original.get("direction"),
-                          "account_id": original.get("account_id"),
-                          "reversal_payment_id": original.get("reversed_by_payment_id")
-                          or _reversal_id(original["id"]),
-                      }, idem_key)
+    await payment_core.record_reversal_event(_ctx(user), original, idem_key)
 
 
 async def _ensure_reversal_row(tenant: TenantData, user: dict, original: dict, now: str) -> str:
-    """Write the reversal row of an already-reversed original. Upsert on the deterministic
-    id, so a retry after a crash completes the pair and never writes a second one."""
-    rev_id = original.get("reversed_by_payment_id") or _reversal_id(original["id"])
-    entry = {
-        "org_id": original["org_id"],
-        "direction": opposite_direction(original.get("direction")),
-        "amount": original.get("amount", 0),
-        "currency": original.get("currency", "EUR"),
-        "date": now[:10],
-        "method": original.get("method"),
-        "account_id": original.get("account_id"),
-        "counterparty_name": original.get("counterparty_name", ""),
-        "reference": original.get("reference", ""),
-        "note": "Сторно: %s" % (original.get("reversal_reason") or ""),
-        "status": PAYMENT_REVERSAL,
-        "reverses_payment_id": original["id"],
-        "reversal_reason": original.get("reversal_reason"),
-        "created_by": user["id"],
-        "created_at": now,
-        "updated_at": now,
-    }
-    for k in ("project_id", "category", "transfer_id", "user_id"):
-        if original.get(k) is not None:
-            entry[k] = original[k]
-    await tenant.finance_payments.update_one(
-        {"id": rev_id, "org_id": original["org_id"]}, {"$setOnInsert": entry}, upsert=True)
-    return rev_id
+    """The reversal row of an already-reversed original (Payment Core, upsert on its id)."""
+    return await payment_core.write_reversal_row(_ctx(user, tenant), original, now)
 
 
-# One definition with app.services.invoice_state (claim_invoice honours the same lock).
-from app.services.invoice_state import PAYMENT_LOCK_STALE_SECONDS, ROW_LOCK_FIELD  # noqa: E402
-
-
-@asynccontextmanager
-async def _row_lock(update, exists, row_id: str, busy_code: str, busy_message: str, not_found: str):
-    """C01A-1 / Addendum C: a short exclusive lock on ONE row (payment or invoice), taken with
-    one atomic conditional write. A concurrent holder → 409 ``busy_code``, nothing written;
-    a missing row → 404; a lock older than PAYMENT_LOCK_STALE_SECONDS (crashed holder) can
-    be taken over. Always released (by its own token). ``update(filter, change)`` and
-    ``exists()`` are the caller's TenantData calls (so every access stays tenant-scoped)."""
-    token = str(uuid.uuid4())
-    now = datetime.now(timezone.utc)
-    stale = (now - timedelta(seconds=PAYMENT_LOCK_STALE_SECONDS)).isoformat()
-    won = await update(
-        {"id": row_id, "$or": [{ROW_LOCK_FIELD: {"$exists": False}},
-                               {ROW_LOCK_FIELD + ".at": {"$lt": stale}}]},
-        {"$set": {ROW_LOCK_FIELD: {"token": token, "at": now.isoformat()}}})
-    if won.modified_count != 1:
-        if not await exists():
-            raise HTTPException(status_code=404, detail=not_found)
-        raise HTTPException(status_code=409, detail={"error_code": busy_code, "message": busy_message})
-    try:
-        yield
-    finally:
-        await update({"id": row_id, ROW_LOCK_FIELD + ".token": token},
-                     {"$unset": {ROW_LOCK_FIELD: ""}})
+#: C01A-1 / Addendum C row lock — one implementation, in the Payment Core (П2 step 1).
+_row_lock = payment_core.row_lock
 
 
 def _payment_lock(tenant: TenantData, payment_id: str):
-    return _row_lock(lambda flt, change: tenant.finance_payments.update_one(flt, change),
-                     lambda: tenant.finance_payments.get(payment_id, {"_id": 0, "id": 1}),
-                     payment_id, "PAYMENT_BUSY",
-                     "Плащането се обработва от друга заявка — опитайте отново", "Payment not found")
+    return payment_core.payment_lock(tenant, payment_id)
 
 
 def _invoice_lock(tenant: TenantData, invoice_id: str):
@@ -1592,30 +1495,10 @@ async def _invoice_remaining(tenant: TenantData, invoice: dict, exclude_ids=()) 
 
 async def _reverse_one(tenant: TenantData, user: dict, payment_id: str, reason: str,
                        idem_key: Optional[str]) -> Optional[dict]:
-    """Reverse ONE active payment. One atomic conditional write decides the winner;
-    a payment already reversed (or a reversal row) matches nothing → None.
-
-    C01A-1: a payment owned by another module is NEVER reversed here, whoever the caller is
-    (409 SOURCE_MODULE_REVERSAL_REQUIRED). The origin fields are written once, at creation,
-    so this read cannot race with the write below."""
-    from pymongo import ReturnDocument
-    refusal = _source_module_refusal(await tenant.finance_payments.get(payment_id, {"_id": 0}))
-    if refusal is not None:
-        raise refusal
-    now = datetime.now(timezone.utc).isoformat()
-    rev_id = _reversal_id(payment_id)
-    original = await tenant.finance_payments.find_one_and_update(
-        active_payments({"id": payment_id}),
-        {"$set": {"status": PAYMENT_REVERSED, "reversed_by_payment_id": rev_id,
-                  "reversed_at": now, "reversed_by": user["id"],
-                  "reversal_reason": reason, "updated_at": now}},
-        return_document=ReturnDocument.AFTER)
-    if not original:
-        return None
-    original.pop("_id", None)
-    await _ensure_reversal_row(tenant, user, original, now)
-    await _reversal_audit(user, original, idem_key)
-    return {"payment_id": payment_id, "reversal_payment_id": rev_id}
+    """Reverse ONE active payment — the Payment Core ``reverse_payment`` (П2 step 1): one
+    atomic conditional write decides the winner; already reversed → None; a payment owned
+    by another module → 409 SOURCE_MODULE_REVERSAL_REQUIRED, whoever the caller is."""
+    return await payment_core.reverse_payment(_ctx(user, tenant), payment_id, reason, idem_key)
 
 
 async def _begin(user: dict, req: "_Request", action: str, fingerprint: dict):
@@ -1666,11 +1549,8 @@ async def _complete(user: dict, req: "_Request", action: str, result: dict) -> N
 async def _repair_pair(tenant: TenantData, user: dict, payment: dict,
                        idem_key: Optional[str] = None) -> None:
     """A reversed original whose reversal row and/or canonical AuditEvent is missing (an
-    interrupted request) gets them now — the retry completes the pair AND its audit, each
-    exactly once (deterministic row id + upsert; event identity = action + payment id)."""
-    if payment.get("status") == PAYMENT_REVERSED:
-        await _ensure_reversal_row(tenant, user, payment, datetime.now(timezone.utc).isoformat())
-        await _reversal_audit(user, payment, idem_key)
+    interrupted request) gets them now, each exactly once (Payment Core)."""
+    await payment_core.repair_reversal(_ctx(user, tenant), payment, idem_key)
 
 
 @router.delete("/finance/invoices/{invoice_id}/payments/{allocation_id}")
@@ -1729,19 +1609,11 @@ async def _cancel_allocation(tenant: TenantData, user: dict, invoice_id: str, al
     if done is not None:
         return done
     
-    now = datetime.now(timezone.utc).isoformat()
-    won = await tenant.payment_allocations.update_one(
-        active_allocations({"id": allocation_id, "invoice_id": invoice_id}),
-        {"$set": {"status": ALLOCATION_CANCELLED, "cancelled_at": now, "cancelled_by": user["id"],
-                  "cancel_reason": req.reason}})
-    if won.modified_count != 1 and not retry:
+    # П2 step 1: the conditional cancel + its canonical event (recorded exactly once, also
+    # on a retry whose first attempt was interrupted — F-70-02) are the Payment Core's.
+    if not await payment_core.cancel_allocation(_ctx(user, tenant), invoice_id, dict(alloc, id=allocation_id),
+                                                req.reason, req.key, retry=retry):
         raise await _refuse(user, req, action, "Разпределението вече е отменено")
-    # F-70-02: on the first run AND on a retry whose first attempt was interrupted, the
-    # canonical cancel event is recorded exactly once (identity: action + allocation id)
-    await _audit_once(user, "finance.allocation.cancelled", "finance.payment_allocation", allocation_id,
-                      req.reason, {"status": {"before": "active", "after": ALLOCATION_CANCELLED},
-                                   "invoice_id": invoice_id, "payment_id": alloc["payment_id"],
-                                   "amount_allocated": alloc.get("amount_allocated")}, req.key)
     
     # The payment has no active allocation left → it is reversed (never deleted).
     reversed_ = None
@@ -1840,23 +1712,11 @@ async def create_payment(data: PaymentCreate, user: dict = Depends(require_m5),
         if not account:
             raise HTTPException(status_code=404, detail="Account not found")
     
-        now = datetime.now(timezone.utc).isoformat()
-        payment = {
-            "id": str(uuid.uuid4()),
-            "org_id": user["org_id"],
-            "direction": data.direction,
-            "amount": amount,
-            "currency": data.currency,
-            "date": data.date,
-            "method": data.method,
-            "account_id": account_id,
-            "counterparty_name": data.counterparty_name,
-            "reference": data.reference,
-            "note": data.note,
-            "created_at": now,
-            "updated_at": now,
-        }
-        await tenant.finance_payments.insert_one(payment)
+        payment = await payment_core.record_payment(
+            _ctx(user, tenant), direction=data.direction, amount=amount, currency=data.currency,
+            date=data.date, method=data.method, account_id=account_id,
+            counterparty_name=data.counterparty_name, reference=data.reference, note=data.note,
+            idempotency_key=key, source="manual")
     
         await log_audit(user["org_id"], user["id"], user["email"], "payment_created", "payment", payment["id"],
                         {"amount": amount, "direction": data.direction, "account_id": account_id})
@@ -1962,20 +1822,9 @@ async def allocate_payment(payment_id: str, data: AllocatePaymentRequest, user: 
                 available -= amount
 
             # 2. write: deterministic ids, upsert (a retry of the same key never duplicates)
-            now = datetime.now(timezone.utc).isoformat()
-            results = []
-            for i, (alloc, amount) in enumerate(zip(data.allocations, amounts)):
-                allocation = {
-                    "id": own_ids[i],
-                    "org_id": user["org_id"],
-                    "payment_id": payment_id,
-                    "invoice_id": alloc.invoice_id,
-                    "amount_allocated": amount,
-                    "allocated_at": now,
-                }
-                await tenant.payment_allocations.update_one(
-                    {"id": own_ids[i]}, {"$setOnInsert": dict(allocation)}, upsert=True)
-                results.append(allocation)
+            results = await payment_core.allocate(_ctx(user, tenant), payment_id, [
+                {"id": own_ids[i], "invoice_id": alloc.invoice_id, "amount": amount}
+                for i, (alloc, amount) in enumerate(zip(data.allocations, amounts))], key)
             for invoice_id in planned_by_invoice:
                 await update_invoice_status(tenant, invoice_id)
 
