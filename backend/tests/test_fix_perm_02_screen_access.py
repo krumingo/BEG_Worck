@@ -212,6 +212,12 @@ def test_static_rules_match_the_backend(monkeypatch):
     from app.routes import offer_versions
     assert "can_manage_project(user" in inspect.getsource(offer_versions.list_offer_versions)
     assert "can_manage_project(user" in inspect.getsource(projects.add_team_member)
+    # FIX-PERM-03 (R20): the company-wide READ roles of can_read_project
+    assert rules["project_read_all"] == sorted(
+        ("Accountant",) + tuple(r for r in ALL_ROLES if r in ("Admin", "Owner")))
+    assert sorted(auth.PROJECT_READ_COMPANY_ROLES) == rules["project_read_all"]
+    for fn in (projects.get_project, projects.list_project_team):
+        assert "can_read_project(user" in inspect.getsource(fn), fn.__name__
 
     # role-list helpers
     assert rules["warehouse_write"] == sorted(
@@ -224,6 +230,7 @@ def test_static_rules_match_the_backend(monkeypatch):
     # inline role checks of the routes
     inline = {
         "pay_run_generate": [pay_runs.generate_pay_run],
+        "pay_run_create": [pay_runs.create_pay_run, pay_runs.update_pay_run],
         "ai_calibration": [ai_calibration.get_calibration_overview,
                            ai_calibration.get_calibration_categories],
         "historical_offers": [historical_offers.get_historical_analytics,
@@ -264,10 +271,12 @@ def test_the_screens_use_the_mirror():
     intake = src("pages/AssetsBatchIntakePage.js")
     assert 'API.get("/assets/intake/can-submit")' in intake
     assert "if (!allowed) return;" in intake          # no locations call without the right
-    assert "canGeneratePayRun" in src("pages/PayRunsPage.js")
+    assert "canPreviewPayRun" in src("pages/PayRunsPage.js")
+    assert "mayCreate && (" in src("pages/PayRunsPage.js")                  # FIX-PERM-03
     assert "mayAssignSites" in src("pages/EmployeeDetailPage.js")
     assert "if (!canReadFinanceSettings(user?.role)) return;" in src("pages/CompanySettingsPage.js")
-    assert "canManageProjects(user?.role) && (" in src("pages/OfferEditorPage.js")
+    assert "canReadAllProjects(user?.role)) && (" in src("pages/OfferEditorPage.js")
+    assert "readOnly={!canManageProjects(user?.role)}" in src("pages/OfferEditorPage.js")
     assert "!mayGenerate" in src("components/AssetQrBlock.js")
     app_js = src("App.js")
     for route, page, guard in (("/ai-calibration", "AICalibrationPage", "OwnerAdminRoute"),

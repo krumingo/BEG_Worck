@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 import uuid
 
 from app.db import db
-from app.deps.auth import get_current_user, can_manage_project
+from app.deps.auth import get_current_user, can_manage_project, can_read_project
 from app.permissions.money_write import require_money_write, strip_money_for_non_finance
 from app.utils.audit import log_audit
 from app.tenancy.data_access import TenantData
@@ -116,7 +116,9 @@ async def list_offer_versions(offer_id: str, user: dict = Depends(get_current_us
     if not offer:
         raise HTTPException(status_code=404, detail="Offer not found")
     
-    if not await can_manage_project(user, offer["project_id"]):
+    # FIX-PERM-03 (R20): + the Accountant (company-wide), READ only; SiteManager as before
+    if not (await can_manage_project(user, offer["project_id"])
+            or (user["role"] == "Accountant" and await can_read_project(user, offer["project_id"]))):
         raise HTTPException(status_code=403, detail="Access denied")
     
     versions = await tenant.offer_versions.find(
@@ -190,7 +192,9 @@ async def get_offer_version(offer_id: str, version_number: int, user: dict = Dep
     if not offer:
         raise HTTPException(status_code=404, detail="Offer not found")
     
-    if not await can_manage_project(user, offer["project_id"]):
+    # FIX-PERM-03 (R20): + the Accountant (company-wide), READ only; SiteManager as before
+    if not (await can_manage_project(user, offer["project_id"])
+            or (user["role"] == "Accountant" and await can_read_project(user, offer["project_id"]))):
         raise HTTPException(status_code=403, detail="Access denied")
     
     version = await tenant.offer_versions.find_one(

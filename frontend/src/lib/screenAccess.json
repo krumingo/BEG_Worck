@@ -16,7 +16,11 @@
       "roles": ["Admin", "Owner"]
     },
     "pay_run_generate": {
-      "backend": "app.routes.pay_runs.generate_pay_run",
+      "backend": "app.routes.pay_runs.generate_pay_run (GET /pay-runs/generate, the preview; FIX-PERM-03 R20: + Accountant, read only)",
+      "roles": ["Admin", "Owner", "Accountant"]
+    },
+    "pay_run_create": {
+      "backend": "app.routes.pay_runs.create_pay_run / update_pay_run (POST /pay-runs, PATCH /pay-runs/{id})",
       "roles": ["Admin", "Owner"]
     },
     "ai_calibration": {
@@ -35,9 +39,13 @@
       "backend": "app.deps.auth.can_manage_project (SiteManager: only his projects; offer versions, project team)",
       "roles": ["Admin", "Owner", "SiteManager"]
     },
+    "project_read_all": {
+      "backend": "app.deps.auth.can_read_project (company-wide READ: GET /projects/{id}, /projects/{id}/team, offer versions; FIX-PERM-03 R20). Other roles read through membership.",
+      "roles": ["Admin", "Owner", "Accountant"]
+    },
     "project_create": {
-      "backend": "app.routes.projects.create_project",
-      "roles": ["Admin", "Owner", "SiteManager"]
+      "backend": "app.routes.projects.create_project (FIX-PERM-03 R111: Admin/Owner only)",
+      "roles": ["Admin", "Owner"]
     },
     "user_manage": {
       "backend": "app.routes.auth.create_user (legacy_check) / update_user / delete_user",

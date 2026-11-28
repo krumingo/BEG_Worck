@@ -52,7 +52,7 @@ import {
   Package,
 } from "lucide-react";
 import ActivityTypeSelect, { ACTIVITY_TYPES } from "@/components/ActivityTypeSelect";
-import { canManageProjects } from "@/lib/screenAccess";
+import { canManageProjects, canReadAllProjects } from "@/lib/screenAccess";
 import OfferVersionsPanel from "@/components/OfferVersionsPanel";
 import AIPricingBreakdown from "@/components/AIPricingBreakdown";
 import { Switch } from "@/components/ui/switch";
@@ -1146,10 +1146,12 @@ export default function OfferEditorPage() {
           </div>
           
           {/* Offer Versions Panel — FIX-PERM-02 (R98): GET /offers/{id}/versions is
-              can_manage_project (offer_versions.list_offer_versions) */}
-          {!isNew && offerId && canManageProjects(user?.role) && (
+              can_manage_project (offer_versions.list_offer_versions).
+              FIX-PERM-03 (R20): + the Accountant, read-only (no save / restore). */}
+          {!isNew && offerId && (canManageProjects(user?.role) || canReadAllProjects(user?.role)) && (
             <OfferVersionsPanel 
               offerId={offerId} 
+              readOnly={!canManageProjects(user?.role)}
               onRestore={(restoredOffer) => {
                 // Update local state with restored offer data
                 if (restoredOffer) {

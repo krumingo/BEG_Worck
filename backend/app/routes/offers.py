@@ -43,6 +43,15 @@ async def can_access_project(user: dict, project_id: str) -> bool:
     return await is_project_member(_tenant(user), user, project_id)
 
 
+async def can_read_project(user: dict, project_id: str) -> bool:
+    """FIX-PERM-03 (R20): ``deps.auth.can_read_project`` — READ only. The Accountant reads
+    every project of the caller's own tenant (the project must exist there); everyone else
+    as :func:`can_access_project`."""
+    if user["role"] == "Accountant":
+        return await _tenant(user).projects.get(project_id, {"_id": 0, "id": 1}) is not None
+    return await can_access_project(user, project_id)
+
+
 async def can_manage_project(user: dict, project_id: str) -> bool:
     """``deps.auth.can_manage_project`` semantics, tenant-bound like :func:`can_access_project`."""
     if user["role"] in ["Admin", "Owner"]:
@@ -447,7 +456,7 @@ async def get_offer(offer_id: str, user: dict = Depends(require_m2)):
     offer = await _tenant(user).offers.get(offer_id, {"_id": 0})
     if not offer:
         raise HTTPException(status_code=404, detail="Offer not found")
-    if not await can_access_project(user, offer["project_id"]):
+    if not await can_read_project(user, offer["project_id"]):   # FIX-PERM-03 (R20): + Accountant, read only
         raise HTTPException(status_code=403, detail="Access denied")
     
     # Enrich
@@ -937,7 +946,7 @@ async def list_activity_catalog(
 ):
     query = {}
     if project_id:
-        if not await can_access_project(user, project_id):
+        if not await can_read_project(user, project_id):   # FIX-PERM-03 (R20): + Accountant, read only
             raise HTTPException(status_code=403, detail="Access denied")
         query["project_id"] = project_id
     if active_only:

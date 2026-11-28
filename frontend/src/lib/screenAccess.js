@@ -44,12 +44,14 @@ export function canSubmitAssetIntake(role, intakeRoles) {
 
 // ── Named helpers used by the screens ──────────────────────────────────────────
 export const canManageAssets = (role) => allows("asset_admin", role);          // intake review, create asset item/unit, QR generate
-export const canGeneratePayRun = (role) => allows("pay_run_generate", role);   // "Ново разплащане"
+export const canPreviewPayRun = (role) => allows("pay_run_generate", role);    // "Ново разплащане" tab (preview)
+export const canCreatePayRun = (role) => allows("pay_run_create", role);      // draft / confirm in that tab
 export const canUseAiCalibration = (role) => allows("ai_calibration", role);
 export const canUseHistoricalOffers = (role) => allows("historical_offers", role);
 export const canOpenSiteManagerScreens = (role) => allows("site_manager_screens", role); // site attendance, review reports
 export const canManageProjects = (role) => allows("project_manage", role);    // offer versions, project team (SiteManager: own projects)
-export const canCreateProjects = (role) => allows("project_create", role);
+export const canReadAllProjects = (role) => allows("project_read_all", role); // read-only: project, team, offer versions
+export const canCreateProjects = (role) => allows("project_create", role);     // Admin/Owner (R111)
 export const canManageUsers = (role) => allows("user_manage", role);
 export const canEditCompanySettings = (role) => allows("company_settings_write", role);
 export const canWriteWarehouses = (role) => allows("warehouse_write", role);

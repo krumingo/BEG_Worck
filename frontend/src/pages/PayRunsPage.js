@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import API from "@/lib/api";
 import { useAuth } from "@/contexts/AuthContext";
-import { canGeneratePayRun, canEditCompanySettings } from "@/lib/screenAccess";
+import { canPreviewPayRun, canCreatePayRun, canEditCompanySettings } from "@/lib/screenAccess";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -80,11 +80,14 @@ function computePayrollWeek(firstDay = 6, today = new Date()) {
 
 export default function PayRunsPage() {
   const navigate = useNavigate();
-  // FIX-PERM-02 (R98): "Ново разплащане" reads GET /pay-runs/generate, which is
-  // Admin/Owner only (pay_runs.generate_pay_run) — other roles start on "Месечен".
+  // FIX-PERM-02 (R98): "Ново разплащане" reads GET /pay-runs/generate
+  // (pay_runs.generate_pay_run) — roles without it start on "Месечен".
+  // FIX-PERM-03 (R20): the Accountant READS that preview; "Чернова" / "Потвърди плащане"
+  // (POST /pay-runs, pay_runs.create_pay_run) stay Admin/Owner.
   const { user } = useAuth();
-  const mayGenerate = canGeneratePayRun(user?.role);
-  const [tab, setTab] = useState(() => (canGeneratePayRun(user?.role) ? "generate" : "monthly"));
+  const mayGenerate = canPreviewPayRun(user?.role);
+  const mayCreate = canCreatePayRun(user?.role);
+  const [tab, setTab] = useState(() => (canPreviewPayRun(user?.role) ? "generate" : "monthly"));
 
   // P0-2A: payroll week setting (loaded from /settings/payroll-week, default Saturday=6)
   const [payrollWeekFirstDay, setPayrollWeekFirstDay] = useState(6);
@@ -538,7 +541,7 @@ export default function PayRunsPage() {
   })();
 
   const handleSaveDraft = async () => {
-    if (!preview) return;
+    if (!preview || !mayCreate) return;
     setCreating(true);
     try {
       await API.post("/pay-runs", { run_type: "weekly", period_start: periodStart, period_end: periodEnd, rows: buildRows(), status: "draft" });
@@ -549,7 +552,7 @@ export default function PayRunsPage() {
   };
 
   const handleCreate = async () => {
-    if (!preview) return;
+    if (!preview || !mayCreate) return;
     setCreating(true);
     try {
       const res = await API.post("/pay-runs", { run_type: "weekly", period_start: periodStart, period_end: periodEnd, rows: buildRows(), status: "confirmed" });
@@ -1093,11 +1096,13 @@ export default function PayRunsPage() {
                 <div className="flex gap-2">
                   {step === "grid" && <Button variant="outline" onClick={() => setStep("adjustments")} disabled={totalSelectedPay === 0} className="gap-1.5">Напред →</Button>}
                   {step === "adjustments" && <Button variant="outline" onClick={initPaymentStep} disabled={totalSelectedPay === 0} className="gap-1.5">Напред → Плащане</Button>}
+                  {mayCreate && (  /* FIX-PERM-03: POST /pay-runs is Admin/Owner */
                   <Button variant="outline" onClick={handleSaveDraft} disabled={creating || totalSelectedPay === 0} className="gap-1.5" data-testid="save-draft-btn">
                     {creating ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileText className="w-4 h-4" />}
                     Чернова
                   </Button>
-                  {step === "payment" && (
+                  )}
+                  {step === "payment" && mayCreate && (
                     <Button onClick={handleCreate} disabled={creating || payTotals.count === 0} className="gap-1.5 bg-emerald-600 hover:bg-emerald-700" data-testid="create-payrun-btn">
                       {creating ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
                       Потвърди плащане ({payTotals.paid.toFixed(0)} €)

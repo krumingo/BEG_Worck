@@ -2,8 +2,8 @@
 // tests/test_fix_perm_02_screen_access.py checks the same lists against the backend functions.
 import {
   canSubmitAssetIntake, assetIntakeDependsOnSetting, canSeeNavPath, rolesFor, allows,
-  canManageAssets, canGeneratePayRun, canUseAiCalibration, canUseHistoricalOffers,
-  canOpenSiteManagerScreens, canManageProjects, canCreateProjects, canManageUsers,
+  canManageAssets, canPreviewPayRun, canCreatePayRun, canUseAiCalibration, canUseHistoricalOffers,
+  canOpenSiteManagerScreens, canManageProjects, canReadAllProjects, canCreateProjects, canManageUsers,
   canEditCompanySettings, canWriteWarehouses, canWriteItems, canDeleteItems, canWriteClients,
   canReadFinanceSettings,
 } from "@/lib/screenAccess";
@@ -80,7 +80,8 @@ describe("buttons and tabs", () => {
   const who = (fn) => ROLES.filter(fn).sort();
   test.each([
     [canManageAssets, ["Admin", "Owner"]],
-    [canGeneratePayRun, ["Admin", "Owner"]],
+    [canPreviewPayRun, ["Accountant", "Admin", "Owner"]],   // FIX-PERM-03 (R20): preview read
+    [canCreatePayRun, ["Admin", "Owner"]],
     [canUseAiCalibration, ["Admin", "Owner"]],
     [canUseHistoricalOffers, ["Admin", "Owner"]],
     [canManageUsers, ["Admin", "Owner"]],
@@ -88,7 +89,8 @@ describe("buttons and tabs", () => {
     [canDeleteItems, ["Admin", "Owner"]],
     [canOpenSiteManagerScreens, ["Admin", "Owner", "SiteManager"]],
     [canManageProjects, ["Admin", "Owner", "SiteManager"]],
-    [canCreateProjects, ["Admin", "Owner", "SiteManager"]],
+    [canReadAllProjects, ["Accountant", "Admin", "Owner"]], // FIX-PERM-03 (R20): read only
+    [canCreateProjects, ["Admin", "Owner"]],                // FIX-PERM-03 (R111)
     [canWriteWarehouses, ["Admin", "Owner", "SiteManager", "Warehousekeeper"]],
     [canWriteItems, ["Accountant", "Admin", "Owner", "Warehousekeeper"]],
     [canWriteClients, ["Accountant", "Admin", "Owner"]],

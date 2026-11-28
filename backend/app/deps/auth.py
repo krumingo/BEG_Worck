@@ -156,6 +156,23 @@ async def can_access_project(user: dict, project_id: str) -> bool:
     return await project_team.is_member(_team_tenant(user), user["id"], project_id)
 
 
+# FIX-PERM-03 (R20, Krum 06.11.2026: company finance = Owner/Admin/Accountant): these
+# roles READ every project of their own tenant. READ only — every write keeps its own
+# check (can_manage_project, require_money_write, ...).
+PROJECT_READ_COMPANY_ROLES = ("Admin", "Owner", "Accountant")
+
+
+async def can_read_project(user: dict, project_id: str) -> bool:
+    """May this user READ this project? Admin/Owner/Accountant on every project of their
+    tenant (the project must exist there), everyone else through membership
+    (:func:`can_access_project`). Never used for a write."""
+    if user["role"] == "Accountant":
+        from app.tenancy.data_access import TenantData
+        return await TenantData.for_user(db, user).projects.get(
+            project_id, {"_id": 0, "id": 1}) is not None
+    return await can_access_project(user, project_id)   # Admin/Owner: True; else membership
+
+
 async def can_manage_project(user: dict, project_id: str) -> bool:
     """May this user manage this project? Admin/Owner, or a SiteManager membership."""
     if user["role"] in ["Admin", "Owner"]:

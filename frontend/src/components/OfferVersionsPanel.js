@@ -57,7 +57,9 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
-export default function OfferVersionsPanel({ offerId, onRestore }) {
+// FIX-PERM-03 (R20): readOnly — the list and the preview only (the Accountant); no
+// "Запази версия" / "Възстанови".
+export default function OfferVersionsPanel({ offerId, onRestore, readOnly = false }) {
   const [versions, setVersions] = useState([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -96,6 +98,7 @@ export default function OfferVersionsPanel({ offerId, onRestore }) {
   
   // Save new version
   const handleSaveVersion = async () => {
+    if (readOnly) return;
     setSaving(true);
     try {
       const res = await API.post(`/offers/${offerId}/versions`, {
@@ -131,7 +134,7 @@ export default function OfferVersionsPanel({ offerId, onRestore }) {
   
   // Restore version
   const handleRestore = async () => {
-    if (!versionToRestore) return;
+    if (readOnly || !versionToRestore) return;
     
     setRestoring(true);
     try {
@@ -179,6 +182,7 @@ export default function OfferVersionsPanel({ offerId, onRestore }) {
                 <Badge variant="secondary" className="text-xs">{versions.length}</Badge>
               )}
             </CardTitle>
+            {!readOnly && (
             <Button 
               size="sm" 
               onClick={() => setSaveDialogOpen(true)}
@@ -187,6 +191,7 @@ export default function OfferVersionsPanel({ offerId, onRestore }) {
               <Save className="w-4 h-4 mr-1" />
               Запази версия
             </Button>
+            )}
           </div>
         </CardHeader>
         <CardContent>
@@ -251,6 +256,7 @@ export default function OfferVersionsPanel({ offerId, onRestore }) {
                         <Eye className="w-4 h-4 mr-1" />
                         Преглед
                       </Button>
+                      {!readOnly && (
                       <Button
                         variant="outline"
                         size="sm"
@@ -264,6 +270,7 @@ export default function OfferVersionsPanel({ offerId, onRestore }) {
                         <RotateCcw className="w-4 h-4 mr-1" />
                         Възстанови
                       </Button>
+                      )}
                     </div>
                   </div>
                 ))}
@@ -413,6 +420,7 @@ export default function OfferVersionsPanel({ offerId, onRestore }) {
             <Button variant="outline" onClick={() => setPreviewOpen(false)}>
               Затвори
             </Button>
+            {!readOnly && (
             <Button 
               onClick={() => {
                 setPreviewOpen(false);
@@ -423,6 +431,7 @@ export default function OfferVersionsPanel({ offerId, onRestore }) {
               <RotateCcw className="w-4 h-4 mr-2" />
               Възстанови тази версия
             </Button>
+            )}
           </DialogFooter>
         </DialogContent>
       </Dialog>
