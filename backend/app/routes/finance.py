@@ -413,11 +413,19 @@ async def update_settings(data: dict, user: dict = Depends(require_m5)):
         safe_number = await get_safe_starting_number(_tenant(user), "Received", requested)
         update["received_next_number"] = safe_number
     
+    changed = [k for k in update if k != "updated_at"]
+    before = await tenant.invoice_settings.find_one(
+        {"org_id": org_id}, {"_id": 0, **{k: 1 for k in changed}}) if changed else None
     await tenant.invoice_settings.update_one(
         {"org_id": org_id},
         {"$set": update},
         upsert=True
     )
+    # FIX-AUD-02 (CLAUDE.md §14): invoice numbering is FLOW-006 → canonical AuditEvent.
+    if changed:
+        await _audit(user, "finance.invoice_settings.updated", "finance.invoice_settings", org_id,
+                     "", {"before": {k: (before or {}).get(k) for k in changed},
+                          "after": {k: update[k] for k in changed}}, None)
     
     return await get_settings(user)
 
@@ -682,6 +690,11 @@ async def update_account(account_id: str, data: FinancialAccountUpdate, user: di
     update["updated_at"] = datetime.now(timezone.utc).isoformat()
     
     await tenant.financial_accounts.update_one({"id": account_id}, {"$set": update})
+    changed = [k for k in update if k != "updated_at"]
+    if changed:   # FIX-AUD-02 (CLAUDE.md §14): canonical AuditEvent after the write
+        await _audit(user, "finance.account.updated", "finance.account", account_id, "", {
+            "before": {k: account.get(k) for k in changed},
+            "after": {k: update[k] for k in changed}}, None)
     return await tenant.financial_accounts.get(account_id, {"_id": 0})
 
 
@@ -698,7 +711,12 @@ async def delete_account(account_id: str, user: dict = Depends(require_m5)):
     if payment_count > 0:
         raise HTTPException(status_code=409, detail="Cannot delete account with existing payments")
     
-    await tenant.financial_accounts.delete_one({"id": account_id})
+    gone = await tenant.financial_accounts.find_one_and_delete(
+        {"id": account_id}, projection={"_id": 0, "name": 1, "type": 1, "currency": 1,
+                                        "opening_balance": 1, "active": 1})
+    if gone is not None:   # FIX-AUD-02 (CLAUDE.md §14): canonical AuditEvent after the write
+        await _audit(user, "finance.account.deleted", "finance.account", account_id,
+                     "never-used account removed", {"before": gone}, None)
     return {"ok": True}
 
 
@@ -1293,6 +1311,12 @@ async def delete_invoice(invoice_id: str, user: dict = Depends(require_m5)):
     res = await tenant.invoices.delete_one({"id": invoice_id, "status": "Draft"})
     if res.deleted_count == 0:
         raise status_conflict(NOT_DRAFT, invoice_id, (await tenant.invoices.get(invoice_id) or {}).get("status"))
+    # FIX-AUD-02 (CLAUDE.md §14): canonical AuditEvent after the write
+    await _audit(user, "finance.invoice.deleted", "finance.invoice", invoice_id,
+                 "unused draft invoice removed", {"before": {
+                     k: invoice.get(k) for k in ("invoice_no", "direction", "kind", "status",
+                                                 "project_id", "currency", "subtotal",
+                                                 "vat_amount", "total")}}, None)
     return {"ok": True}
 
 

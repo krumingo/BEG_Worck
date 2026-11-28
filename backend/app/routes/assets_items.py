@@ -24,6 +24,25 @@ def _tenant(user: dict) -> TenantData:
 router = APIRouter(tags=["AssetItems"])
 
 ASSET_ITEM_TYPES = ["machine", "tool"]
+ENTITY_TYPE = "asset_item"
+ITEM_AUDIT_FIELDS = ("name", "type", "group", "brand", "model", "article_no", "unit",
+                     "purchase_price", "purchase_currency", "purchase_date", "warranty_months",
+                     "is_active")
+
+
+# ── AuditEvent (FIX-AUD-02) ────────────────────────────────────────
+# CLAUDE.md §2.8 / §14 and FLOW-040: every write here records one canonical W0-04
+# AuditEvent (hash-chained ``audit_events``) through ``record_event``, the writer of the
+# hardened routes, written only AFTER the business write — a refused or invalid request
+# leaves no event. Asset history is R2 (FLOW-040 §6); FLOW-011 owns assets and QR.
+async def _audit(user: dict, action: str, entity_id: str, diff: dict) -> None:
+    from app.audit.envelope import ACTOR_HUMAN, RETENTION_R2_PROJECT_OPERATIONAL, build_event
+    from app.audit.store import record_event
+    await record_event(db, build_event(
+        tenant_id=user["org_id"], actor_type=ACTOR_HUMAN, actor_id=user["id"],
+        action=action, source_flow="FLOW-011", retention_class=RETENTION_R2_PROJECT_OPERATIONAL,
+        entity_type=ENTITY_TYPE, entity_id=entity_id, structured_diff=diff,
+        effective_role_assignments=[user.get("role") or ""], source_channel="api"))
 
 
 class AssetItemCreate(BaseModel):
@@ -176,6 +195,8 @@ async def create_asset_item(data: AssetItemCreate, user: dict = Depends(require_
         "created_by": user["id"],
     }
     await tenant.asset_items.insert_one(item)
+    await _audit(user, "asset_item.created", item["id"],
+                 {"after": {k: item.get(k) for k in ITEM_AUDIT_FIELDS}})
     item.pop("_id", None)
     item["asset_count"] = 0
     return item
@@ -201,11 +222,13 @@ async def update_asset_item(item_id: str, data: AssetItemUpdate, user: dict = De
             raise HTTPException(status_code=400, detail="Invalid type")
     if not update:
         raise HTTPException(status_code=400, detail="Nothing to update")
-    res = await tenant.asset_items.update_one(
-        {"id": item_id, "org_id": user["org_id"]}, {"$set": update}
-    )
-    if res.matched_count == 0:
+    before = await tenant.asset_items.find_one_and_update(
+        {"id": item_id, "org_id": user["org_id"]}, {"$set": update},
+        projection={"_id": 0, **{k: 1 for k in update}})
+    if before is None:
         raise HTTPException(status_code=404, detail="Not found")
+    await _audit(user, "asset_item.updated", item_id, {
+        "before": {k: before.get(k) for k in update}, "after": update})
     item = await tenant.asset_items.find_one({"id": item_id, "org_id": user["org_id"]}, {"_id": 0})
     item["asset_count"] = await _count_units(user["org_id"], item_id)
     return item
@@ -223,7 +246,11 @@ async def delete_asset_item(item_id: str, request: Request, user: dict = Depends
                                          legacy_id=item_id, deleted_response={"deleted": True})
     if done is not None:
         return done
-    res = await tenant.asset_items.delete_one({"id": item_id, "org_id": user["org_id"]})
-    if res.deleted_count == 0:
+    gone = await tenant.asset_items.find_one_and_delete(
+        {"id": item_id, "org_id": user["org_id"]},
+        projection={"_id": 0, **{k: 1 for k in ITEM_AUDIT_FIELDS}})
+    if gone is None:
         raise HTTPException(status_code=404, detail="Not found")
+    await _audit(user, "asset_item.deleted", item_id,
+                 {"before": {k: gone.get(k) for k in ITEM_AUDIT_FIELDS}})
     return {"deleted": True}

@@ -29,6 +29,25 @@ router = APIRouter(tags=["AssetUnits"])
 
 STATUSES = ["available", "in_use", "repair", "written_off"]
 LOCATION_TYPES = ["warehouse", "project", "employee"]
+ENTITY_TYPE = "asset_unit"
+UNIT_AUDIT_FIELDS = ("item_id", "qr_id", "serial_no", "inventory_no", "status", "location_type",
+                     "location_id", "purchase_date", "warranty_months", "purchase_price",
+                     "is_active")
+
+
+# ── AuditEvent (FIX-AUD-02) ────────────────────────────────────────
+# CLAUDE.md §2.8 / §14 and FLOW-040: every write here records one canonical W0-04
+# AuditEvent (hash-chained ``audit_events``) through ``record_event``, the writer of the
+# hardened routes, written only AFTER the business write — a refused or invalid request
+# leaves no event. Asset history is R2 (FLOW-040 §6); FLOW-011 owns assets and QR.
+async def _audit(user: dict, action: str, entity_id: str, diff: dict) -> None:
+    from app.audit.envelope import ACTOR_HUMAN, RETENTION_R2_PROJECT_OPERATIONAL, build_event
+    from app.audit.store import record_event
+    await record_event(db, build_event(
+        tenant_id=user["org_id"], actor_type=ACTOR_HUMAN, actor_id=user["id"],
+        action=action, source_flow="FLOW-011", retention_class=RETENTION_R2_PROJECT_OPERATIONAL,
+        entity_type=ENTITY_TYPE, entity_id=entity_id, structured_diff=diff,
+        effective_role_assignments=[user.get("role") or ""], source_channel="api"))
 
 
 class AssetUnitCreate(BaseModel):
@@ -185,6 +204,8 @@ async def create_asset_unit(data: AssetUnitCreate, user: dict = Depends(require_
         "created_by": user["id"],
     }
     await tenant.asset_units.insert_one(doc)
+    await _audit(user, "asset_unit.created", unit_id,
+                 {"after": {k: doc.get(k) for k in UNIT_AUDIT_FIELDS}})
     doc.pop("_id", None)
     await _enrich(org, doc)
     return doc
@@ -211,9 +232,16 @@ async def update_asset_unit(unit_id: str, data: AssetUnitUpdate, user: dict = De
         raise HTTPException(status_code=400, detail="Invalid location_type")
     if not update:
         raise HTTPException(status_code=400, detail="Nothing to update")
-    res = await tenant.asset_units.update_one({"id": unit_id, "org_id": org}, {"$set": update})
-    if res.matched_count == 0:
+    before = await tenant.asset_units.find_one_and_update(
+        {"id": unit_id, "org_id": org}, {"$set": update},
+        projection={"_id": 0, **{k: 1 for k in update}})
+    if before is None:
         raise HTTPException(status_code=404, detail="Not found")
+    keys = [k for k in update if k != "notes"]      # free text stays out of the event
+    await _audit(user, "asset_unit.updated", unit_id, {
+        "before": {k: before.get(k) for k in keys},
+        "after": {**{k: update[k] for k in keys}, **({"notes_changed": True}
+                                                       if "notes" in update else {})}})
     unit = await tenant.asset_units.find_one({"id": unit_id, "org_id": org}, {"_id": 0})
     await _enrich(org, unit)
     return unit
@@ -228,9 +256,13 @@ async def delete_asset_unit(unit_id: str, request: Request, user: dict = Depends
                                          legacy_id=unit_id, deleted_response={"deleted": True})
     if done is not None:
         return done
-    res = await tenant.asset_units.delete_one({"id": unit_id, "org_id": user["org_id"]})
-    if res.deleted_count == 0:
+    gone = await tenant.asset_units.find_one_and_delete(
+        {"id": unit_id, "org_id": user["org_id"]},
+        projection={"_id": 0, **{k: 1 for k in UNIT_AUDIT_FIELDS}})
+    if gone is None:
         raise HTTPException(status_code=404, detail="Not found")
+    await _audit(user, "asset_unit.deleted", unit_id,
+                 {"before": {k: gone.get(k) for k in UNIT_AUDIT_FIELDS}})
     return {"deleted": True}
 
 
@@ -301,6 +333,11 @@ async def move_unit(unit_id: str, data: MoveAction, user: dict = Depends(get_cur
         {"id": unit_id, "org_id": org},
         {"$set": {"location_type": to_type, "location_id": to_id, "status": status}},
     )
+    await _audit(user, "asset_unit.moved", unit_id, {
+        "before": {"location_type": from_type, "location_id": from_id,
+                   "status": unit.get("status")},
+        "after": {"action": act, "location_type": to_type, "location_id": to_id,
+                  "status": status, "movement_id": mv["id"]}})
     unit = await tenant.asset_units.find_one({"id": unit_id, "org_id": org}, {"_id": 0})
     await _enrich(org, unit)
     return unit
