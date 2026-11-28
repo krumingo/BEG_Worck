@@ -462,7 +462,27 @@ def test_every_guarded_route_carries_its_action_first_and_no_other_route_does():
     OFF-02's offer writes (R67; checked in tests/test_off_02_offer_money_strip.py)."""
     c02 = set(_c02_routes()) | {
         ("POST", "/api/subcontractor-packages/{pkg_id}/advances"),
-        ("POST", "/api/subcontractor-acts/{act_id}/advance-deduction")}
+        ("POST", "/api/subcontractor-acts/{act_id}/advance-deduction")} | {
+        # INV-CN-01 (#84, Codex F-84-01): the note / refund / offset / journal writes,
+        # INVOICE_CORRECTION_ACTIONS — checked in tests/test_inv_cn_01_credit_notes.py
+        # INV-CN-01 FG-572: the invoice edit (due date after issue) and the cancellation
+        ("PUT", "/api/finance/invoices/{invoice_id}"),
+        ("POST", "/api/finance/invoices/{invoice_id}/cancel"),
+        ("POST", "/api/finance/invoices/{invoice_id}/cancel/approve"),
+        ("POST", "/api/finance/invoices/{invoice_id}/cancel/reject"),
+        ("POST", "/api/finance/credit-notes"),
+        ("POST", "/api/finance/credit-notes/{note_id}/approve"),
+        ("POST", "/api/finance/credit-notes/{note_id}/reject"),
+        ("POST", "/api/finance/credit-notes/{note_id}/accept-difference"),
+        ("POST", "/api/finance/credit-notes/{note_id}/difference-lines/{line_id}/resolve"),
+        ("POST", "/api/finance/credit-notes/{note_id}/difference-proposals/{proposal_id}/approve"),
+        ("POST", "/api/finance/credit-notes/{note_id}/difference-proposals/{proposal_id}/reject"),
+        ("POST", "/api/finance/credit-notes/{note_id}/reverse-difference"),
+        ("POST", "/api/finance/invoices/{invoice_id}/refund"),
+        ("POST", "/api/finance/offsets"),
+        ("POST", "/api/finance/offsets/{offset_id}/approve"),
+        ("POST", "/api/finance/offsets/{offset_id}/reject"),
+    }
     # OFF-02 (R67): the offer writes — checked in tests/test_off_02_offer_money_strip.py
     from tests.test_off_02_offer_money_strip import R67_ROUTES
     c02 |= set(R67_ROUTES)
