@@ -23,7 +23,7 @@ const payload = {
   money_basis: { available: "with_vat", due: "with_vat", cost_views: "ex_vat" },
   flows: {
     contract: fig(20000), received: fig(15000, { advance: fig(0), without_document: fig(0) }),
-    contract_remaining: fig(5000), paid_labor: fig(0), paid_materials: fig(2400),
+    contract_remaining: fig(9000, { with_vat: 9000, without_vat: 7500 }), paid_labor: fig(0), paid_materials: fig(2400),
     paid_other: fig(0), available: fig(12600), due_labor: fig(0), due_materials: fig(1200),
     due_other: fig(0), due_total: fig(1200), after_all: fig(11400),
     upcoming_materials_ordered: fig(null), upcoming_labor_reported: fig(0),
@@ -31,7 +31,7 @@ const payload = {
   },
   client_invoices: {
     issued_total: 18000, paid_full: fig(12000), partially_paid: fig(3000, { invoiced: 6000 }),
-    waiting: fig(0), credit_notes: fig(0), to_issue: fig(2000), not_counted: [],
+    waiting: fig(0), credit_notes: fig(0), to_issue: fig(6000, { with_vat: 6000, without_vat: 5000 }), not_counted: [],
   },
   labor: {
     budget: fig(null), paid: fig(0), approved_unpaid: fig(0, { in_pay_run: 0 }),

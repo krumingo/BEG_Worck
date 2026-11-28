@@ -70,6 +70,27 @@ function Tile({ tone, fig, label, sub, onOpen }) {
   );
 }
 
+/* BOARD-01c (Р114): one figure, two numbers side by side — с ДДС and без ДДС. */
+function TwoTile({ tone, fig, label, onOpen, testid, className = "" }) {
+  const unknown = (fig?.vat_unknown || []).length > 0;
+  const part = (amount, basis) => (
+    <div className="min-w-0">
+      <Num fig={{ ...fig, amount }} title={`${label} (${basis})`} onOpen={onOpen} className={`block text-left text-lg font-bold ${TONE[tone].text}`} />
+      <div className="text-[11px] text-gray-400">{basis}</div>
+    </div>
+  );
+  return (
+    <div className={`rounded-lg border px-3 py-2.5 ${TONE[tone].tile} ${className}`} data-testid={testid}>
+      <div className="grid grid-cols-2 gap-2">
+        {part(fig?.with_vat, "с ДДС")}
+        {part(fig?.without_vat, "без ДДС")}
+      </div>
+      <div className="text-xs text-gray-400 mt-0.5">{label}
+        {unknown ? <span className="block text-amber-300">в договора няма данни за ДДС</span> : null}</div>
+    </div>
+  );
+}
+
 function Line({ sign, fig, label, strong, onOpen }) {
   return (
     <div className={`grid grid-cols-[1fr_auto] gap-x-4 py-1 ${strong ? "border-t border-gray-600 mt-1 pt-2 text-base font-semibold text-white" : "text-sm text-gray-300"}`}>
@@ -162,12 +183,14 @@ export default function ObjectCashBoard({ projectId }) {
       {/* ── Парични потоци (Р106) ─────────────────────────────── */}
       <Box title="Парични потоци" right="обобщено табло" testid="board-flows">
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-          <Tile tone="rest" fig={f.contract} label="Договор" onOpen={onOpen} />
+          <Tile tone="rest" fig={f.contract} label="Договор, без ДДС"
+            sub={f.contract?.amount !== null && f.contract?.amount !== undefined ? `с ДДС ${eur(f.contract.amount_with_vat)}` : null}
+            onOpen={onOpen} />
           <Tile tone="paid" fig={f.received} label="Платено от клиента (аванс / по фактура)"
             sub={a(f.received.advance) || a(f.received.without_document)
               ? `аванс ${eur(a(f.received.advance))} · без документ ${eur(a(f.received.without_document))}` : null}
             onOpen={onOpen} />
-          <Tile tone="rest" fig={f.contract_remaining} label="Остава по договор" onOpen={onOpen} />
+          <TwoTile tone="rest" fig={f.contract_remaining} label="Остава по договор" onOpen={onOpen} testid="board-contract-remaining" />
         </div>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div className="rounded-lg border border-gray-700 p-3" data-testid="board-available">
@@ -200,7 +223,7 @@ export default function ObjectCashBoard({ projectId }) {
           <Tile tone="paid" fig={inv.paid_full} label="издадени и платени изцяло" onOpen={onOpen} />
           <Tile tone="appr" fig={inv.partially_paid} label={`частично платени: платено / фактура ${eur(inv.partially_paid.invoiced)}`} onOpen={onOpen} />
           <Tile tone="appr" fig={inv.waiting} label="издадени, чакат плащане" onOpen={onOpen} />
-          <Tile tone="fore" fig={inv.to_issue} label="прогнозни приходи: фактури за издаване" onOpen={onOpen} />
+          <TwoTile tone="fore" fig={inv.to_issue} label="прогнозни приходи: фактури за издаване" onOpen={onOpen} testid="board-to-issue" className="col-span-2 lg:col-span-1" />
         </div>
         {a(inv.credit_notes) !== 0 && <p className="text-xs text-gray-400">Кредитни известия: <Num fig={inv.credit_notes} title="Кредитни известия" onOpen={onOpen} /></p>}
       </Box>

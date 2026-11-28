@@ -48,6 +48,17 @@ No new calculation of a cost or of money — every figure comes from the ONE exi
                      (``Други`` expense, contract tranche FIX-PAY-01, subcontractor payment).
   * other due      — unpaid tranches of the project's contract payments (FLOW-028: an
                      obligation, not a payment).
+  * contract VAT   — BOARD-01c (Р114): „Остава по договор" and „фактури за издаване" are TWO
+                     numbers, с ДДС and без ДДС. The VAT rate of an offer / a client invoice
+                     is read the BOARD-01b way (``_doc_vat_rate``): ``vat_amount`` ÷
+                     ``subtotal``, else ``vat_percent``, else ``total`` ÷ ``subtotal`` − 1.
+                     с ДДС  = contract × (1 + its rate) − received (ledger money) /
+                              − issued invoices' ``total``;
+                     без ДДС = contract − received ÷ (1 + the rate of the invoice the money
+                              was allocated to; a documentless receipt: the contract's rate) /
+                              − issued invoices' ``subtotal``.
+                     An offer with NO VAT information gives ``None`` („няма данни за ДДС")
+                     for the с ДДС side — the rate is never guessed.
   * ordered, not delivered — NO SOURCE in the data (material requests carry no order /
                      price / supplier state): returned as ``None`` = "няма данни".
 
@@ -136,21 +147,61 @@ def _pay_src(p: dict, amount: float, **extra) -> dict:
 
 
 # ═══════════════════════════════════════════════════════════════════ client money
+def _doc_vat_rate(d: dict) -> Optional[float]:
+    """BOARD-01c — the VAT rate of an offer / an invoice, the BOARD-01b order:
+    ``vat_amount`` ÷ ``subtotal``, else ``vat_percent``, else ``total`` ÷ ``subtotal`` − 1;
+    ``None`` when the document carries no VAT information (never guessed)."""
+    sub = _num(d.get("subtotal"))
+    if d.get("vat_amount") is not None and sub > 0:
+        return max(_num(d.get("vat_amount")) / sub, 0.0)
+    if d.get("vat_percent") is not None:
+        return max(_num(d.get("vat_percent")) / 100, 0.0)
+    if sub > 0 and _num(d.get("total")) > 0:
+        return max(_num(d.get("total")) / sub - 1.0, 0.0)
+    return None
+
+
+def _minus(a: Optional[float], b: Optional[float]) -> Optional[float]:
+    return None if a is None or b is None else a - b
+
+
 async def _contract(tenant, org_id, project_id) -> dict:
     offers = await tenant.offers.find(
         {"org_id": org_id, "project_id": project_id, "status": "Accepted"},
-        {"_id": 0, "id": 1, "offer_no": 1, "subtotal": 1, "total": 1}).to_list(500)
+        {"_id": 0, "id": 1, "offer_no": 1, "subtotal": 1, "total": 1, "vat_percent": 1,
+         "vat_amount": 1}).to_list(500)
     if not offers:
-        return _fig(NO_DATA, [], rule="R1_accepted_offers")
-    src = [{"type": "offer", "id": o.get("id"), "number": o.get("offer_no"),
-            "amount": _r(o.get("subtotal") or o.get("total") or 0)} for o in offers]
-    return _fig(sum(s["amount"] for s in src), src, rule="R1_accepted_offers")
+        return _fig(NO_DATA, [], rule="R1_accepted_offers", amount_with_vat=None,
+                    vat_rate=None, vat_unknown=[])
+    src = []
+    for o in offers:
+        ex = _r(o.get("subtotal") or o.get("total") or 0)
+        rate = _doc_vat_rate(o)
+        src.append({"type": "offer", "id": o.get("id"), "number": o.get("offer_no"),
+                    "amount": ex, "vat_rate": None if rate is None else round(rate, 4),
+                    "amount_with_vat": None if rate is None else _r(ex * (1.0 + rate))})
+    ex_total = sum(x["amount"] for x in src)
+    unknown = [x["id"] for x in src if x["vat_rate"] is None]
+    gross = None if unknown else sum(x["amount_with_vat"] for x in src)
+    eff = None if gross is None else (gross / ex_total - 1.0 if ex_total > 0 else
+                                      src[0]["vat_rate"])
+    return _fig(ex_total, src, rule="R1_accepted_offers",
+                amount_with_vat=None if gross is None else _r(gross),
+                vat_rate=None if eff is None else round(eff, 6), vat_unknown=unknown)
 
 
-async def _client(tenant, org_id, project_id, ledger: Ledger, contract_amount) -> dict:
+def _ex_vat(amount: float, rate: Optional[float]) -> Optional[float]:
+    return None if rate is None else _r(amount / (1.0 + rate))
+
+
+async def _client(tenant, org_id, project_id, ledger: Ledger, contract: dict) -> dict:
+    contract_amount = contract["amount"]
+    contract_gross = contract.get("amount_with_vat")
+    contract_rate = contract.get("vat_rate")          # None: no contract / no VAT info
     invoices = await tenant.invoices.find(
         {"org_id": org_id, "project_id": project_id, "direction": "Issued"},
         {"_id": 0, "id": 1, "invoice_no": 1, "kind": 1, "status": 1, "total": 1,
+         "subtotal": 1, "vat_percent": 1, "vat_amount": 1,
          "issue_date": 1, "due_date": 1, "counterparty_name": 1}).to_list(5000)
     by_invoice, by_proforma = [], []
     paid_full, partial, waiting, credit = [], [], [], []
@@ -158,16 +209,25 @@ async def _client(tenant, org_id, project_id, ledger: Ledger, contract_amount) -
     for inv in invoices:
         kind = inv.get("kind") or "Invoice"
         paid = ledger.invoice_paid(inv.get("id"))
+        # BOARD-01c: the invoice's own VAT rate, else the contract's
+        own_rate = _doc_vat_rate(inv)
+        rate = own_rate if own_rate is not None else contract_rate
+        total = _r(inv.get("total"))
+        sub = (_r(inv.get("subtotal")) if inv.get("subtotal") is not None
+               else _ex_vat(total, rate))
         row = {"type": "invoice", "id": inv.get("id"), "number": inv.get("invoice_no"),
-               "kind": kind, "status": inv.get("status"), "total": _r(inv.get("total")),
-               "paid": _r(paid), "issue_date": inv.get("issue_date"),
+               "kind": kind, "status": inv.get("status"), "total": total,
+               "subtotal": sub, "paid": _r(paid), "issue_date": inv.get("issue_date"),
                "due_date": inv.get("due_date")}
         if paid:
             for a in ledger.by_invoice.get(inv.get("id"), []):
                 p = ledger.payments[a["payment_id"]]
-                src = _pay_src(p, ledger.sign(p) * _num(a.get("amount_allocated")),
+                money = ledger.sign(p) * _num(a.get("amount_allocated"))
+                src = _pay_src(p, money,
                                allocation_id=a.get("id"), invoice_id=inv.get("id"),
-                               invoice_no=inv.get("invoice_no"))
+                               invoice_no=inv.get("invoice_no"),
+                               vat_rate=None if rate is None else round(rate, 6),
+                               amount_without_vat=_ex_vat(money, rate))
                 (by_proforma if kind == "Proforma" else by_invoice).append(src)
         if inv.get("status") not in OFFICIAL_INVOICE_STATUSES:
             not_counted.append(row)                   # Draft / Cancelled: no document yet / void
@@ -189,26 +249,44 @@ async def _client(tenant, org_id, project_id, ledger: Ledger, contract_amount) -
     for pid, p in ledger.payments.items():
         if p.get("project_id") == project_id and p.get("direction") == "Inflow" \
                 and not ledger.by_payment.get(pid) and p.get("category") != SALARY_CATEGORY:
-            other_in.append(_pay_src(p, _num(p.get("amount"))))
+            amt = _num(p.get("amount"))
+            other_in.append(_pay_src(p, amt, vat_rate=contract_rate,
+                                     amount_without_vat=_ex_vat(amt, contract_rate)))
 
     s = lambda rows, k="amount": sum(r[k] for r in rows)
+
+    def s_opt(rows, k):           # None when any row's без ДДС value is unknown
+        vals = [r[k] for r in rows]
+        return None if any(v is None for v in vals) else sum(vals)
+
     received_total = s(by_invoice) + s(by_proforma) + s(other_in)
     issued = s(paid_full, "total") + s(partial, "total") + s(waiting, "total") - s(credit, "total")
-    to_issue = None if contract_amount is None else max(contract_amount - issued, 0.0)
+    received_ex = s_opt(by_invoice + by_proforma + other_in, "amount_without_vat")
+    issued_ex = _minus(s_opt(paid_full + partial + waiting, "subtotal"), s_opt(credit, "subtotal"))
+    # BOARD-01c (Р114): прогнозни приходи in two numbers; the headline amount is с ДДС
+    to_issue_with = None if contract_gross is None else max(contract_gross - issued, 0.0)
+    to_issue_ex = (None if contract_amount is None or issued_ex is None
+                   else max(contract_amount - issued_ex, 0.0))
     return {
         "received": _fig(received_total, by_invoice + by_proforma + other_in,
+                         amount_without_vat=None if received_ex is None else _r(received_ex),
                          by_invoice=_fig(s(by_invoice), by_invoice),
                          advance=_fig(s(by_proforma), by_proforma),
                          without_document=_fig(s(other_in), other_in),
                          rule="ledger_allocations_on_issued_invoices (Р86/Р89/Р90)"),
         "invoices": {
             "issued_total": _r(issued),
+            "issued_total_without_vat": None if issued_ex is None else _r(issued_ex),
             "paid_full": _fig(s(paid_full, "total"), paid_full),
             "partially_paid": _fig(s(partial, "paid"), partial, invoiced=_r(s(partial, "total"))),
             "waiting": _fig(s(waiting, "total") - s(waiting, "paid"), waiting,
                             invoiced=_r(s(waiting, "total"))),
             "credit_notes": _fig(s(credit, "total"), credit),
-            "to_issue": _fig(to_issue, [], rule="contract − issued (прогнозни приходи)"),
+            "to_issue": _fig(to_issue_with, [],
+                             rule="contract − issued (прогнозни приходи), с ДДС / без ДДС",
+                             with_vat=None if to_issue_with is None else _r(to_issue_with),
+                             without_vat=None if to_issue_ex is None else _r(to_issue_ex),
+                             vat_unknown=contract.get("vat_unknown") or []),
             "not_counted": not_counted,              # Draft / Cancelled — listed, never summed
         },
     }
@@ -488,12 +566,14 @@ async def project_cash_board(org_id: str, project_id: str, *, ledger: Optional[L
     ledger = ledger or await load_ledger(tenant, org_id)
 
     contract = await _contract(tenant, org_id, project_id)
-    client = await _client(tenant, org_id, project_id, ledger, contract["amount"])
+    client = await _client(tenant, org_id, project_id, ledger, contract)
     labor = await _labor(tenant, org_id, project_id)
     materials = await _materials(tenant, org_id, project_id, ledger)
     other = await _other(tenant, org_id, project_id, ledger)
 
     received = client["received"]["amount"]
+    remaining_with = _minus(contract.get("amount_with_vat"), received)
+    remaining_ex = _minus(contract["amount"], client["received"].get("amount_without_vat"))
     # BOARD-01b (Р105): (б) and (в) are money — received = ledger money (с ДДС), paid
     # materials = the ledger money on their supplier invoices (с ДДС), unpaid materials = the
     # rest of those invoices (с ДДС); labor and contract tranches carry no VAT.
@@ -512,8 +592,13 @@ async def project_cash_board(org_id: str, project_id: str, *, ledger: Optional[L
             # (а) Договор → платено от клиента → остава по договор
             "contract": contract,
             "received": client["received"],
-            "contract_remaining": _fig(None if contract["amount"] is None
-                                       else contract["amount"] - received),
+            # BOARD-01c (Р114): two numbers — с ДДС (the headline amount) and без ДДС
+            "contract_remaining": _fig(
+                remaining_with, [], with_vat=None if remaining_with is None else _r(remaining_with),
+                without_vat=None if remaining_ex is None else _r(remaining_ex),
+                vat_unknown=contract.get("vat_unknown") or [],
+                rule="с ДДС: contract × (1 + VAT) − received; "
+                     "без ДДС: contract − received ÷ (1 + VAT)"),
             # (б) получено − платен труд − платени материали (− други платени) = налични
             "paid_labor": labor["paid"],
             "paid_materials": materials["paid_with_vat"],

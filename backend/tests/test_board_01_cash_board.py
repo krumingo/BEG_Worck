@@ -502,3 +502,126 @@ def test_board_01b_all_projects_supplier_money_matches_paid_materials(monkeypatc
         assert br["supplier_payments_vs_paid_materials"]["amount"] == 0
         assert br["unexplained"]["amount"] == 0
     run(monkeypatch, backend, scenario)
+
+
+# ═══════════════════════════════════════════════════════════════════ BOARD-01c: договор с/без ДДС
+# Р114: „Остава по договор" and „Прогнозни приходи: фактури за издаване" are TWO numbers —
+# с ДДС (contract × (1 + VAT) − received money / − issued totals) and без ДДС (contract −
+# received ÷ (1 + VAT) / − issued subtotals). The VAT rate: the offer's (and the invoice's).
+P4 = "prj-ob4-contract-vat"
+
+
+async def seed_contract_vat_object(op, offer=None):
+    """OB-4 = the Р114 example: contract 20 000 € без ДДС (offer at 20 %, the shape the
+    offers route stores), one client invoice 12 500 + 2 500 Paid, 15 000 in the ledger."""
+    await op.projects.insert_one({"id": P4, "org_id": ORG, "name": "Договор ДДС", "code": "OB-4",
+                                  "status": "Active"})
+    await op.offers.insert_one(offer or {
+        "id": "off-ob4", "org_id": ORG, "project_id": P4, "status": "Accepted",
+        "offer_no": "OF-4", "subtotal": 20000, "vat_percent": 20, "vat_amount": 4000,
+        "total": 24000})
+    doc = {"id": "c-i1", "org_id": ORG, "direction": "Issued", "kind": "Invoice",
+           "status": "Paid", "invoice_no": "C-I1", "subtotal": 12500, "vat_percent": 20,
+           "vat_amount": 2500, "total": 15000, "project_id": P4,
+           "counterparty_name": "Клиент", "created_at": "2026-09-10T10:00:00",
+           "issue_date": "2026-09-10"}
+    await op.invoices.insert_one(doc)
+    await _pay(op, ORG, "c-p1", "Inflow", 15000, "acc-bank", "c-i1")
+
+
+def two(fig):
+    return (fig["with_vat"], fig["without_vat"])
+
+
+def test_board_01c_contract_remaining_with_and_without_vat(monkeypatch, backend):
+    async def scenario(c, op):
+        await seed_contract_vat_object(op)
+        b = await board(c, project=P4)
+        f = b["flows"]
+        assert f["contract"]["amount"] == 20000                 # the contract stays без ДДС
+        assert f["contract"]["amount_with_vat"] == 24000
+        assert f["received"]["amount"] == 15000                 # ledger money (FLOW-006)
+        assert f["received"]["amount_without_vat"] == 12500
+        # Р114 example: 9 000 € с ДДС and 7 500 € без ДДС
+        assert two(f["contract_remaining"]) == (9000, 7500)
+        assert f["contract_remaining"]["amount"] == 9000         # on 8eb1f274: 5 000 (mixed)
+        inv = b["client_invoices"]
+        assert two(inv["to_issue"]) == (9000, 7500)              # on 8eb1f274: 5 000 (mixed)
+        assert inv["issued_total_without_vat"] == 12500
+        # a second invoice issued, not yet paid: прогнозни приходи drop, остава does not
+        await op.invoices.insert_one({
+            "id": "c-i2", "org_id": ORG, "direction": "Issued", "kind": "Invoice",
+            "status": "Sent", "invoice_no": "C-I2", "subtotal": 2500, "vat_percent": 20,
+            "vat_amount": 500, "total": 3000, "project_id": P4, "issue_date": "2026-09-20"})
+        b = await board(c, project=P4)
+        assert two(b["flows"]["contract_remaining"]) == (9000, 7500)
+        assert two(b["client_invoices"]["to_issue"]) == (6000, 5000)
+        # a documentless receipt on the object: без ДДС by the contract's rate
+        await _pay(op, ORG, "c-p-nodoc", "Inflow", 1200, "acc-bank", project_id=P4,
+                   category="Приход")
+        b = await board(c, project=P4)
+        assert b["flows"]["received"]["amount"] == 16200
+        assert two(b["flows"]["contract_remaining"]) == (7800, 6500)
+        # the money flows of BOARD-01b are not touched
+        assert b["flows"]["available"]["amount"] == 16200
+    run(monkeypatch, backend, scenario)
+
+
+def test_board_01c_zero_vat_both_numbers_are_equal(monkeypatch, backend):
+    async def scenario(c, op):
+        # the approved mockup OB-1 (0 %, no vat fields on the offer: total == subtotal)
+        b = await board(c)
+        assert amounts(b) == MOCKUP
+        assert two(b["flows"]["contract_remaining"]) == (78000, 78000)
+        assert two(b["client_invoices"]["to_issue"]) == (60000, 60000)
+        assert b["flows"]["contract"]["amount_with_vat"] == 120000
+        # a 0 % offer the way the offers route stores it (vat_percent 0, vat_amount 0)
+        await seed_contract_vat_object(op, offer={
+            "id": "off-ob4", "org_id": ORG, "project_id": P4, "status": "Accepted",
+            "offer_no": "OF-4", "subtotal": 20000, "vat_percent": 0, "vat_amount": 0,
+            "total": 20000})
+        await op.invoices.update_one({"id": "c-i1"}, {"$set": {
+            "subtotal": 15000, "vat_percent": 0, "vat_amount": 0, "total": 15000}})
+        b = await board(c, project=P4)
+        assert two(b["flows"]["contract_remaining"]) == (5000, 5000)
+        assert b["flows"]["contract_remaining"]["amount"] == 5000
+        assert two(b["client_invoices"]["to_issue"]) == (5000, 5000)
+    run(monkeypatch, backend, scenario)
+
+
+def test_board_01c_cancelled_client_invoice_is_not_issued(monkeypatch, backend):
+    async def scenario(c, op):
+        await seed_contract_vat_object(op)
+        before = await board(c, project=P4)
+        for iid, status in (("c-canc", "Cancelled"), ("c-draft", "Draft")):
+            await op.invoices.insert_one({
+                "id": iid, "org_id": ORG, "direction": "Issued", "kind": "Invoice",
+                "status": status, "invoice_no": iid.upper(), "subtotal": 4000,
+                "vat_percent": 20, "vat_amount": 800, "total": 4800, "project_id": P4,
+                "issue_date": "2026-09-25"})
+        after = await board(c, project=P4)
+        inv = after["client_invoices"]
+        assert two(inv["to_issue"]) == two(before["client_invoices"]["to_issue"]) == (9000, 7500)
+        assert (inv["issued_total"], inv["issued_total_without_vat"]) == (15000, 12500)
+        assert {r["id"] for r in inv["not_counted"]} == {"c-canc", "c-draft"}
+        assert two(after["flows"]["contract_remaining"]) == (9000, 7500)
+    run(monkeypatch, backend, scenario)
+
+
+def test_board_01c_offer_without_vat_information_is_not_guessed(monkeypatch, backend):
+    async def scenario(c, op):
+        # a legacy offer: only ``subtotal`` — no vat_percent / vat_amount / total
+        await seed_contract_vat_object(op, offer={
+            "id": "off-ob4", "org_id": ORG, "project_id": P4, "status": "Accepted",
+            "offer_no": "OF-4", "subtotal": 20000})
+        b = await board(c, project=P4)
+        f = b["flows"]
+        assert f["contract"]["amount"] == 20000
+        assert f["contract"]["amount_with_vat"] is None
+        assert f["contract"]["vat_unknown"] == ["off-ob4"]
+        # с ДДС: няма данни; без ДДС: the invoice carries its own 20 %
+        assert two(f["contract_remaining"]) == (None, 7500)
+        assert f["contract_remaining"]["amount"] is None
+        assert f["contract_remaining"]["vat_unknown"] == ["off-ob4"]
+        assert two(b["client_invoices"]["to_issue"]) == (None, 7500)
+    run(monkeypatch, backend, scenario)
