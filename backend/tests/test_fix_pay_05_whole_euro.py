@@ -29,7 +29,11 @@ from tests.test_lab_r96_rules import A, ORG, P, TODAY, W0, W1, W2, backend, head
 
 __all__ = ["backend"]
 
-DAY0 = datetime.strptime(TODAY, "%Y-%m-%d") - timedelta(days=34)
+# FIX-PAY-06 / Р115: fixed weeks (Wed 2 Sep 2026 …) that never end on a month end — a run whose
+# period closes a month rounds the remainder UP (test_fix_pay_06); these weeks test Р113 alone.
+# (Was TODAY − 34 days: on 28.11.2026 week 0 ended on 31.10, a month end.)
+DAY0 = datetime(2026, 9, 2)
+assert DAY0.strftime("%Y-%m-%d") < TODAY
 
 
 def week(k):

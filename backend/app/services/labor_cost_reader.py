@@ -67,6 +67,19 @@ FIX-PAY-04 / Р110 (Krum 28.11.2026: „деля я на 22 работни дн�
 * A pay run row written after this fix records ``salary_rule = "R110"``; a Monthly / mixed row
   without it (written before) is costed by the day rule it was paid with — existing paid data
   is not changed.
+
+FIX-PAY-06 / Р113 + Р115 (Krum 28.11.2026: „ставката не се закръгля"; „Закръгля се нагоре")
+* The hourly rate of a monthly salary is EXACT: earned = salary × hours ÷ (working days × 8),
+  rounded once, to the cent (half up) — 160 h at 2 000 € / 22 d → 1 818,18 (FIX-PAY-04 rounded
+  the day rate first: 90,91 ÷ 8 × 160 = 1 818,20). A row written now records
+  ``rate_rule = "R113"``, the salary and working days it used (``frozen_monthly_salary``,
+  ``frozen_working_days``) and ``salary_line_amounts`` — the run's earned amount split over its
+  lines (cumulative, by exact value), so the reader / P&L of the paid lines is exactly what the
+  run earned. A row without ``rate_rule`` (FIX-PAY-04, ``salary_rule = "R110"``) keeps the
+  rounded day rate it was paid with; a row before Р110 keeps the day rule.
+* Р115: the month-end pay run rounds the worker's sub-euro remainder UP (pay_runs.py); the
+  difference is the row's ``roundup_amount`` line „закръгляне", split over the run's lines
+  (``roundup_line_amounts``) and added to their cost — it is labor cost, so P&L == paid.
 """
 from __future__ import annotations
 
@@ -101,6 +114,8 @@ OT_RULE = "R108"   # marks a pay run row paid with the approved-coefficient prem
 SALARY_RULE = "R110"          # marks a pay run row whose monthly salary was paid per hour
 LEGACY_DAY_RULE = "_legacy_day_rule"   # profile key: a pre-Р110 row, monthly paid per day
 HOURS_PER_DAY = 8             # Р110: salary ÷ working days ÷ 8
+RATE_RULE = "R113"            # FIX-PAY-06: marks a row paid with the EXACT hourly rate
+ROUNDED_DAY_RATE = "_rounded_day_rate"   # profile key: a FIX-PAY-04 row, day rate rounded first
 
 
 def _cents_half_up(value) -> float:
@@ -134,7 +149,7 @@ def overtime_of(lines: Iterable[dict]) -> List[tuple]:
     return out
 
 
-def overtime_premium(pay: str, hourly: float, day_rate: float, overtime) -> tuple:
+def overtime_premium(pay: str, hourly, day_rate: float, overtime, shown=None) -> tuple:
     """Р108 (Krum 16.11.2026): (premium, overtime hours, formula part). Only lines with an
     approved coefficient: Hourly — the hours over the norm are already paid × rate, the
     premium adds × (coefficient − 1), so they are paid × rate × coefficient; Daily / Monthly /
@@ -145,7 +160,7 @@ def overtime_premium(pay: str, hourly: float, day_rate: float, overtime) -> tupl
     for ot, coef in overtime:
         if pay == "Hourly":
             total += Decimal(str(ot)) * Decimal(str(hourly)) * (Decimal(str(coef)) - 1)
-            parts.append(f"{ot}ч × {hourly} × {coef}")
+            parts.append(f"{ot}ч × {hourly if shown is None else shown} × {coef}")
         else:
             total += Decimal(str(ot)) * Decimal(str(day_rate)) / OT_DAY_HOURS * Decimal(str(coef))
             parts.append(f"{ot}ч × ({day_rate}/{OT_DAY_HOURS}) × {coef}")
@@ -174,18 +189,29 @@ def additive(profile: dict) -> bool:
     return pay_type_of(profile) == "Hourly" or monthly_by_hours(profile)
 
 
-def _salary_by_hours(ms: float, wd: int, approved_hours: float, overtime, rate_type: str) -> tuple:
+def exact_hourly(ms: float, wd: int) -> Decimal:
+    """FIX-PAY-06 / Р113: the exact hourly rate of a monthly salary — salary ÷ (days × 8), not
+    rounded (Decimal, 28 significant digits)."""
+    return Decimal(str(ms)) / (Decimal(max(int(wd), 1)) * HOURS_PER_DAY)
+
+
+def _salary_by_hours(ms: float, wd: int, approved_hours: float, overtime, rate_type: str,
+                     exact: bool = True) -> tuple:
     """Р110: salary ÷ working days ÷ 8 = the hourly rate; earned = hours × rate; Р108 premium as
-    for Hourly (hours over 8 with an approved coefficient: × rate × (coefficient − 1) on top)."""
+    for Hourly (hours over 8 with an approved coefficient: × rate × (coefficient − 1) on top).
+    FIX-PAY-06 / Р113: the rate is exact, only the earned amount is rounded (to the cent);
+    ``exact=False`` — a FIX-PAY-04 row, paid with the day rate rounded to the cent first."""
     daily = round(ms / max(wd, 1), 2)
-    hourly = Decimal(str(daily)) / HOURS_PER_DAY
+    hourly = exact_hourly(ms, wd) if exact else Decimal(str(daily)) / HOURS_PER_DAY
     earned = _cents_half_up(Decimal(str(approved_hours)) * hourly)
     shown = round(float(hourly), 4)
+    head = (f"{ms} EUR/мес ÷ ({wd}д × {HOURS_PER_DAY}ч) = {shown}… EUR/ч" if exact else
+            f"{ms} EUR/мес ÷ {wd}д = {daily} EUR/д ÷ {HOURS_PER_DAY}ч = {shown} EUR/ч")
     out = {"earned": earned, "rate": ms, "rate_type": rate_type,
            "daily_rate": daily, "hourly_rate": round(float(hourly), 2),
-           "formula": (f"{ms} EUR/мес ÷ {wd}д = {daily} EUR/д ÷ {HOURS_PER_DAY}ч = {shown} EUR/ч"
-                       f" × {approved_hours}ч")}
-    return out, overtime_premium("Hourly", float(hourly), 0, overtime)
+           "formula": f"{head} × {approved_hours}ч"}
+    return out, overtime_premium("Hourly", hourly if exact else float(hourly), 0, overtime,
+                                 shown=shown if exact else None)
 
 
 def calc_earned(profile: dict, approved_hours: float, approved_days: int,
@@ -221,7 +247,8 @@ def calc_earned(profile: dict, approved_hours: float, approved_days: int,
     elif monthly_by_hours(profile):
         # FIX-PAY-04 / Р110: Monthly (and the monthly part of mixed) — per hour
         out, prem = _salary_by_hours(ms, wd, approved_hours, overtime,
-                                     "monthly" if pay == "Monthly" else "mixed")
+                                     "monthly" if pay == "Monthly" else "mixed",
+                                     exact=not profile.get(ROUNDED_DAY_RATE))   # FIX-PAY-06
 
     elif pay == "Monthly":
         # a pay run row written before Р110: per day, as it was paid
@@ -278,12 +305,18 @@ def frozen_profile(row: dict, current: dict) -> dict:
     elif pay == "Daily":
         if row.get("frozen_daily_rate") is not None:
             p["daily_rate"] = row["frozen_daily_rate"]
+    elif row.get("rate_rule") == RATE_RULE and row.get("frozen_monthly_salary"):
+        # FIX-PAY-06 / Р113: the salary and working days the exact rate was computed from
+        p["monthly_salary"] = row["frozen_monthly_salary"]
+        p["working_days_per_month"] = row.get("frozen_working_days") or 22
     elif row.get("frozen_daily_rate"):
         # Monthly / mixed: the frozen row holds the day rate (salary ÷ working days)
         p["monthly_salary"], p["working_days_per_month"] = row["frozen_daily_rate"], 1
     if pay not in ("Hourly", "Daily", AKORD):
         # Р110: a row written before it paid the monthly salary per day — cost it as paid
         p[LEGACY_DAY_RULE] = row.get("salary_rule") != SALARY_RULE
+        # FIX-PAY-06: a FIX-PAY-04 row (no rate_rule) paid with the day rate rounded first
+        p[ROUNDED_DAY_RATE] = row.get("rate_rule") != RATE_RULE
     return p
 
 
@@ -337,6 +370,12 @@ def run_earned(profile: dict, lines: List[dict], period_days: int = 7,
         if pay != "Hourly":
             e["salary_rule"] = SALARY_RULE
             topup = []   # Р110: no day rate to be "paid elsewhere" — every hour is its own
+            if not profile.get(ROUNDED_DAY_RATE):   # FIX-PAY-06 / Р113: the exact rate
+                ms = float(profile.get("monthly_salary") or 0)
+                wd = int(profile.get("working_days_per_month") or 22)
+                e.update(rate_rule=RATE_RULE, frozen_monthly_salary=ms, frozen_working_days=wd,
+                         salary_line_amounts=salary_line_amounts(e["earned"], lines,
+                                                                 exact_hourly(ms, wd)))
     else:
         # Daily / mixed without a salary / a pre-Р110 Monthly row: the day rate for the
         # fresh days only; Р108: the
@@ -350,6 +389,41 @@ def run_earned(profile: dict, lines: List[dict], period_days: int = 7,
     e["overtime_rule"] = OT_RULE
     e.update(extra)
     return e
+
+
+def allocate(total: float, weights: List[tuple]) -> Dict[str, float]:
+    """``total`` (cents) over [(key, weight)] cumulatively: key i gets round(total × W_i / W) −
+    round(total × W_(i−1) / W) (W_i = the running weight) — the parts sum to ``total`` exactly
+    and each is its share, rounded once. No weight → the last key takes it all."""
+    out: Dict[str, float] = {}
+    if not weights:
+        return out
+    whole = sum((Decimal(str(w)) for _, w in weights), Decimal(0))
+    tot = Decimal(str(total))
+    run, prev = Decimal(0), Decimal(0)
+    for i, (key, w) in enumerate(weights):
+        run += Decimal(str(w))
+        if whole > 0:
+            cur = (tot * run / whole).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        else:
+            cur = tot if i == len(weights) - 1 else Decimal(0)
+        out[key] = out.get(key, 0.0) + float(cur - prev)
+        out[key] = round(out[key], 2)
+        prev = cur
+    return out
+
+
+def salary_line_amounts(earned: float, lines: List[dict], hourly: Decimal) -> Dict[str, float]:
+    """FIX-PAY-06: a run's exact-rate earned amount over its lines (date, created, id order),
+    weighted by each line's exact value — hours × rate (+ Р108 its approved-coefficient premium
+    hours × rate × (coefficient − 1)). Σ == earned, to the cent."""
+    weights = []
+    for ln in sorted(lines, key=lambda x: (x.get("date") or "", x.get("created_at") or "", x["id"])):
+        w = Decimal(str(ln["hours"])) * hourly
+        for ot, coef in overtime_of([ln]):
+            w += Decimal(str(ot)) * hourly * (Decimal(str(coef)) - 1)
+        weights.append((ln["id"], w))
+    return allocate(earned, weights)
 
 
 def _split(total: float, lines: List[dict], field: str = "cost") -> None:
@@ -628,7 +702,14 @@ def _cost(lines: List[dict], profiles: Dict[str, dict], runs: Dict[tuple, dict],
                 # Р108: the approved-coefficient premium — for a paid / batched batch only when
                 # its run paid by that rule (``overtime_rule``): what was paid stays what was paid
                 ot = overtime_of(group) if (row is None or row.get("overtime_rule") == OT_RULE) else None
-                if additive(prof):   # Hourly; Р110 Monthly: per hour, additive
+                fixed = (row or {}).get("salary_line_amounts") if monthly_by_hours(prof) \
+                    and (row or {}).get("rate_rule") == RATE_RULE else None
+                if fixed is not None and all(g["line_id"] in fixed for g in group):
+                    # FIX-PAY-06 / Р113: the exact-rate run's earned amount, as it split it
+                    for g in group:
+                        g["cost"] = round(float(fixed[g["line_id"]] or 0), 2)
+                    total = None
+                elif additive(prof):   # Hourly; Р110 Monthly: per hour, additive
                     total = day_cost(prof, hours, ot)
                 elif row is not None and "day_rate_dates" in row:
                     total = day_cost(prof, hours, ot) if d in (row.get("day_rate_dates") or []) \
@@ -637,8 +718,9 @@ def _cost(lines: List[dict], profiles: Dict[str, dict], runs: Dict[tuple, dict],
                     total = day_cost(prof, hours, ot)
                 else:
                     total = _increment(prof, prior_h, hours, ot)
-                _split(total, group)
-                if not additive(prof):
+                if total is not None:
+                    _split(total, group)
+                if total is not None and not additive(prof):
                     day_total += total
                     day_lines += group
             for g in group:
@@ -677,6 +759,18 @@ def _cost(lines: List[dict], profiles: Dict[str, dict], runs: Dict[tuple, dict],
     for ln in lines:
         h = ln["hours"]
         ln["overtime_cost"] = round(ln["cost"] * ln["overtime_hours"] / h, 2) if h > 0 else 0.0
+
+    # FIX-PAY-06 / Р115: the month-end round-up („закръгляне") of a batched / paid run is labor
+    # cost — its row split it over the run's lines (``roundup_line_amounts``); added on top of
+    # the earned cost (not overtime), so the labor cost of the lines == what was paid.
+    for ln in lines:
+        if ln["state"] not in (STATE_BATCHED, STATE_PAID) or not ln.get("pay_run_id"):
+            continue
+        extra = ((runs.get((ln["pay_run_id"], ln["worker_id"])) or {}).get("roundup_line_amounts")
+                 or {}).get(ln["line_id"])
+        if extra:
+            ln["roundup_cost"] = round(float(extra), 2)
+            ln["cost"] = round(ln["cost"] + ln["roundup_cost"], 2)
 
 
 async def pay_run_lines(org_id: str, date_from: str, date_to: str, *, worker_id: Optional[str] = None,
