@@ -144,6 +144,8 @@ ORG_KEYED: Dict[str, str] = {
               # PWA-02 (R61-6): the per-tenant device register (revoked_at/by/reason).
               "sync_devices",
               "ai_cache",
+              # SEC-03 FG-519: one row per completed AI action (FLOW-050 AI budget).
+              "ai_usage_ledger",
               # R0-01: the checkout record a Stripe webhook resolves its tenant
               # from, and the processed-event ledger (unique stripe_event_id).
               "billing_checkout_sessions", "billing_webhook_events"),
