@@ -3,8 +3,9 @@ FIX-PAY-03 / Р108 (Krum 16.11.2026) — overtime is paid with the APPROVED coef
 
 A premium exists only when the approver put a coefficient on the line (the approval override:
 regular / overtime split + ``overtime_coefficient`` + reason); without one there is no premium.
-Hourly: hours over the norm × rate × coefficient. Daily / Monthly (and mixed): hours over 8 in
-the day × (day rate ÷ 8) × coefficient, the base day paid once. The premium is rounded to the
+Hourly: hours over the norm × rate × coefficient. Daily: hours over 8 in the day × (day rate ÷
+8) × coefficient, the base day paid once. FIX-PAY-04 / Р110: Monthly (and the monthly part of
+mixed) is paid per hour (salary ÷ 22 ÷ 8) — like Hourly. The premium is rounded to the
 cent half up (20.625 → 20.63). P&L / reader == pay run (Р100).
 
 Same harness as ``test_lab_r96_rules.py`` (W0 hourly 12, W1 daily 110, W2 monthly 2200 / 22 d).
@@ -45,8 +46,8 @@ CASES = {
     "hourly_none": (W0, None, 108.0),             # 9 × 12, no premium
     "daily_1.5": (W1, OVERRIDE, 130.63),          # 110 + 1 × (110 / 8) × 1.5 = 130.625 → 130.63
     "daily_none": (W1, None, 110.0),
-    "monthly_1.5": (W2, OVERRIDE, 118.75),        # 100 + 1 × (100 / 8) × 1.5
-    "monthly_none": (W2, None, 100.0),
+    "monthly_1.5": (W2, OVERRIDE, 118.75),        # Р110: 8 × 12.50 + 1 × 12.50 × 1.5
+    "monthly_none": (W2, None, 112.5),            # Р110: 9 × 12.50 (was 100: a full day)
 }
 
 
@@ -69,13 +70,14 @@ def test_overtime_with_approved_coefficient_same_in_pay_run_and_pnl(monkeypatch,
 
 def test_mixed_pay_type_uses_the_approved_coefficient_not_an_automatic_1_5(monkeypatch, backend):
     """mixed (pay_type not Hourly/Daily/Monthly/Akord, salary 2200 / 22 d): 9 h without an
-    approved coefficient → 100 (the former rule paid 100 + 1 × 12.5 × 1.5 = 118.75 by itself);
+    approved coefficient → 112.50 (FIX-PAY-04 / Р110: its monthly part per hour, 9 × 12.50; the
+    former rule paid 100 + 1 × 12.5 × 1.5 = 118.75 by itself, FIX-PAY-03 paid the day 100);
     with coefficient 1.5 → 118.75."""
     async def scenario(c, op):
         await op.employee_profiles.update_one({"user_id": W2}, {"$set": {"pay_type": "Mixed"}})
         rid = await approved_9h(c, W2, None)
-        assert row_of(await generate(c), W2)["earned_amount"] == 100
-        assert await reader_cost(rid) == 100
+        assert row_of(await generate(c), W2)["earned_amount"] == 112.5
+        assert await reader_cost(rid) == 112.5
         await op.employee_daily_reports.update_one({"id": rid}, {"$set": {
             "overtime_coefficient": 1.5, "overtime_reason": "одобрено", "regular_hours": 8,
             "overtime_hours": 1}})

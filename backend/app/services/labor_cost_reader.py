@@ -54,6 +54,19 @@ FIX-PAY-03 (FLOW-028 "един отчетен ред не може да бъде
   the line's project). No such record / no price → amount 0 and ``akord_blocked`` (the reason);
   never hours × rate. A paid / batched akord line keeps what its run paid
   (``akord_line_amounts`` on the row; a row written before keeps hours × frozen rate).
+
+FIX-PAY-04 / Р110 (Krum 28.11.2026: „деля я на 22 работни дни … после деля на 8 … после всичко
+се отчита на час")
+* Monthly salary is paid PER HOUR: hourly rate = salary ÷ working days (the profile's
+  ``working_days_per_month``, default 22) ÷ 8; earned = approved hours × that rate (cents half
+  up); Р108 overtime on that rate — hours over 8 with an approved coefficient are paid × rate ×
+  coefficient, without one × rate. Additive like Hourly, so FIX-PAY-03 (A) "day rate once" no
+  longer applies to Monthly (a line is locked once batched / paid, it cannot be paid twice).
+  The same for the monthly-salary part of a mixed profile. Daily (надница) and a mixed profile
+  without a salary keep "day once" exactly as FIX-PAY-03 built it.
+* A pay run row written after this fix records ``salary_rule = "R110"``; a Monthly / mixed row
+  without it (written before) is costed by the day rule it was paid with — existing paid data
+  is not changed.
 """
 from __future__ import annotations
 
@@ -85,6 +98,9 @@ AKORD_REJECTED = " — количеството е отказано: "
 # ═══════════════════════════════════════════════════════════════════ the formula
 OT_DAY_HOURS = 8   # Р108: the day-rate premium hour = day rate ÷ 8
 OT_RULE = "R108"   # marks a pay run row paid with the approved-coefficient premium
+SALARY_RULE = "R110"          # marks a pay run row whose monthly salary was paid per hour
+LEGACY_DAY_RULE = "_legacy_day_rule"   # profile key: a pre-Р110 row, monthly paid per day
+HOURS_PER_DAY = 8             # Р110: salary ÷ working days ÷ 8
 
 
 def _cents_half_up(value) -> float:
@@ -139,6 +155,39 @@ def overtime_premium(pay: str, hourly: float, day_rate: float, overtime) -> tupl
                                       if premium else "")
 
 
+def monthly_by_hours(profile: dict) -> bool:
+    """Р110: is this profile's monthly salary paid per hour? Monthly — yes; mixed — when it has
+    a salary (its monthly part); never for a pay run row written before Р110 (``LEGACY_DAY_RULE``)."""
+    profile = profile or {}
+    if profile.get(LEGACY_DAY_RULE):
+        return False
+    pay = pay_type_of(profile)
+    if pay == "Monthly":
+        return True
+    if pay in ("Hourly", "Daily", AKORD):
+        return False
+    return float(profile.get("monthly_salary") or 0) > 0
+
+
+def additive(profile: dict) -> bool:
+    """Earned per hour, additive over lines / days / pay runs: Hourly and (Р110) Monthly."""
+    return pay_type_of(profile) == "Hourly" or monthly_by_hours(profile)
+
+
+def _salary_by_hours(ms: float, wd: int, approved_hours: float, overtime, rate_type: str) -> tuple:
+    """Р110: salary ÷ working days ÷ 8 = the hourly rate; earned = hours × rate; Р108 premium as
+    for Hourly (hours over 8 with an approved coefficient: × rate × (coefficient − 1) on top)."""
+    daily = round(ms / max(wd, 1), 2)
+    hourly = Decimal(str(daily)) / HOURS_PER_DAY
+    earned = _cents_half_up(Decimal(str(approved_hours)) * hourly)
+    shown = round(float(hourly), 4)
+    out = {"earned": earned, "rate": ms, "rate_type": rate_type,
+           "daily_rate": daily, "hourly_rate": round(float(hourly), 2),
+           "formula": (f"{ms} EUR/мес ÷ {wd}д = {daily} EUR/д ÷ {HOURS_PER_DAY}ч = {shown} EUR/ч"
+                       f" × {approved_hours}ч")}
+    return out, overtime_premium("Hourly", float(hourly), 0, overtime)
+
+
 def calc_earned(profile: dict, approved_hours: float, approved_days: int,
                 period_days: int = 7, approved_value: float = 0, overtime=None) -> dict:
     """
@@ -169,7 +218,13 @@ def calc_earned(profile: dict, approved_hours: float, approved_days: int,
                "formula": f"{approved_days}д × {dr} EUR/д"}
         prem = overtime_premium(pay, hr, dr, overtime)
 
+    elif monthly_by_hours(profile):
+        # FIX-PAY-04 / Р110: Monthly (and the monthly part of mixed) — per hour
+        out, prem = _salary_by_hours(ms, wd, approved_hours, overtime,
+                                     "monthly" if pay == "Monthly" else "mixed")
+
     elif pay == "Monthly":
+        # a pay run row written before Р110: per day, as it was paid
         # Pro-rated: (monthly / working_days) × approved_days
         daily = round(ms / max(wd, 1), 2)
         earned = round(daily * approved_days, 2)
@@ -226,6 +281,9 @@ def frozen_profile(row: dict, current: dict) -> dict:
     elif row.get("frozen_daily_rate"):
         # Monthly / mixed: the frozen row holds the day rate (salary ÷ working days)
         p["monthly_salary"], p["working_days_per_month"] = row["frozen_daily_rate"], 1
+    if pay not in ("Hourly", "Daily", AKORD):
+        # Р110: a row written before it paid the monthly salary per day — cost it as paid
+        p[LEGACY_DAY_RULE] = row.get("salary_rule") != SALARY_RULE
     return p
 
 
@@ -241,10 +299,10 @@ def pay_type_of(profile: dict) -> str:
 
 def _increment(profile: dict, prior_hours: float, hours: float, overtime=None) -> float:
     """FIX-PAY-03 (A): what ``hours`` more add to a worker-day whose day rate was already
-    earned with ``prior_hours`` (in another pay run). Hourly is additive (unchanged: its own
-    hours); Daily / Monthly / mixed add no day rate — only (Р108) the approved-coefficient
-    premium of these lines (``overtime``)."""
-    if pay_type_of(profile) == "Hourly":
+    earned with ``prior_hours`` (in another pay run). Hourly and (Р110) Monthly are additive
+    (their own hours); Daily / mixed without a salary / a pre-Р110 Monthly row add no day
+    rate — only (Р108) the approved-coefficient premium of these lines (``overtime``)."""
+    if additive(profile):
         return day_cost(profile, hours, overtime)
     return round(day_cost(profile, prior_hours + hours, overtime) - day_cost(profile, prior_hours), 2)
 
@@ -254,8 +312,9 @@ def run_earned(profile: dict, lines: List[dict], period_days: int = 7,
     """FIX-PAY-03: the earned amount of ONE worker's ``lines`` in ONE pay run.
 
     ``locked_hours`` = {date: hours of that worker's lines already batched / paid by another
-    pay run}. Those dates already earned the day rate: Daily / Monthly earn nothing more for
-    them (Р108: only the approved-coefficient premium of the new lines); Hourly is unchanged. Akord lines carry their
+    pay run}. Those dates already earned the day rate: Daily earns nothing more for them
+    (Р108: only the approved-coefficient premium of the new lines); Hourly and (Р110) Monthly
+    are per hour and ignore them. Akord lines carry their
     ``akord_amount`` (approved quantity × unit price; blocked lines are not passed in).
     Returns ``calc_earned``'s dict plus ``approved_days`` (the days this run pays the day rate
     for), ``day_rate_dates``, ``already_paid_dates`` and, for akord, ``akord_line_amounts``."""
@@ -272,16 +331,20 @@ def run_earned(profile: dict, lines: List[dict], period_days: int = 7,
                         approved_value=round(sum(amounts.values()), 2))
         e.update(approved_days=len(dates), day_rate_dates=dates)
         extra["akord_line_amounts"] = amounts
-    elif pay == "Hourly":
+    elif additive(profile):   # Hourly; FIX-PAY-04 / Р110: Monthly per hour
         e = calc_earned(profile, total_hours, len(dates), period_days, overtime=overtime_of(lines))
         e.update(approved_days=len(dates), day_rate_dates=dates)
+        if pay != "Hourly":
+            e["salary_rule"] = SALARY_RULE
+            topup = []   # Р110: no day rate to be "paid elsewhere" — every hour is its own
     else:
-        # Daily / Monthly / mixed: the day rate for the fresh days only; Р108: the
+        # Daily / mixed without a salary / a pre-Р110 Monthly row: the day rate for the
+        # fresh days only; Р108: the
         # approved-coefficient premium of every line of the run (a premium is per line, not
         # per day rate, so a line of an already-paid day still earns its own premium)
         e = calc_earned(profile, total_hours, len(fresh), period_days, overtime=overtime_of(lines))
         e.update(approved_days=len(fresh), day_rate_dates=fresh)
-    if topup and pay not in ("Hourly", AKORD):
+    if topup and pay != AKORD and not additive(profile):
         e["formula"] += f" ({len(topup)}д вече платени — надницата се плаща веднъж)"
     e["already_paid_dates"] = topup
     e["overtime_rule"] = OT_RULE
@@ -565,7 +628,9 @@ def _cost(lines: List[dict], profiles: Dict[str, dict], runs: Dict[tuple, dict],
                 # Р108: the approved-coefficient premium — for a paid / batched batch only when
                 # its run paid by that rule (``overtime_rule``): what was paid stays what was paid
                 ot = overtime_of(group) if (row is None or row.get("overtime_rule") == OT_RULE) else None
-                if row is not None and "day_rate_dates" in row:
+                if additive(prof):   # Hourly; Р110 Monthly: per hour, additive
+                    total = day_cost(prof, hours, ot)
+                elif row is not None and "day_rate_dates" in row:
                     total = day_cost(prof, hours, ot) if d in (row.get("day_rate_dates") or []) \
                         else _increment(prof, prior_h, hours, ot)
                 elif row is not None or not claimed:
@@ -573,7 +638,7 @@ def _cost(lines: List[dict], profiles: Dict[str, dict], runs: Dict[tuple, dict],
                 else:
                     total = _increment(prof, prior_h, hours, ot)
                 _split(total, group)
-                if pay_type_of(prof) != "Hourly":
+                if not additive(prof):
                     day_total += total
                     day_lines += group
             for g in group:
@@ -596,7 +661,7 @@ def _cost(lines: List[dict], profiles: Dict[str, dict], runs: Dict[tuple, dict],
         if pay_type_of(prof) == AKORD:
             _akord_cost(group, None, prof, akord)
         else:
-            if pay_type_of(prof) == "Hourly":   # unchanged: over the unpaid lines of the day
+            if additive(prof):   # Hourly / Р110 Monthly: over the unpaid lines of the day
                 held = groups.get((wid, d, None)) or []
             else:                               # FIX-PAY-03: over every approved line of the day
                 held = [g for b in days.get((wid, d), []) for g in groups[(wid, d, b)]]
