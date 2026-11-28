@@ -1,5 +1,7 @@
 import { useState, useEffect } from "react";
 import API from "@/lib/api";
+import { useAuth } from "@/contexts/AuthContext";
+import { canManageAssets } from "@/lib/screenAccess";
 import { QrCode, Printer, Loader2 } from "lucide-react";
 
 // Reusable QR block for a card (employee / project / warehouse).
@@ -9,10 +11,14 @@ export default function AssetQrBlock({ entityType, entityId, name, code }) {
   const [qrId, setQrId] = useState(null);
   const [svg, setSvg] = useState(null);
   const [err, setErr] = useState(false);
+  // FIX-PERM-02 (R98): POST /assets/qr/generate is require_admin (assets_qr.py) —
+  // other roles get no block instead of a 403 (the same thing they saw before).
+  const { user } = useAuth();
+  const mayGenerate = canManageAssets(user?.role);
 
   useEffect(() => {
     let alive = true;
-    if (!entityId) return;
+    if (!entityId || !mayGenerate) return;
     (async () => {
       try {
         const res = await API.post("/assets/qr/generate", { entity_type: entityType, entity_id: entityId });
@@ -28,9 +34,9 @@ export default function AssetQrBlock({ entityType, entityId, name, code }) {
       }
     })();
     return () => { alive = false; };
-  }, [entityType, entityId]);
+  }, [entityType, entityId, mayGenerate]);
 
-  if (err) return null; // never break the card if QR can't load
+  if (err || !mayGenerate) return null; // never break the card if QR can't load
 
   return (
     <div className="asset-qr-card border border-border rounded-lg bg-card p-2.5 text-center" style={{ width: 132 }}>

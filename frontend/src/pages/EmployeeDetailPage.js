@@ -3,6 +3,7 @@ import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
 import API from "@/lib/api";
 import { canReadFinance } from "@/lib/financeAccess";
+import { canManageProjects } from "@/lib/screenAccess";
 import AssetQrBlock from "@/components/AssetQrBlock";
 import { formatDate, formatCurrency } from "@/lib/i18nUtils";
 import { Button } from "@/components/ui/button";
@@ -143,7 +144,12 @@ export default function EmployeeDetailPage() {
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
+  // FIX-PERM-02 (R98): "Зачислени обекти" adds/removes project team members —
+  // can_manage_project (Admin/Owner; SiteManager on his projects). Other roles
+  // (e.g. Accountant, who lists every project but is no member) neither load nor see it.
+  const mayAssignSites = canManageProjects(user?.role);
   const loadAssignedSites = useCallback(async () => {
+    if (!mayAssignSites) return;
     try {
       const pr = await API.get("/projects");
       const projects = pr.data || [];
@@ -157,7 +163,7 @@ export default function EmployeeDetailPage() {
       }));
       setAssignedSites(results.filter(Boolean));
     } catch { /* ignore */ }
-  }, [userId]);
+  }, [userId, mayAssignSites]);
 
   useEffect(() => { loadAssignedSites(); }, [loadAssignedSites]);
 
@@ -667,6 +673,7 @@ export default function EmployeeDetailPage() {
         {/* Projects Tab */}
         {/* Projects Tab — derived from dossier reports for period consistency */}
         <TabsContent value="projects">
+          {mayAssignSites && (
           <div className="rounded-xl border border-border bg-card p-4 mb-4" data-testid="assigned-sites">
             <div className="flex items-center gap-2 mb-1"><MapPin className="w-4 h-4 text-primary" /><h3 className="font-semibold text-sm">Зачислени обекти</h3></div>
             <p className="text-xs text-muted-foreground mb-3">Служителят вижда в Портал Техник само тези обекти.</p>
@@ -690,6 +697,7 @@ export default function EmployeeDetailPage() {
               <Button type="button" disabled={!pickProject || sitesBusy} onClick={addSite} className="h-9">Добави</Button>
             </div>
           </div>
+          )}
           <div className="rounded-xl border border-border bg-card overflow-hidden" data-testid="projects-table">
             {(() => {
               const lines = dossier?.reports?.lines || [];

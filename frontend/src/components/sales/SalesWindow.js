@@ -4,6 +4,7 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { money } from "@/lib/i18nUtils";
 import API from "@/lib/api";
+import { fetchAllPages } from "@/lib/pagedFetch";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -58,7 +59,8 @@ export default function SalesWindow({ open, onOpenChange, presetItemId, prefillW
     if (!open) return;
     setPreview(null); setHistory(null); setAcknowledged(false); setReason(""); setUnitPrice("");
     Promise.all([
-      API.get("/items?page_size=500"),
+      // FIX-UI-01: GET /items allows page_size ≤ 100 (items.py) — read every page.
+      fetchAllPages(API.get, "/items").then((items) => ({ data: { items } })),
       API.get("/warehouses"),
       API.get("/settings/sales-margins"),
       API.get("/clients?page_size=100"),

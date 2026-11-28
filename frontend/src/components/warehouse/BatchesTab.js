@@ -3,6 +3,7 @@
  */
 import { useState, useEffect, useCallback } from "react";
 import API from "@/lib/api";
+import { fetchAllPages } from "@/lib/pagedFetch";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -21,6 +22,8 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import SalesWindow from "@/components/sales/SalesWindow";
+import { useAuth } from "@/contexts/AuthContext";
+import { canReadFinance } from "@/lib/financeAccess";
 
 const STATUS_CFG = {
   active: { label: "Активна", cls: "bg-emerald-500/20 text-emerald-400 border-emerald-500/30" },
@@ -44,6 +47,10 @@ export default function BatchesTab() {
   const [traceBatch, setTraceBatch] = useState(null);
   const [items, setItems] = useState([]);
   const [saleOpen, setSaleOpen] = useState(false);
+  // FIX-PERM-02 (R98): the sale window reads sales margins (finance read) and the
+  // sale itself is a money write — finance roles only (lib/financeAccess.js).
+  const { user } = useAuth();
+  const canSell = canReadFinance(user?.role);
   const [saleItemId, setSaleItemId] = useState("");
   const [saleWhId, setSaleWhId] = useState("");
 
@@ -78,7 +85,8 @@ export default function BatchesTab() {
   useEffect(() => { load(); }, [load]);
   useEffect(() => {
     API.get("/warehouses").then(r => setWarehouses(r.data?.items || r.data || [])).catch(() => {});
-    API.get("/items?page_size=200").then(r => setItems(r.data?.items || r.data || [])).catch(() => {});
+    // FIX-UI-01: GET /items allows page_size ≤ 100 (items.py) — read every page.
+    fetchAllPages(API.get, "/items").then(setItems).catch(() => {});
   }, []);
 
   const handleCreate = async () => {
@@ -259,7 +267,7 @@ export default function BatchesTab() {
                     <TableCell>
                       <div className="flex gap-0.5">
                         <button onClick={() => openTrace(b)} className="p-1 hover:text-primary" title="Детайли"><Eye className="w-3.5 h-3.5" /></button>
-                        {b.status === "active" && b.remaining_qty > 0 && (
+                        {canSell && b.status === "active" && b.remaining_qty > 0 && (
                           <button onClick={() => { setSaleItemId(b.item_id); setSaleWhId(b.warehouse_id); setSaleOpen(true); }} className="p-1 hover:text-emerald-400" title="Продажба"><ShoppingCart className="w-3.5 h-3.5" /></button>
                         )}
                         <button onClick={() => handleBlock(b)} className="p-1 hover:text-amber-400" title={b.status === "blocked" ? "Разблокирай" : "Блокирай"}>

@@ -69,7 +69,21 @@ export default function AssetsBatchIntakePage() {
     }).catch(() => setLocOptions([]));
   }, []);
 
-  useEffect(() => { loadLocations(locType); setLocId(""); setLocName(""); }, [locType, loadLocations]);
+  // FIX-PERM-02 (R98): ask the server first (assets_intake_pending._can_submit via
+  // GET /assets/intake/can-submit); without the right the screen says so and loads nothing.
+  const [allowed, setAllowed] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    API.get("/assets/intake/can-submit")
+      .then((r) => { if (alive) setAllowed(!!r.data?.allowed); })
+      .catch(() => { if (alive) setAllowed(false); });
+    return () => { alive = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!allowed) return;
+    loadLocations(locType); setLocId(""); setLocName("");
+  }, [allowed, locType, loadLocations]);
 
   const addImages = async (e, isPlate) => {
     const files = Array.from(e.target.files || []);
@@ -147,6 +161,24 @@ export default function AssetsBatchIntakePage() {
       setSaving(false);
     }
   };
+
+  if (allowed === null) {
+    return <div className="p-8 flex justify-center"><Loader2 className="w-6 h-6 animate-spin text-muted-foreground" /></div>;
+  }
+  if (!allowed) {
+    return (
+      <div className="p-4 max-w-md mx-auto space-y-4" data-testid="batch-intake-forbidden">
+        <div className="flex items-center gap-3">
+          <button onClick={() => navigate(-1)} className="w-10 h-10 rounded-xl border border-border bg-card flex items-center justify-center"><ArrowLeft className="w-5 h-5" /></button>
+          <h1 className="text-xl font-bold">Заскладяване</h1>
+        </div>
+        <div className="rounded-xl border border-border bg-card p-4 flex gap-3 text-sm text-muted-foreground">
+          <AlertCircle className="w-5 h-5 shrink-0 text-amber-500" />
+          <span>Нямате право да заскладявате. Правото се включва от администратора във „Фирмени настройки“.</span>
+        </div>
+      </div>
+    );
+  }
 
   // ── STEP 1: локация ──
   if (step === "location") {

@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import API from "@/lib/api";
 import { useAuth } from "@/contexts/AuthContext";
 import { canReadFinance } from "@/lib/financeAccess";
+import { canManageAssets, canWriteWarehouses } from "@/lib/screenAccess";
 import AssetQrBlock from "@/components/AssetQrBlock";
 import DataTable from "@/components/DataTable";
 import { Button } from "@/components/ui/button";
@@ -155,7 +156,7 @@ export default function WarehousesPage() {
             <p className="text-sm text-muted-foreground">{t("data.warehousesDesc")}</p>
           </div>
         </div>
-        {activeTab === "warehouses" && (
+        {activeTab === "warehouses" && canWriteWarehouses(user?.role) && (  /* FIX-PERM-02: warehouses.warehouse_permission */
           <Button onClick={handleCreate} data-testid="create-warehouse-btn">
             <Plus className="w-4 h-4 mr-2" />
             {t("common.create")}
@@ -201,15 +202,19 @@ export default function WarehousesPage() {
         exportFilename="warehouses.csv"
         actions={(row) => (
           <div className="flex items-center gap-1">
+            {canManageAssets(user?.role) && (  /* FIX-PERM-02: QR generate is require_admin */
             <Button variant="ghost" size="icon" onClick={() => setQrWarehouse(row)} data-testid={`qr-${row.id}`}>
               <QrCode className="w-4 h-4" />
             </Button>
+            )}
+            {canWriteWarehouses(user?.role) && (<>
             <Button variant="ghost" size="icon" onClick={() => handleEdit(row)} data-testid={`edit-${row.id}`}>
               <Pencil className="w-4 h-4" />
             </Button>
             <Button variant="ghost" size="icon" onClick={() => handleDelete(row)} data-testid={`delete-${row.id}`}>
               <Trash2 className="w-4 h-4 text-destructive" />
             </Button>
+            </>)}
           </div>
         )}
       />
