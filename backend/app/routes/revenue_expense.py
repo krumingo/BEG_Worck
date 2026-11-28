@@ -455,9 +455,10 @@ async def get_project_profit_summary(
     # R3: Billed (issued invoices)
     issued_invoices = await tenant.invoices.find(
         {"project_id": project_id, "org_id": org_id, "direction": "Issued", "status": {"$nin": ["Draft", "Cancelled"]}},
-        {"_id": 0, "subtotal": 1, "total": 1, "paid_amount": 1}
+        {"_id": 0, "subtotal": 1, "total": 1, "paid_amount": 1, "kind": 1}
     ).to_list(100)
-    billed_revenue = sum(i.get("subtotal", 0) or i.get("total", 0) for i in issued_invoices)
+    from app.services.revenue_documents import invoiced_documents  # FIX-PNL-01 (PARI-05): a proforma is not billed
+    billed_revenue = sum(i.get("subtotal", 0) or i.get("total", 0) for i in invoiced_documents(issued_invoices))
 
     # R5: Collected
     collected_revenue = sum(i.get("paid_amount", 0) for i in issued_invoices)
@@ -529,6 +530,11 @@ async def get_project_profit_summary(
         received_invoices = [i for i in received_invoices if i.get("id") not in _path_b]
         subcontract_cost = round(sum((await received_result(
             tenant, org_id, received_invoices, dest_type="project", ref_id=project_id)).values()), 2)
+        # FIX-PNL-01 (PARI-03 / SKLAD-03): the Subcontract-category `invoice_lines` that left
+        # the material cost are the subcontract cost here (no package) — once.
+        from app.services.subcontract_cost import subcontract_invoice_fallback
+        _sub_inv = await subcontract_invoice_fallback(tenant, org_id, project_id, mat=material_summary)
+        subcontract_cost = round(subcontract_cost + _sub_inv["counted"], 2)
 
     # Overhead: from allocations if exist
     # FG-89: the project's current OH-01 allocation — the single overhead source

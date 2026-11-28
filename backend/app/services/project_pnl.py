@@ -7,6 +7,35 @@ from app.tenancy.data_access import TenantData
 from app.services.payment_state import active_payments
 
 
+# FIX-PNL-01 (PARI-04) — Р99: the statuses of an officially entered invoice (not Draft,
+# not Cancelled). FIX-MAT-02 adds the shared ``app.services.official_invoice`` module; on
+# merge this local list is replaced by ``official_invoice_ids``.
+_NOT_OFFICIAL = ("Draft", "Cancelled")
+
+
+async def _other_paid_on_supplier_invoices(tenant, org_id: str, payment_ids) -> dict:
+    """{payment_id: amount allocated (active allocations) to an officially entered
+    supplier (Received) invoice of this tenant}."""
+    from app.services.payment_state import active_allocations
+    payment_ids = [p for p in payment_ids if p]
+    if not payment_ids:
+        return {}
+    allocs = await tenant.payment_allocations.find(
+        active_allocations({"org_id": org_id, "payment_id": {"$in": payment_ids}}),
+        {"_id": 0, "payment_id": 1, "invoice_id": 1, "amount_allocated": 1}).to_list(5000)
+    inv_ids = sorted({a.get("invoice_id") for a in allocs if a.get("invoice_id")})
+    official = set()
+    if inv_ids:
+        official = {i["id"] for i in await tenant.invoices.find(
+            {"org_id": org_id, "id": {"$in": inv_ids}, "direction": "Received",
+             "status": {"$nin": list(_NOT_OFFICIAL)}}, {"_id": 0, "id": 1}).to_list(5000)}
+    out: dict = {}
+    for a in allocs:
+        if a.get("invoice_id") in official:
+            out[a["payment_id"]] = out.get(a["payment_id"], 0.0) + float(a.get("amount_allocated") or 0)
+    return out
+
+
 async def compute_project_pnl(org_id: str, project_id: str) -> dict:
     """Compute complete P&L for a single project."""
     tenant = TenantData.for_resolved_org(db, org_id)
@@ -28,18 +57,24 @@ async def compute_project_pnl(org_id: str, project_id: str) -> dict:
     # ── b. REVENUE ─────────────────────────────────────────────────
     invoices = await tenant.invoices.find(
         {"org_id": org_id, "project_id": project_id, "direction": "Issued"},  # WH81-03: revenue = Issued only (a supplier invoice is a cost, not revenue)
-        {"_id": 0, "total": 1, "subtotal": 1, "vat_amount": 1, "status": 1, "paid_amount": 1},
+        {"_id": 0, "total": 1, "subtotal": 1, "vat_amount": 1, "status": 1, "paid_amount": 1,
+         "kind": 1},
     ).to_list(200)
     _rev_statuses = ["Sent", "Paid", "PartiallyPaid"]
+    # FIX-PNL-01 (PARI-05, FLOW-008 „Авансът не е печалба“, Р86): a proforma is not
+    # invoiced revenue and not output VAT — its final invoice is. paid_total (money
+    # received) is read as before.
+    from app.services.revenue_documents import invoiced_documents
+    _invoiced = invoiced_documents(invoices)
     # Gross (с ДДС) — invoiced / received, the cash view
-    invoiced_total = sum(i.get("total", 0) for i in invoices if i.get("status") in _rev_statuses)
+    invoiced_total = sum(i.get("total", 0) for i in _invoiced if i.get("status") in _rev_statuses)
     # Net (без ДДС) — management revenue basis
     invoiced_net = sum(
         (i.get("subtotal") if i.get("subtotal") is not None else i.get("total", 0))
-        for i in invoices if i.get("status") in _rev_statuses
+        for i in _invoiced if i.get("status") in _rev_statuses
     )
     # Output VAT collected on sales invoices
-    output_vat = sum(i.get("vat_amount", 0) or 0 for i in invoices if i.get("status") in _rev_statuses)
+    output_vat = sum(i.get("vat_amount", 0) or 0 for i in _invoiced if i.get("status") in _rev_statuses)
     paid_total = sum(i.get("paid_amount", 0) or 0 for i in invoices)
 
     # Client acts revenue
@@ -98,6 +133,12 @@ async def compute_project_pnl(org_id: str, project_id: str) -> dict:
     # when the advance is deducted on an act (ordinary payments + advance deducted).
     from app.services.subcontract_cost import subcontractor_cost_recognized
     subcontractor_cost = await subcontractor_cost_recognized(tenant, org_id, project_id)
+    # FIX-PNL-01 (PARI-03 / SKLAD-03): a subcontractor's invoice line (cost_category
+    # Subcontract) is no longer material; it is the subcontract cost only when the
+    # project has no subcontractor package (one rule, subcontract_invoice_fallback).
+    from app.services.subcontract_cost import subcontract_invoice_fallback
+    _sub_inv = await subcontract_invoice_fallback(tenant, org_id, project_id, mat=wh)
+    subcontractor_cost = round(subcontractor_cost + _sub_inv["counted"], 2)
 
     # Contract payments (external workers)
     contract_docs = await tenant.contract_payments.find(
@@ -123,9 +164,18 @@ async def compute_project_pnl(org_id: str, project_id: str) -> dict:
     # ── f2. OTHER — documentless cash expenses booked straight to the project ──
     other_docs = await tenant.finance_payments.find(  # PAY-01: a reversed pair counts 0
         active_payments({"org_id": org_id, "project_id": project_id, "direction": "Outflow", "category": "Други"}),
-        {"_id": 0, "amount": 1},
+        {"_id": 0, "id": 1, "amount": 1},
     ).to_list(500)
-    other_cost = round(sum(p.get("amount", 0) for p in other_docs), 2)
+    # FIX-PNL-01 (PARI-04; CLAUDE.md §7, FLOW-006): „Други" is the DOCUMENTLESS cash
+    # expense. The part of it allocated (active allocation) to an officially entered
+    # supplier invoice is the payment of that invoice; its cost is the invoice's own
+    # (Path B / its allocation, Р99), so it is not counted a second time here.
+    other_allocated = await _other_paid_on_supplier_invoices(
+        tenant, org_id, [p.get("id") for p in other_docs if p.get("id")])
+    other_cost = round(sum(max(0.0, float(p.get("amount", 0) or 0)
+                               - other_allocated.get(p.get("id"), 0.0))
+                           for p in other_docs), 2)
+    other_cost_on_invoices = round(sum(other_allocated.values()), 2)
 
     # ── g. TOTALS ──────────────────────────────────────────────────
     total_expense = round(labor_cost + material_cost + material_waste_cost + subcontractor_cost + contract_cost + overhead + other_cost, 2)
@@ -168,6 +218,13 @@ async def compute_project_pnl(org_id: str, project_id: str) -> dict:
             "overhead": overhead,
             **recalculating_fields(overhead_recalculating),  # FG-127: same fields everywhere
             "other_cost": other_cost,
+            # FIX-PNL-01 (PARI-04): „Други" paid on a supplier invoice — counted by the invoice
+            "other_cost_on_invoices": other_cost_on_invoices,
+            # FIX-PNL-01 (PARI-03): subcontractor invoice lines kept out of material;
+            # counted in subcontractor_cost only without a subcontractor package
+            "subcontract_invoice_cost": _sub_inv["counted"],
+            "subcontract_invoice_excluded": _sub_inv["excluded"],
+            "subcontract_invoice_rule": _sub_inv["rule"],
             "total_expense": total_expense,
         },
         # 5C-C20 F-9 — where expense.material_cost came from (read-only provenance).
@@ -227,9 +284,10 @@ async def compute_pnl_trend(org_id: str, project_id: str, months: int = 6) -> li
         inv = await tenant.invoices.find(
             {"org_id": org_id, "project_id": project_id, "direction": "Issued",  # WH81-03: revenue = Issued only (a supplier invoice is a cost, not revenue)
              "created_at": {"$gte": ms, "$lt": me}},
-            {"_id": 0, "total": 1, "subtotal": 1, "status": 1},
+            {"_id": 0, "total": 1, "subtotal": 1, "status": 1, "kind": 1},
         ).to_list(100)
-        revenue = round(sum((i.get("subtotal") if i.get("subtotal") is not None else i.get("total", 0)) for i in inv if i.get("status") in ["Sent", "Paid", "PartiallyPaid"]), 2)
+        from app.services.revenue_documents import invoiced_documents  # FIX-PNL-01 (PARI-05)
+        revenue = round(sum((i.get("subtotal") if i.get("subtotal") is not None else i.get("total", 0)) for i in invoiced_documents(inv) if i.get("status") in ["Sent", "Paid", "PartiallyPaid"]), 2)
 
         # Expense (work sessions in this month)
         sess = await tenant.work_sessions.find(

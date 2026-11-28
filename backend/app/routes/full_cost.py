@@ -332,8 +332,9 @@ async def get_project_net_profit(
     accepted_acts = await tenant.client_acts.find({"project_id": project_id, "org_id": org_id, "status": "Accepted"}, {"_id": 0, "subtotal": 1}).to_list(100)
     earned = sum(a.get("subtotal", 0) for a in accepted_acts)
 
-    invoices = await tenant.invoices.find({"project_id": project_id, "org_id": org_id, "direction": "Issued", "status": {"$nin": ["Draft", "Cancelled"]}}, {"_id": 0, "subtotal": 1, "paid_amount": 1}).to_list(100)
-    billed = sum(i.get("subtotal", 0) for i in invoices)
+    invoices = await tenant.invoices.find({"project_id": project_id, "org_id": org_id, "direction": "Issued", "status": {"$nin": ["Draft", "Cancelled"]}}, {"_id": 0, "subtotal": 1, "paid_amount": 1, "kind": 1}).to_list(100)
+    from app.services.revenue_documents import invoiced_documents  # FIX-PNL-01 (PARI-05): a proforma is not billed
+    billed = sum(i.get("subtotal", 0) for i in invoiced_documents(invoices))
     collected = sum(i.get("paid_amount", 0) for i in invoices)
 
     # Material
@@ -351,6 +352,11 @@ async def get_project_net_profit(
     from app.routes.subcontractors import get_subcontract_metrics
     sub_metrics = await get_subcontract_metrics(org_id, project_id)
     sub_certified = sub_metrics.get("certified", 0) if sub_metrics.get("available") else 0
+    # FIX-PNL-01 (PARI-03 / SKLAD-03): a subcontractor's invoice line is no longer material;
+    # it is the subcontract cost only when the project has no subcontractor package.
+    from app.services.subcontract_cost import subcontract_invoice_fallback
+    _sub_inv = await subcontract_invoice_fallback(tenant, org_id, project_id, mat=mat_summary)
+    sub_certified = round(sub_certified + _sub_inv["counted"], 2)
 
     # Overhead
     # FG-89: the project's current OH-01 allocation — the single overhead source

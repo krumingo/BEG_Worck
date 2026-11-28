@@ -324,12 +324,18 @@ async def build_centralized_reports(org_id: str, project_id: str, *,
     # Revenue from invoices
     invoices = await tenant.invoices.find(
         {"org_id": org_id, "project_id": project_id, "direction": "Issued"},  # WH81-03: revenue = Issued only (a supplier invoice is a cost, not revenue)
-        {"_id": 0, "total": 1, "subtotal": 1, "paid_amount": 1, "status": 1},
+        {"_id": 0, "total": 1, "subtotal": 1, "paid_amount": 1, "status": 1, "kind": 1},
     ).to_list(200)
     # NET revenue (без ДДС) so balance/margin sit on the same basis as costs
-    total_revenue = round(sum((i.get("subtotal") if i.get("subtotal") is not None else i.get("total", 0)) for i in invoices if i.get("status") in ["Sent", "Paid", "PartiallyPaid"]), 2)
+    # FIX-PNL-01 (PARI-05): a proforma is not revenue (its final invoice is)
+    from app.services.revenue_documents import invoiced_documents
+    total_revenue = round(sum((i.get("subtotal") if i.get("subtotal") is not None else i.get("total", 0)) for i in invoiced_documents(invoices) if i.get("status") in ["Sent", "Paid", "PartiallyPaid"]), 2)
 
-    total_expense = round(total_labor_with_oh + total_materials, 2)
+    # FIX-PNL-01 (PARI-03 / SKLAD-03): a subcontractor's invoice line is no longer in
+    # total_materials. This projection has no subcontract bucket (it never read packages),
+    # so the line stays in its total as its own figure — the total is unchanged.
+    subcontract_invoice_cost = round(float(_mat.get("subcontract_invoice_cost") or 0.0), 2)
+    total_expense = round(total_labor_with_oh + total_materials + subcontract_invoice_cost, 2)
     balance = round(total_revenue - total_expense, 2)
     margin = round(balance / total_revenue * 100, 1) if total_revenue > 0 else 0
 
@@ -341,6 +347,7 @@ async def build_centralized_reports(org_id: str, project_id: str, *,
         "draft_overhead": draft_oh,
         "total_materials": total_materials,
         "material_waste": _mat["waste_cost"],         # „фира", part of total_materials
+        "subcontract_invoice_cost": subcontract_invoice_cost,  # FIX-PNL-01, not material
         "material_cost_basis": cost_basis(_mat),
         "total_expense": total_expense,
         "total_revenue": total_revenue,

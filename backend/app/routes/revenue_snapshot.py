@@ -137,8 +137,11 @@ async def get_profit_by_period(
     invoices = await tenant.invoices.find(
         {"org_id": org_id, "project_id": project_id, "direction": "Issued",
          "status": {"$nin": ["Draft", "Cancelled"]}},
-        {"_id": 0, "issue_date": 1, "subtotal": 1, "total": 1, "paid_amount": 1}
+        {"_id": 0, "issue_date": 1, "subtotal": 1, "total": 1, "paid_amount": 1, "kind": 1}
     ).to_list(500)
+    # FIX-PNL-01 (PARI-05): a proforma is not billed (its final invoice is); what was
+    # received on it stays in "collected"
+    from app.services.revenue_documents import is_proforma
 
     # Labor by month
     labor_entries = await tenant.labor_entries.find(
@@ -186,7 +189,8 @@ async def get_profit_by_period(
         pk = (inv.get("issue_date") or "")[:7]
         if pk:
             ensure_period(pk)
-            periods[pk]["billed"] += inv.get("subtotal", 0) or inv.get("total", 0)
+            if not is_proforma(inv):
+                periods[pk]["billed"] += inv.get("subtotal", 0) or inv.get("total", 0)
             periods[pk]["collected"] += inv.get("paid_amount", 0)
 
     for le in labor_entries:
@@ -211,6 +215,16 @@ async def get_profit_by_period(
         if pk:
             ensure_period(pk)
             periods[pk]["subcontract"] += sa.get("certified_total", 0)
+
+    # FIX-PNL-01 (PARI-03 / SKLAD-03): a subcontractor's invoice line left the material
+    # periods; without a subcontractor package it is the subcontract cost of its month.
+    from app.services.subcontract_cost import subcontract_invoice_fallback
+    _sub_inv = await subcontract_invoice_fallback(tenant, org_id, project_id, mat=mat_cost)
+    for ln in _sub_inv["lines"]:
+        pk = ln.get("period")
+        if pk:
+            ensure_period(pk)
+            periods[pk]["subcontract"] += ln.get("value") or 0
 
     for oh in oh_allocs:
         pk = oh.get("period", "")
@@ -273,9 +287,10 @@ async def get_cash_vs_earned(
     invoices = await tenant.invoices.find(
         {"org_id": org_id, "project_id": project_id, "direction": "Issued",
          "status": {"$nin": ["Draft", "Cancelled"]}},
-        {"_id": 0, "subtotal": 1, "total": 1, "paid_amount": 1, "remaining_amount": 1}
+        {"_id": 0, "subtotal": 1, "total": 1, "paid_amount": 1, "remaining_amount": 1, "kind": 1}
     ).to_list(500)
-    billed = sum(i.get("subtotal", 0) or i.get("total", 0) for i in invoices)
+    from app.services.revenue_documents import invoiced_documents  # FIX-PNL-01 (PARI-05)
+    billed = sum(i.get("subtotal", 0) or i.get("total", 0) for i in invoiced_documents(invoices))
     collected = sum(i.get("paid_amount", 0) for i in invoices)
 
     # Costs paid (outflows)
