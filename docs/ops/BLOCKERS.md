@@ -71,3 +71,16 @@
   - Крум деинсталира GitHub App „Emergent.sh“ от акаунта (Settings → Applications → Installed GitHub Apps). Видяно на снимка на екрана: „A job has been queued to uninstall the 'Emergent.sh' app“.
   - Остават инсталирани: ChatGPT Codex Connector и Claude. Claude има чакаща заявка за повече права, тя не е одобрена.
   - Следва проверка на Authorized GitHub Apps и OAuth Apps, на токените и на SSH ключовете.
+- **28.11, 18:11 (+0200), Authorized GitHub Apps на акаунта:**
+  - Git Credential Manager (последно ползван до 2 месеца);
+  - **GitHub CLI (последно ползван през последната седмица)**;
+  - GitHub Desktop (до 3 месеца);
+  - GitHub iOS (през последната седмица);
+  - Emergent няма.
+- Крум: „Не знам и в 15 часа днес даже от 2 седмици не съм работил по beg_work“. Следователно ползването на GitHub CLI тази седмица не е от Крум. Това е най-вероятният канал за 8-те commit-а (git клиент, идентичност krumingo, +0200).
+- **Препоръчано на Крум:**
+  - Revoke на GitHub CLI, Git Credential Manager и GitHub Desktop (iOS остава);
+  - изтриване на всички PAT;
+  - изход от чуждите сесии;
+  - смяна на паролата;
+  - снимка от Security log за 14:50–15:10.
