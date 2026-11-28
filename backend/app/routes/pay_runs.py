@@ -1,6 +1,8 @@
 """
 Routes — Pay Runs (Payroll settlement with multi-pay-type earned engine + payment slips).
-Formula: remaining = earned + bonuses - deductions - previously_paid - paid_now
+Formula: remaining = earned + bonuses - deductions + carry_in - previously_paid - paid_now
+FIX-PAY-05 / Р113: paid_now in whole euros, at most that due amount rounded down; the remaining
+cents are the worker's remainder (carry_in of his next pay run).
 """
 from fastapi import APIRouter, Depends, HTTPException, Query
 from typing import Annotated, Optional, List
@@ -45,6 +47,55 @@ def _employee_name(row: dict) -> str:
     return name or row.get("employee_name") or row.get("name") or ""
 
 
+# ── FIX-PAY-05 / Р113: wages in whole euros, the cents carried ──────
+# Krum 28.11.2026: „Заплатите на работниците гледам винаги да са закръглени да няма стотинки"
+# and „Плащаме на седмица така че на точни суми и най накрая остатък е най добре".
+# Earned stays exact (Р110). A pay run proposes / allows at most (earned + bonuses −
+# deductions + carry_in) rounded DOWN to a whole euro; what is left is the worker's
+# remainder, carried into the next pay run. Not a second ledger: the remainder is derived
+# from the pay run rows themselves (earned vs paid), see _carry_in. The money still leaves
+# only through the salary Outflow of mark-paid (FLOW-006). Rows written before this rule
+# (no payout_rule) carry nothing.
+PAYOUT_RULE = "R113"
+
+
+def whole_euros(amount) -> int:
+    """``amount`` (euros, cents precision) rounded DOWN to a whole euro; never below 0."""
+    cents = int(round(_money_float(amount) * 100))
+    return max(cents // 100, 0)
+
+
+def row_carry_out(row: dict) -> float:
+    """What one R113 row left unpaid of its OWN money (earned + bonuses − deductions −
+    previously paid − paid now) — its carry_in excluded, so carries are never counted twice."""
+    return round(_money_float(row.get("earned_amount")) + _money_float(row.get("bonuses_amount"))
+                 - _money_float(row.get("deductions_amount")) - _money_float(row.get("previously_paid"))
+                 - _money_float(row.get("paid_now_amount")), 2)
+
+
+async def _carry_in(tenant: TenantData, org_id: str, worker_ids) -> dict:
+    """{worker_id: remainder carried in} = Σ row_carry_out over the worker's R113 rows of
+    PAID pay runs whose payment locked their lines (paid_now > 0; a row paying 0 locks
+    nothing — its lines come back in the next run, so its money is not carried twice).
+    Derived from the pay run records only; a run is paid once (R0-06), so a repeated
+    mark-paid cannot add a remainder twice. Order-independent: Σ paid + carry = Σ earned."""
+    ids = [w for w in set(worker_ids or []) if w]
+    if not ids:
+        return {}
+    runs = await tenant.pay_runs.find(
+        {"org_id": org_id, "status": "paid",
+         "employee_rows": {"$elemMatch": {"employee_id": {"$in": ids}, "payout_rule": PAYOUT_RULE}}},
+        {"_id": 0, "id": 1, "employee_rows": 1}).to_list(100000)
+    out = {}
+    for run in runs:
+        for row in run.get("employee_rows") or []:
+            eid = row.get("employee_id")
+            if (eid in ids and row.get("payout_rule") == PAYOUT_RULE
+                    and _money_float(row.get("paid_now_amount")) > 0):
+                out[eid] = round(out.get(eid, 0.0) + row_carry_out(row), 2)
+    return out
+
+
 def _validate_no_overpayment(row_or_rows):
     """
     Validate paid_now_amount against the remaining payable amount.
@@ -64,13 +115,14 @@ def _validate_no_overpayment(row_or_rows):
     bonuses = _money_float(row.get("bonuses_amount"))
     deductions = _money_float(row.get("deductions_amount"))
     previously_paid = _money_float(row.get("previously_paid"))
+    carry_in = _money_float(row.get("carry_in"))   # FIX-PAY-05 / Р113
     paid_now = round(_money_float(row.get("paid_now_amount")), 2)
 
     # R0-05-C01 (F-01): NaN/±Infinity compare False with everything, so the checks below
     # would let them through into the totals. Refuse them before any arithmetic.
     for field, value in (("earned_amount", earned), ("bonuses_amount", bonuses),
                          ("deductions_amount", deductions), ("previously_paid", previously_paid),
-                         ("paid_now_amount", paid_now)):
+                         ("carry_in", carry_in), ("paid_now_amount", paid_now)):
         if not math.isfinite(value):
             raise HTTPException(
                 status_code=400,
@@ -78,7 +130,7 @@ def _validate_no_overpayment(row_or_rows):
             )
 
     gross_payable = round(earned + bonuses - deductions, 2)
-    remaining_before_payment = round(gross_payable - previously_paid, 2)
+    remaining_before_payment = round(gross_payable + carry_in - previously_paid, 2)
 
     def _raise(reason: str) -> None:
         raise HTTPException(
@@ -99,7 +151,14 @@ def _validate_no_overpayment(row_or_rows):
     if remaining_before_payment < -0.01 and paid_now > 0:
         _raise("remaining_before_payment is already negative from existing data")
 
-    if round(paid_now - remaining_before_payment, 2) > 0.01:
+    if row.get("payout_rule") == PAYOUT_RULE:
+        # FIX-PAY-05 / Р113: whole euros only, at most the due amount rounded DOWN —
+        # the cents stay as the worker's remainder for the next pay run.
+        if paid_now != math.floor(paid_now):
+            _raise("Р113: заплатата се плаща в цели евро, без стотинки")
+        if paid_now > whole_euros(remaining_before_payment):
+            _raise("paid_now_amount exceeds the due amount rounded down to whole euros (Р113)")
+    elif round(paid_now - remaining_before_payment, 2) > 0.01:
         _raise("paid_now_amount exceeds remaining_before_payment")
 
     return {
@@ -204,6 +263,12 @@ def _fix_pay_03_fields(e: dict, blocked: list) -> dict:
     if e.get("salary_rule"):                                # FIX-PAY-04 / Р110
         out["salary_rule"] = e["salary_rule"]
     return out
+
+
+def _r113_fields(row: dict) -> dict:
+    """FIX-PAY-05 / Р113: what a row written now records — the rule marker and the
+    remainder it carried in (remaining_after_payment is then the remainder carried out)."""
+    return {"payout_rule": PAYOUT_RULE, "carry_in": round(_money_float(row.get("carry_in")), 2)}
 
 
 def _frozen_fix_pay_03(row: dict) -> dict:
@@ -422,7 +487,8 @@ async def _row_for_selected_reports(tenant: TenantData, org_id: str, row: dict, 
         "overtime_hours": round(sum(ln.get("overtime_hours", 0) for ln in sel), 1),
         "earned_amount": e["earned"],
         "earned_formula": e.get("formula", ""),
-        "remaining_after_payment": round(e["earned"] - prev_paid, 2),
+        "remaining_after_payment": round(e["earned"] + row.get("carry_in", 0) - prev_paid, 2),
+        "payable_now": whole_euros(e["earned"] + row.get("carry_in", 0) - prev_paid),
         "sites": sorted({s for dc in day_cells for s in dc["sites"]}),
         "day_cells": day_cells,
     })
@@ -537,6 +603,7 @@ async def generate_pay_run(
          "period_start": {"$lte": period_end}, "period_end": {"$gte": period_start}})
 
     period_days = (datetime.strptime(period_end, "%Y-%m-%d") - datetime.strptime(period_start, "%Y-%m-%d")).days + 1
+    carry = await _carry_in(tenant, org_id, list(by_emp))   # FIX-PAY-05 / Р113
 
     rows = []
     # Open advances per employee → surfaced so Корекции can auto-suggest the deduction
@@ -566,7 +633,8 @@ async def generate_pay_run(
         e = run_earned(prof, emp_lines, period_days, locked_hours.get(wid))
         approved_days = e["approved_days"]
         prev_paid = round(already_paid.get(wid, 0), 2)
-        remaining = round(e["earned"] - prev_paid, 2)
+        carry_in = carry.get(wid, 0.0)
+        remaining = round(e["earned"] + carry_in - prev_paid, 2)
         sites = list({proj_map.get(ln["project_id"], ln["project_id"]) for ln in emp_lines if ln["project_id"]})
 
         # Per-day breakdown
@@ -696,6 +764,11 @@ async def generate_pay_run(
             "previously_paid": prev_paid,
             "paid_now_amount": 0,
             "remaining_after_payment": remaining,
+            # FIX-PAY-05 / Р113: the remainder carried in and the whole-euro payout it allows
+            # (before bonuses / deductions, which the create / update adds)
+            "payout_rule": PAYOUT_RULE,
+            "carry_in": carry_in,
+            "payable_now": whole_euros(remaining),
             "open_advances": adv_by_user.get(wid, []),
             "sites": sites,
             "day_cells": day_cells,
@@ -782,11 +855,15 @@ async def create_pay_run(data: PayRunCreateInput, user: dict = Depends(get_curre
             "bonuses_amount": total_bonuses,
             "deductions_amount": total_deductions,
             "previously_paid": row.get("previously_paid", 0),
+            "carry_in": row.get("carry_in", 0),          # FIX-PAY-05 / Р113
+            "payout_rule": PAYOUT_RULE,
             "paid_now_amount": paid_now,
         })
 
+        # FIX-PAY-05 / Р113: remaining = the worker's remainder carried out (incl. carry_in)
         remaining = round(
-            row["earned_amount"] + total_bonuses - total_deductions - row["previously_paid"] - paid_now, 2
+            row["earned_amount"] + total_bonuses - total_deductions + row.get("carry_in", 0)
+            - row["previously_paid"] - paid_now, 2
         )
 
         frozen_row = {
@@ -811,6 +888,7 @@ async def create_pay_run(data: PayRunCreateInput, user: dict = Depends(get_curre
             "previously_paid": row["previously_paid"],
             "paid_now_amount": round(paid_now, 2),
             "remaining_after_payment": remaining,
+            **_r113_fields(row),
             "sites": row.get("sites", []),
             "day_cells": row.get("day_cells", []),
             "notes": notes,
@@ -856,6 +934,7 @@ async def create_pay_run(data: PayRunCreateInput, user: dict = Depends(get_curre
             "previously_paid": row["previously_paid"],
             "paid_now_amount": round(paid_now, 2),
             "remaining_after_payment": remaining,
+            **_r113_fields(row),
             "sites": row.get("sites", []),
             "selected_report_ids": frozen_row.get("selected_report_ids", []),
             "report_lines": report_lines,
@@ -1427,7 +1506,8 @@ async def update_pay_run(run_id: str, data: PayRunCreateInput, user: dict = Depe
                 total_deductions += a.amount
         # R0-05: no amount sent → 0 (never the whole remaining amount).
         paid_now = round(_money_float(ovr.paid_now_amount), 2)
-        remaining = round(row["earned_amount"] + total_bonuses - total_deductions - row["previously_paid"] - paid_now, 2)
+        remaining = round(row["earned_amount"] + total_bonuses - total_deductions + row.get("carry_in", 0)
+                          - row["previously_paid"] - paid_now, 2)   # FIX-PAY-05 / Р113
         existing_row = existing_row_map.get(eid, {}) or {}
         day_cells = row.get("day_cells") or existing_row.get("day_cells") or []
 
@@ -1448,6 +1528,7 @@ async def update_pay_run(run_id: str, data: PayRunCreateInput, user: dict = Depe
             "previously_paid": row["previously_paid"],
             "paid_now_amount": round(paid_now, 2),
             "remaining_after_payment": remaining,
+            **_r113_fields(row),
             "sites": row.get("sites", []), "notes": ovr.notes,
             "day_cells": day_cells,
             "selected_report_ids": selected_report_ids,
@@ -1534,6 +1615,7 @@ async def update_pay_run(run_id: str, data: PayRunCreateInput, user: dict = Depe
                 "previously_paid": er.get("previously_paid", 0),
                 "paid_now_amount": er["paid_now_amount"],
                 "remaining_after_payment": er["remaining_after_payment"],
+                **{k: er[k] for k in ("payout_rule", "carry_in") if k in er},   # Р113
                 "sites": er.get("sites", []),
                 "selected_report_ids": er.get("selected_report_ids", []),
                 "report_lines": report_lines,
