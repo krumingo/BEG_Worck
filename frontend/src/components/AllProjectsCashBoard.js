@@ -47,7 +47,7 @@ export default function AllProjectsCashBoard() {
     <section className="bg-gray-800/50 border border-gray-700 rounded-lg p-4 flex flex-col gap-3" data-testid="all-projects-cash-board">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <div className="flex items-center gap-2"><Scale className="w-5 h-5 text-yellow-500" /><h3 className="font-semibold text-white">Всички обекти: сверка с касата</h3></div>
-        <span className="text-xs text-gray-400">същите три числа, по обект и общо</span>
+        <span className="text-xs text-gray-400" data-testid="all-projects-money-basis">същите три числа, по обект и общо · в пари, с ДДС</span>
       </div>
       <div className="overflow-x-auto">
         <table className="w-full text-sm tabular-nums">

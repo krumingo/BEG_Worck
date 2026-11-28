@@ -34,6 +34,12 @@ No new calculation of a cost or of money — every figure comes from the ONE exi
                      FIX-MAT-01/02/03, Р99): the delivered (= cost) lines, each lot once
                      (CLAUDE.md §7). Paid / unpaid = the line value × the paid share of its
                      supplier invoice in the ledger (active allocations ÷ invoice total).
+                     BOARD-01b (Р105, FIXES 16.11 „Въпросите на BOARD-01" т.1): „Налични"
+                     is the reconciliation with Каса + Банка, so it is in MONEY — the paid /
+                     unpaid part of a line that enters the flows is WITH VAT (the line's own
+                     VAT rate; the ledger allocations are real money). The materials cost
+                     view (delivered, budget, remaining, and the materials breakdown's
+                     paid / unpaid split) stays WITHOUT VAT.
                      A line that the data does not link to a supplier invoice (a lot moved
                      from the company warehouse, a pre-cutover legacy issue, the „фира"
                      reclassification pair) is "без връзка с фактура" — never paid, never
@@ -311,6 +317,36 @@ async def _invoice_of_lines(tenant, org_id, line_ids: Iterable[str]) -> Dict[str
     return out
 
 
+async def _line_vat_rates(tenant, org_id, line_ids: Iterable[str],
+                          invoices: Dict[str, dict], inv_of: Dict[str, str]) -> Dict[str, float]:
+    """BOARD-01b — the VAT rate of each supplier invoice line (read only):
+    an ``invoice_lines`` document: its ``vat_amount`` ÷ ``line_total_ex_vat``, else its
+    ``vat_percent``; an embedded line (FIX-MAT-03, ``embedded_line_doc``): the invoice's
+    ``vat_percent``; an invoice with neither: its ``total`` ÷ ``subtotal`` − 1; else 0."""
+    ids = sorted({i for i in line_ids if i})
+    out: Dict[str, float] = {}
+    if ids:
+        async for d in tenant.invoice_lines.find(
+                {"org_id": org_id, "id": {"$in": ids}},
+                {"_id": 0, "id": 1, "line_total_ex_vat": 1, "vat_amount": 1, "vat_percent": 1}):
+            ex = _num(d.get("line_total_ex_vat"))
+            if d.get("vat_amount") is not None and ex > 0:
+                out[d["id"]] = _num(d.get("vat_amount")) / ex
+            elif d.get("vat_percent") is not None:
+                out[d["id"]] = _num(d.get("vat_percent")) / 100
+    for i in ids:
+        if i in out:
+            continue
+        inv = invoices.get(inv_of.get(i)) or {}
+        if inv.get("vat_percent") is not None:
+            out[i] = _num(inv.get("vat_percent")) / 100
+        elif _num(inv.get("subtotal")) > 0 and _num(inv.get("total")) > 0:
+            out[i] = max(_num(inv.get("total")) / _num(inv.get("subtotal")) - 1.0, 0.0)
+        else:
+            out[i] = 0.0
+    return out
+
+
 async def _materials(tenant, org_id, project_id, ledger: Ledger) -> dict:
     from app.services.canonical_material_cost import project_invoice_lines, project_material_cost
     mat = await project_material_cost(tenant, org_id, project_id)
@@ -337,8 +373,9 @@ async def _materials(tenant, org_id, project_id, ledger: Ledger) -> dict:
     inv_ids = {v for v in inv_of.values() if v}
     invoices = {i["id"]: i for i in await tenant.invoices.find(
         {"org_id": org_id, "id": {"$in": sorted(inv_ids)}},
-        {"_id": 0, "id": 1, "invoice_no": 1, "total": 1, "status": 1,
-         "counterparty_name": 1}).to_list(5000)} if inv_ids else {}
+        {"_id": 0, "id": 1, "invoice_no": 1, "total": 1, "subtotal": 1, "vat_percent": 1,
+         "status": 1, "counterparty_name": 1}).to_list(5000)} if inv_ids else {}
+    vat_rate = await _line_vat_rates(tenant, org_id, inv_of.keys(), invoices, inv_of)
 
     def share(invoice_id):
         inv = invoices.get(invoice_id)
@@ -348,6 +385,7 @@ async def _materials(tenant, org_id, project_id, ledger: Ledger) -> dict:
         return max(0.0, min(ledger.invoice_paid(invoice_id) / total, 1.0))
 
     paid_src, unpaid_src, untraced_src, lines_out = [], [], [], []
+    paid_vat_src, unpaid_vat_src = [], []           # BOARD-01b: the same, in money (с ДДС)
     partial = False
     for ln in mat["lines"]:
         value = ln.get("value")
@@ -369,13 +407,25 @@ async def _materials(tenant, org_id, project_id, ledger: Ledger) -> dict:
         if invoice_id:
             sh = share(invoice_id)
             p, u = _r(value * sh), _r(value - _r(value * sh))
-            base.update(paid=p, unpaid=u, untraced=0.0, paid_share=round(sh, 4))
+            rate = vat_rate.get(line_id, 0.0)
+            gross = _r(value * (1.0 + rate))
+            pg = _r(gross * sh)
+            ug = _r(gross - pg)
+            base.update(paid=p, unpaid=u, untraced=0.0, paid_share=round(sh, 4),
+                        vat_rate=round(rate, 4), value_with_vat=gross,
+                        paid_with_vat=pg, unpaid_with_vat=ug)
             if p:
                 paid_src.append(dict(base, amount=p))
             if u:
                 unpaid_src.append(dict(base, amount=u))
+            if pg:
+                paid_vat_src.append(dict(base, amount=pg))
+            if ug:
+                unpaid_vat_src.append(dict(base, amount=ug))
         else:
-            base.update(paid=0.0, unpaid=0.0, untraced=_r(value), paid_share=None)
+            base.update(paid=0.0, unpaid=0.0, untraced=_r(value), paid_share=None,
+                        vat_rate=None, value_with_vat=None, paid_with_vat=0.0,
+                        unpaid_with_vat=0.0)
             if value:
                 untraced_src.append(dict(base, amount=_r(value)))
         lines_out.append(base)
@@ -391,6 +441,10 @@ async def _materials(tenant, org_id, project_id, ledger: Ledger) -> dict:
         "delivered_paid": _fig(s(paid_src), paid_src),
         "delivered_unpaid": _fig(s(unpaid_src), unpaid_src),
         "delivered_untraced": _fig(s(untraced_src), untraced_src),
+        # BOARD-01b — the money side of the same lines, for „Налични" (с ДДС)
+        "paid_with_vat": _fig(s(paid_vat_src), paid_vat_src, basis="with_vat"),
+        "unpaid_with_vat": _fig(s(unpaid_vat_src), unpaid_vat_src, basis="with_vat"),
+        "cost_basis": "ex_vat",
         "remaining": _fig(None if budget is None else budget - delivered),
         "lines": lines_out,
         "partial_cost_data": partial or bool(mat.get("partial_cost_data")),
@@ -440,9 +494,12 @@ async def project_cash_board(org_id: str, project_id: str, *, ledger: Optional[L
     other = await _other(tenant, org_id, project_id, ledger)
 
     received = client["received"]["amount"]
-    available = received - labor["paid"]["amount"] - materials["delivered_paid"]["amount"] \
+    # BOARD-01b (Р105): (б) and (в) are money — received = ledger money (с ДДС), paid
+    # materials = the ledger money on their supplier invoices (с ДДС), unpaid materials = the
+    # rest of those invoices (с ДДС); labor and contract tranches carry no VAT.
+    available = received - labor["paid"]["amount"] - materials["paid_with_vat"]["amount"] \
         - other["paid"]["amount"]
-    due = labor["approved_unpaid"]["amount"] + materials["delivered_unpaid"]["amount"] \
+    due = labor["approved_unpaid"]["amount"] + materials["unpaid_with_vat"]["amount"] \
         + other["due"]["amount"]
     budget_known = labor["budget"]["amount"] is not None or materials["budget"]["amount"] is not None
     forecast = (None if contract["amount"] is None or not budget_known else
@@ -459,12 +516,12 @@ async def project_cash_board(org_id: str, project_id: str, *, ledger: Optional[L
                                        else contract["amount"] - received),
             # (б) получено − платен труд − платени материали (− други платени) = налични
             "paid_labor": labor["paid"],
-            "paid_materials": materials["delivered_paid"],
+            "paid_materials": materials["paid_with_vat"],
             "paid_other": other["paid"],
             "available": _fig(available),
             # (в) налични − има да се плаща = остава след плащане на всичко
             "due_labor": labor["approved_unpaid"],
-            "due_materials": materials["delivered_unpaid"],
+            "due_materials": materials["unpaid_with_vat"],
             "due_other": other["due"],
             "due_total": _fig(due),
             "after_all": _fig(available - due),
@@ -473,6 +530,9 @@ async def project_cash_board(org_id: str, project_id: str, *, ledger: Optional[L
             "upcoming_labor_reported": labor["reported"],
             "forecast_to_completion": _fig(forecast, [], rule="contract − (labor + materials budget)"),
         },
+        # BOARD-01b: (б) налични and (в) има да се плаща / остава are money, с ДДС;
+        # the cost views (labor / materials budget, delivered) stay без ДДС
+        "money_basis": {"available": "with_vat", "due": "with_vat", "cost_views": "ex_vat"},
         "client_invoices": client["invoices"],
         "labor": labor,
         "materials": materials,

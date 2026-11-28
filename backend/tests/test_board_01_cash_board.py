@@ -359,3 +359,146 @@ def test_the_board_writes_nothing(monkeypatch, backend):
         for n in names:
             assert sorted(str(d) for d in await op[n].find({}, {"_id": 0}).to_list(None)) == snap[n], n
     run(monkeypatch, backend, scenario)
+
+
+# ═══════════════════════════════════════════════════════════════════ BOARD-01b: ДДС
+# Р105 / FIXES 16.11 „Въпросите на BOARD-01" т.1: „Налични" is the reconciliation with the
+# register, so it is in money — paid to suppliers WITH VAT, received from the client WITH
+# VAT (as moved through the ledger); „има да се плаща" in the same basis so that
+# остава = налични − има да се плаща. The cost views stay WITHOUT VAT.
+P3 = "prj-ob3-vat"
+
+
+async def _vat_invoice(op, iid, direction, subtotal, status, project=None, lines=None,
+                       vat_percent=20):
+    vat = round(subtotal * vat_percent / 100, 2)
+    doc = {"id": iid, "org_id": ORG, "direction": direction, "kind": "Invoice",
+           "status": status, "invoice_no": iid.upper(), "subtotal": subtotal,
+           "vat_percent": vat_percent, "vat_amount": vat, "total": subtotal + vat,
+           "counterparty_name": "Клиент" if direction == "Issued" else "Доставчик",
+           "created_at": "2026-09-10T10:00:00", "issue_date": "2026-09-10"}
+    if project:
+        doc["project_id"] = project
+    if lines is not None:
+        doc["lines"] = lines
+    await op.invoices.insert_one(doc)
+
+
+async def seed_vat_object(op):
+    """OB-3: every invoice with 20 % VAT.
+    client: A 10 000 + 2 000 Paid (12 000 in the ledger); B 5 000 + 1 000 PartiallyPaid
+            (3 000 in the ledger); C 4 000 + 800 Cancelled → never counted;
+    supplier: M1 1 000 + 200 Paid (1 200; an embedded line, the invoice's vat_percent);
+              M2 2 000 + 400, 1 200 paid = 50 % (an ``invoice_lines`` document with its own
+              vat_amount); M3 500 + 100 Cancelled → never counted."""
+    await op.projects.insert_one({"id": P3, "org_id": ORG, "name": "Сграда ДДС", "code": "OB-3",
+                                  "status": "Active"})
+    await op.offers.insert_one({"id": "off-ob3", "org_id": ORG, "project_id": P3,
+                                "status": "Accepted", "offer_no": "OF-3", "subtotal": 20000,
+                                "total": 24000})
+    await _vat_invoice(op, "v-ia", "Issued", 10000, "Paid", P3)
+    await _vat_invoice(op, "v-ib", "Issued", 5000, "PartiallyPaid", P3)
+    await _vat_invoice(op, "v-ic", "Issued", 4000, "Cancelled", P3)
+    await _pay(op, ORG, "v-pa", "Inflow", 12000, "acc-bank", "v-ia")
+    await _pay(op, ORG, "v-pb", "Inflow", 3000, "acc-bank", "v-ib")
+    await _vat_invoice(op, "v-m1", "Received", 1000, "Paid",
+                       lines=[_mline("v-m1-l1", "Цимент", 1000, P3)])
+    await _vat_invoice(op, "v-m2", "Received", 2000, "PartiallyPaid")
+    await op.invoice_lines.insert_one({
+        "id": "v-m2-l1", "org_id": ORG, "invoice_id": "v-m2", "line_no": 1,
+        "description": "Плочки", "unit": "бр", "qty": 10, "unit_price": 200,
+        "line_total_ex_vat": 2000, "vat_percent": 20, "vat_amount": 400,
+        "allocations": [{"type": "project", "ref_id": P3, "qty": 10}],
+        "created_at": "2026-09-10T10:00:00"})
+    await _vat_invoice(op, "v-m3", "Received", 500, "Cancelled",
+                       lines=[_mline("v-m3-l1", "Анулирана", 500, P3)])
+    await _pay(op, ORG, "v-pm1", "Outflow", 1200, "acc-bank", "v-m1")
+    await _pay(op, ORG, "v-pm2", "Outflow", 1200, "acc-bank", "v-m2")   # 50 % of 2 400
+
+
+VAT_FLOWS = {   # с ДДС (BOARD-01b); on 063698ab: paid_materials 2 000, available 13 000,
+                # due_materials 1 000, due_total 1 000, after_all 12 000 (без ДДС)
+    "received": 15000, "paid_labor": 0, "paid_materials": 2400, "paid_other": 0,
+    "available": 12600, "due_labor": 0, "due_materials": 1200, "due_other": 0,
+    "due_total": 1200, "after_all": 11400,
+}
+
+
+def test_board_01b_available_and_due_are_money_with_vat(monkeypatch, backend):
+    async def scenario(c, op):
+        await seed_vat_object(op)
+        b = await board(c, project=P3)
+        f = amounts(b)
+        assert {k: f[k] for k in VAT_FLOWS} == VAT_FLOWS
+        assert f["after_all"] == f["available"] - f["due_total"]
+        assert b["money_basis"] == {"available": "with_vat", "due": "with_vat",
+                                    "cost_views": "ex_vat"}
+        # drill-down: the paid materials are exactly the ledger allocations on the invoices
+        pm = b["flows"]["paid_materials"]["sources"]
+        assert sorted((s["invoice_id"], s["amount"]) for s in pm) == [("v-m1", 1200),
+                                                                      ("v-m2", 1200)]
+        assert [(s["invoice_id"], s["amount"]) for s in b["flows"]["due_materials"]["sources"]] \
+            == [("v-m2", 1200)]
+        # the client side: ledger money; the cancelled invoice is listed, never summed
+        inv = b["client_invoices"]
+        assert inv["issued_total"] == 18000
+        assert [r["id"] for r in inv["not_counted"]] == ["v-ic"]
+        assert (inv["partially_paid"]["amount"], inv["partially_paid"]["invoiced"]) == (3000, 6000)
+        # the cost view stays WITHOUT VAT (CLAUDE §7, P&L / budget unchanged)
+        m = b["materials"]
+        assert m["delivered_total"]["amount"] == 3000
+        assert (m["delivered_paid"]["amount"], m["delivered_unpaid"]["amount"]) == (2000, 1000)
+        assert m["cost_basis"] == "ex_vat"
+        rows = {ln["invoice_id"]: (ln["value"], ln["paid"], ln["unpaid"], ln["vat_rate"],
+                                   ln["value_with_vat"], ln["paid_with_vat"],
+                                   ln["unpaid_with_vat"]) for ln in m["lines"]}
+        assert rows == {"v-m1": (1000, 1000, 0, 0.2, 1200, 1200, 0),
+                        "v-m2": (2000, 1000, 1000, 0.2, 2400, 1200, 1200)}
+        # money − cost of the materials = the project's input VAT (5C-C26 Addendum B reader)
+        from app.services.canonical_material_cost import project_input_vat
+        from app.tenancy.data_access import TenantData
+        import app.db as appdb
+        vat = await project_input_vat(TenantData.for_resolved_org(appdb.db, ORG), ORG, P3)
+        assert vat == 600 == (f["paid_materials"] + f["due_materials"]
+                              - m["delivered_total"]["amount"])
+        # the mockup object (0 % VAT) is unchanged
+        assert amounts(await board(c)) == MOCKUP
+    run(monkeypatch, backend, scenario)
+
+
+def test_board_01b_cancelled_vat_invoices_and_a_partial_payment(monkeypatch, backend):
+    async def scenario(c, op):
+        await seed_vat_object(op)
+        before = amounts(await board(c, project=P3))
+        assert {k: before[k] for k in VAT_FLOWS} == VAT_FLOWS
+        # a cancelled supplier invoice with 20 % VAT on the object and a draft one: nothing
+        await _vat_invoice(op, "v-m4", "Received", 3000, "Cancelled",
+                           lines=[_mline("v-m4-l1", "Анулирана 2", 3000, P3)])
+        await _vat_invoice(op, "v-m5", "Received", 700, "Draft",
+                           lines=[_mline("v-m5-l1", "Чернова", 700, P3)])
+        assert amounts(await board(c, project=P3)) == before
+        # a second partial payment on M2: 600 more (75 % of 2 400 paid)
+        await _pay(op, ORG, "v-pm2b", "Outflow", 600, "acc-bank", "v-m2")
+        f = amounts(await board(c, project=P3))
+        assert (f["paid_materials"], f["due_materials"]) == (3000, 600)
+        assert (f["available"], f["due_total"], f["after_all"]) == (12000, 600, 11400)
+    run(monkeypatch, backend, scenario)
+
+
+def test_board_01b_all_projects_supplier_money_matches_paid_materials(monkeypatch, backend):
+    async def scenario(c, op):
+        await seed_vat_object(op)
+        r = await c.get("/api/cash-board/all-projects", headers=headers("acc"))
+        assert r.status_code == 200, r.text
+        d = r.json()
+        rows = {x["code"]: (x["available"], x["due"], x["after_all"]) for x in d["projects"]}
+        assert rows["OB-3"] == (12600, 1200, 11400)
+        # Каса + Банка = 19 400 + 12 000 + 3 000 − 1 200 − 1 200 = 32 000
+        assert d["cash"]["amount"] == 32000
+        assert d["totals"]["available"] == 16900 + 12600
+        assert d["difference"]["amount"] == 2500                # opening 3 000 − rent 500
+        br = d["difference_breakdown"]
+        # ledger supplier payments (с ДДС) = paid materials on the objects (с ДДС)
+        assert br["supplier_payments_vs_paid_materials"]["amount"] == 0
+        assert br["unexplained"]["amount"] == 0
+    run(monkeypatch, backend, scenario)

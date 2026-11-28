@@ -170,14 +170,16 @@ export default function ObjectCashBoard({ projectId }) {
           <Tile tone="rest" fig={f.contract_remaining} label="Остава по договор" onOpen={onOpen} />
         </div>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div className="rounded-lg border border-gray-700 p-3">
+          <div className="rounded-lg border border-gray-700 p-3" data-testid="board-available">
+            <p className="text-[11px] uppercase tracking-wide text-gray-500 mb-1">в пари, с ДДС (сверка с касата)</p>
             <Line fig={f.received} label="Получено" onOpen={onOpen} />
             <Line sign="−" fig={f.paid_labor} label="Платен труд" onOpen={onOpen} />
             <Line sign="−" fig={f.paid_materials} label="Платени материали" onOpen={onOpen} />
             {a(f.paid_other) !== 0 && <Line sign="−" fig={f.paid_other} label="Платени други (по обекта)" onOpen={onOpen} />}
             <Line sign="=" fig={f.available} label="Налични" strong onOpen={onOpen} />
           </div>
-          <div className="rounded-lg border border-gray-700 p-3">
+          <div className="rounded-lg border border-gray-700 p-3" data-testid="board-after-all">
+            <p className="text-[11px] uppercase tracking-wide text-gray-500 mb-1">в пари, с ДДС</p>
             <Line fig={f.available} label="Налични" onOpen={onOpen} />
             <Line sign="−" fig={f.due_labor} label="Има да се плаща: труд, изработен, неплатен" onOpen={onOpen} />
             <Line sign="−" fig={f.due_materials} label="Има да се плаща: материали, доставени, неплатени" onOpen={onOpen} />
@@ -238,7 +240,7 @@ export default function ObjectCashBoard({ projectId }) {
       </Box>
 
       {/* ── Материали (Р103, CLAUDE §7, Р99) ────────────────────── */}
-      <Box title="Материали: обобщено и разбивка" right={`бюджет ${eur(mat.budget.amount)}`} testid="board-materials">
+      <Box title="Материали: обобщено и разбивка" right={`разход, без ДДС · бюджет ${eur(mat.budget.amount)}`} testid="board-materials">
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
           <Tile tone="fore" fig={mat.ordered_not_delivered} label="за доставка, неплатени (поръчани)" onOpen={onOpen} />
           <Tile tone="appr" fig={mat.delivered_unpaid} label="доставени, неплатени" onOpen={onOpen} />
@@ -268,7 +270,7 @@ export default function ObjectCashBoard({ projectId }) {
             </table>
           </div>
         )}
-        <p className="text-xs text-gray-400">Материалът се брои веднъж: доставката и фактурата са един разход (CLAUDE.md §7). Чернова или анулирана фактура не е разход (Р99).</p>
+        <p className="text-xs text-gray-400">Материалът се брои веднъж: доставката и фактурата са един разход (CLAUDE.md §7). Чернова или анулирана фактура не е разход (Р99). Тук сумите са без ДДС (разход); в „Налични“ и „Има да се плаща“ същите материали са в пари, с ДДС.</p>
       </Box>
 
       <SourcesDialog open={open} onClose={() => setOpen(null)} />
