@@ -314,7 +314,9 @@ def parse_construction_budget(file_bytes: bytes, sheet_name: str = None, column_
         else:
             # Mode B: compute from formula
             from app.services.budget_formula import calculate_budget_formula_sync
-            wage_for_calc = raw_wage if raw_wage > 0 else 200  # default, will be overridden at commit
+            from app.services.budget_formula import DEFAULT_DAILY_WAGE
+            # FIX-SEC-05: the default is the EUR fallback (102.26), not a literal 200 BGN.
+            wage_for_calc = raw_wage if raw_wage > 0 else DEFAULT_DAILY_WAGE  # default, will be overridden at commit
             r = calculate_budget_formula_sync(labor_total, coefficient, wage_for_calc, hours_per_day)
             akord = raw_akord if raw_akord > 0 else r["akord"]
             man_days = raw_man_days if raw_man_days > 0 else r["planned_man_days"]

@@ -6,7 +6,7 @@ One report entry → three projections.
 from datetime import datetime, timezone
 from collections import defaultdict
 from app.db import db
-from app.services.budget_formula import calculate_budget_formula_sync
+from app.services.budget_formula import calculate_budget_formula_sync, DEFAULT_DAILY_WAGE
 from app.services.resolve_hourly_rate import resolve_worker_hourly_rate
 from app.tenancy.data_access import TenantData
 
@@ -194,7 +194,7 @@ async def build_centralized_reports(org_id: str, project_id: str, *,
         mb = b.get("materials_budget", 0)
         planned = b.get("planned_man_hours")
         if planned is None:
-            r = calculate_budget_formula_sync(lb, b.get("coefficient", 1), b.get("avg_daily_wage_at_calc") or 200)
+            r = calculate_budget_formula_sync(lb, b.get("coefficient", 1), b.get("avg_daily_wage_at_calc") or DEFAULT_DAILY_WAGE)  # FIX-SEC-05: EUR
             planned = r["planned_man_hours"]
 
         smr = by_smr.get(key, by_smr.get(b.get("type", "").lower().strip(), {}))

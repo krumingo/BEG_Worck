@@ -158,6 +158,14 @@ def _currency_fields() -> dict:
             "bgn_per_eur": BGN_PER_EUR}
 
 
+# FIX-SEC-05: price basis of AI calibration. ai_calibration_events / ai_calibrations written
+# before the AI prices were EUR (FIX-SEC-04) compared the user's EUR price with a BGN-scale
+# AI number, so their factor (~0.5) would halve an EUR price again. New events and approved
+# calibrations carry price_basis = CALIBRATION_PRICE_BASIS; rows without it are kept (never
+# deleted) but are not used to compute, suggest or apply a factor.
+CALIBRATION_PRICE_BASIS = "eur-sec05"
+
+
 # City-based price adjustments (multiplier relative to national average)
 CITY_PRICE_FACTORS = {
     "софия": 1.15, "пловдив": 1.00, "варна": 1.05, "бургас": 1.02,
