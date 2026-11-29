@@ -26,8 +26,9 @@ export default function ProjectFinanceCard({ projectId, onNavigateFinance }) {
   const statusLabel = margin > 5 ? "Печеливш" : margin > -5 ? "Нулев" : "На загуба";
 
   const fmt = (n) => (n || 0).toLocaleString("bg-BG", { maximumFractionDigits: 0 }) + " €";
-  const net = data.total_invoiced_net ?? data.total_revenue ?? 0;
-  const invoiced = data.total_invoiced ?? data.total_revenue ?? 0;
+  // FIX-PNL-02 (Р86 / Р89): приход = only the money received (без ДДС); фактурирано apart
+  const net = data.total_revenue ?? 0;
+  const invoiced = data.total_invoiced ?? 0;
   const received = data.total_received || 0;
   const remaining = Math.max(0, invoiced - received);
   const outVat = data.output_vat || 0;
@@ -47,7 +48,7 @@ export default function ProjectFinanceCard({ projectId, onNavigateFinance }) {
 
       <p className={sectionTitle}>Управленски резултат</p>
       <div className="space-y-1 text-xs">
-        <div className="flex justify-between items-center"><span className="text-gray-400">Приход</span><span className="flex items-center"><span className="font-mono text-white">{fmt(net)}</span>{exBadge}</span></div>
+        <div className="flex justify-between items-center"><span className="text-gray-400" data-testid="finance-card-revenue-label">Приход (получено)</span><span className="flex items-center"><span className="font-mono text-white">{fmt(net)}</span>{exBadge}</span></div>
         <div className="flex justify-between items-center"><span className="text-gray-400">Разходи</span><span className="flex items-center"><span className="font-mono text-red-400">{fmt(data.total_expense)}</span>{exBadge}</span></div>
         <div className="flex justify-between items-center pt-1 border-t border-gray-700/60"><span className="text-white font-medium">Баланс</span><span className="flex items-center"><span className={`font-mono font-bold ${profit >= 0 ? "text-emerald-400" : "text-red-400"}`}>{fmt(profit)}</span>{exBadge}</span></div>
         <div className="flex justify-between items-center"><span className="text-gray-400">Марж</span><span className="flex items-center"><span className={`font-mono font-bold ${margin > 5 ? "text-emerald-400" : margin > -5 ? "text-amber-400" : "text-red-400"}`}>{margin}%</span>{exBadge}</span></div>
@@ -57,7 +58,7 @@ export default function ProjectFinanceCard({ projectId, onNavigateFinance }) {
       <div className="space-y-1 text-xs">
         <div className="flex justify-between items-center"><span className="text-gray-400">Фактурирано</span><span className="flex items-center"><span className="font-mono text-white">{fmt(invoiced)}</span>{incBadge}</span></div>
         <div className="flex justify-between items-center"><span className="text-gray-400">Получено</span><span className="flex items-center"><span className="font-mono text-emerald-400">{fmt(received)}</span>{incBadge}</span></div>
-        {remaining > 0 && <div className="flex justify-between items-center"><span className="text-amber-400">Остава</span><span className="flex items-center"><span className="font-mono text-amber-400">{fmt(remaining)}</span>{incBadge}</span></div>}
+        {remaining > 0 && <div className="flex justify-between items-center"><span className="text-amber-400">Фактурирано, чака плащане</span><span className="flex items-center"><span className="font-mono text-amber-400">{fmt(remaining)}</span>{incBadge}</span></div>}
       </div>
 
       <p className={`${sectionTitle} mt-3`}>ДДС сметка</p>

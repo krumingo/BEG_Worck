@@ -321,15 +321,12 @@ async def build_centralized_reports(org_id: str, project_id: str, *,
     _mat = await project_material_cost(tenant, org_id, project_id)
     total_materials = _mat["total_cost"]
 
-    # Revenue from invoices
-    invoices = await tenant.invoices.find(
-        {"org_id": org_id, "project_id": project_id, "direction": "Issued"},  # WH81-03: revenue = Issued only (a supplier invoice is a cost, not revenue)
-        {"_id": 0, "total": 1, "subtotal": 1, "paid_amount": 1, "status": 1, "kind": 1},
-    ).to_list(200)
-    # NET revenue (без ДДС) so balance/margin sit on the same basis as costs
-    # FIX-PNL-01 (PARI-05): a proforma is not revenue (its final invoice is)
-    from app.services.revenue_documents import invoiced_documents
-    total_revenue = round(sum((i.get("subtotal") if i.get("subtotal") is not None else i.get("total", 0)) for i in invoiced_documents(invoices) if i.get("status") in ["Sent", "Paid", "PartiallyPaid"]), 2)
+    # Revenue — FIX-PNL-02 (Р86, Р89, Р90): the money received (FLOW-006 ledger), NET
+    # (без ДДС) so balance/margin sit on the same basis as costs; "фактурирано" apart
+    # (finals − credit notes, no proforma).
+    from app.services.revenue_documents import received_revenue
+    _rec = await received_revenue(tenant, org_id, [project_id])
+    total_revenue = _rec["received_net"]
 
     # FIX-PNL-01 (PARI-03 / SKLAD-03): a subcontractor's invoice line is no longer in
     # total_materials. This projection has no subcontract bucket (it never read packages),
@@ -351,6 +348,9 @@ async def build_centralized_reports(org_id: str, project_id: str, *,
         "material_cost_basis": cost_basis(_mat),
         "total_expense": total_expense,
         "total_revenue": total_revenue,
+        "invoiced_revenue": _rec["invoiced_net"],              # FIX-PNL-02: фактурирано
+        "awaiting_payment": _rec["awaiting_payment_net"],      # фактурирано, чака плащане
+        "revenue_basis": _rec["revenue_basis"],
         "balance": balance,
         "margin_pct": margin,
         "missing_rate_count": sum(1 for e in entries if e.get("missing_rate")),

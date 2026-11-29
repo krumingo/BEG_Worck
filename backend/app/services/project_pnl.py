@@ -62,20 +62,19 @@ async def compute_project_pnl(org_id: str, project_id: str) -> dict:
     ).to_list(200)
     _rev_statuses = ["Sent", "Paid", "PartiallyPaid"]
     # FIX-PNL-01 (PARI-05, FLOW-008 „Авансът не е печалба“, Р86): a proforma is not
-    # invoiced revenue and not output VAT — its final invoice is. paid_total (money
-    # received) is read as before.
+    # output VAT — its final invoice is.
     from app.services.revenue_documents import invoiced_documents
     _invoiced = invoiced_documents(invoices)
-    # Gross (с ДДС) — invoiced / received, the cash view
-    invoiced_total = sum(i.get("total", 0) for i in _invoiced if i.get("status") in _rev_statuses)
-    # Net (без ДДС) — management revenue basis
-    invoiced_net = sum(
-        (i.get("subtotal") if i.get("subtotal") is not None else i.get("total", 0))
-        for i in _invoiced if i.get("status") in _rev_statuses
-    )
     # Output VAT collected on sales invoices
     output_vat = sum(i.get("vat_amount", 0) or 0 for i in _invoiced if i.get("status") in _rev_statuses)
-    paid_total = sum(i.get("paid_amount", 0) or 0 for i in invoices)
+    # FIX-PNL-02 (PARI-08; Р86, Р89, Р90): the revenue is the money received (FLOW-006
+    # ledger), without VAT; "фактурирано" and "фактурирано, чака плащане" are their own
+    # figures (finals − credit notes, no proforma) — one shared rule.
+    from app.services.revenue_documents import received_revenue, REVENUE_LABEL
+    _rec = await received_revenue(tenant, org_id, [project_id])
+    invoiced_total = _rec["invoiced_gross"]
+    invoiced_net = _rec["invoiced_net"]
+    paid_total = _rec["received_gross"]          # получено, с ДДС (cash)
 
     # Client acts revenue
     acts = await tenant.client_acts.find(
@@ -91,7 +90,8 @@ async def compute_project_pnl(org_id: str, project_id: str) -> dict:
     ).to_list(200)
     additional_offered = sum(m.get("ai_estimated_price") or 0 for m in additional)
 
-    total_revenue = round(invoiced_net, 2)  # NET basis (без ДДС) for management P&L / margin
+    # NET basis (без ДДС) for management P&L / margin — Р89: приход = получено
+    total_revenue = round(_rec["received_net"], 2)
 
     # ── c. LABOR COST (from work_sessions) ─────────────────────────
     # READS FROM: work_sessions — the source of truth for labor cost.
@@ -201,6 +201,15 @@ async def compute_project_pnl(org_id: str, project_id: str) -> dict:
             "acts_total": round(acts_total, 2),
             "additional_offered": round(additional_offered, 2),
             "total_revenue": round(total_revenue, 2),
+            # FIX-PNL-02 (Р86 / Р89): приход = получено; фактурирано is its own column
+            "received_net": _rec["received_net"],
+            "received_gross": _rec["received_gross"],
+            "awaiting_payment_net": _rec["awaiting_payment_net"],
+            "awaiting_payment_gross": _rec["awaiting_payment_gross"],
+            "advance_net": _rec["advance_net"],
+            "refunded_net": _rec["refunded_net"],
+            "revenue_basis": _rec["revenue_basis"],
+            "revenue_label": REVENUE_LABEL,
         },
         "vat": {
             "output_vat": round(output_vat, 2),
@@ -267,6 +276,8 @@ async def compute_pnl_trend(org_id: str, project_id: str, months: int = 6) -> li
 
     now = datetime.now(timezone.utc)
     trend = []
+    from app.services.revenue_documents import received_revenue
+    rec = await received_revenue(tenant, org_id, [project_id])
 
     for i in range(months - 1, -1, -1):
         dt = now - timedelta(days=30 * i)
@@ -280,14 +291,10 @@ async def compute_pnl_trend(org_id: str, project_id: str, months: int = 6) -> li
         me = m_end.isoformat()
         label = m_start.strftime("%Y-%m")
 
-        # Revenue (invoices issued in this month)
-        inv = await tenant.invoices.find(
-            {"org_id": org_id, "project_id": project_id, "direction": "Issued",  # WH81-03: revenue = Issued only (a supplier invoice is a cost, not revenue)
-             "created_at": {"$gte": ms, "$lt": me}},
-            {"_id": 0, "total": 1, "subtotal": 1, "status": 1, "kind": 1},
-        ).to_list(100)
-        from app.services.revenue_documents import invoiced_documents  # FIX-PNL-01 (PARI-05)
-        revenue = round(sum((i.get("subtotal") if i.get("subtotal") is not None else i.get("total", 0)) for i in invoiced_documents(inv) if i.get("status") in ["Sent", "Paid", "PartiallyPaid"]), 2)
+        # FIX-PNL-02 (PARI-08; Р89): the month's revenue is the money RECEIVED in it
+        # (payment date, FLOW-006 ledger, без ДДС); "фактурирано" by issue month apart
+        revenue = round(rec["received_by_month_net"].get(label, 0.0), 2)
+        invoiced = round(rec["invoiced_by_month_net"].get(label, 0.0), 2)
 
         # Expense (work sessions in this month)
         sess = await tenant.work_sessions.find(
@@ -298,6 +305,7 @@ async def compute_pnl_trend(org_id: str, project_id: str, months: int = 6) -> li
         expense = round(sum(s.get("labor_cost", 0) for s in sess), 2)
 
         profit = round(revenue - expense, 2)
-        trend.append({"month": label, "revenue": revenue, "expense": expense, "profit": profit})
+        trend.append({"month": label, "revenue": revenue, "invoiced": invoiced,
+                      "expense": expense, "profit": profit})
 
     return trend

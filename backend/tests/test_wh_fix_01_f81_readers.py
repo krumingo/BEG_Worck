@@ -255,9 +255,12 @@ def test_wh81_03_supplier_invoice_is_not_project_revenue(monkeypatch, backend, m
         assert pnl["revenue"]["invoiced_net"] == sale
         assert pnl["revenue"]["invoiced_total"] == sale * 1.2
         trend = await project_pnl.compute_pnl_trend(ORG_A, "prj-1", 1)
-        assert sum(m["revenue"] for m in trend) == sale
+        # FIX-PNL-02 (Р89): the unpaid sale is "фактурирано", not revenue (nothing received)
+        assert sum(m["invoiced"] for m in trend) == sale
+        assert sum(m["revenue"] for m in trend) == 0.0
         cent = await centralized_reports.build_centralized_reports(ORG_A, "prj-1")
-        assert cent["finance"]["total_revenue"] == sale
+        assert cent["finance"]["invoiced_revenue"] == sale
+        assert cent["finance"]["total_revenue"] == 0.0
         fin = await project_financial_results.compute_financial_results(ORG_A, "prj-1")
         assert fin["cash"]["invoices"]["invoiced"] == sale * 1.2
         flow = await cashflow_forecast.build_cashflow_forecast(ORG_A, 30)

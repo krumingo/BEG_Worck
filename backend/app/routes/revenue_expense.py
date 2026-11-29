@@ -452,16 +452,18 @@ async def get_project_profit_summary(
     ).to_list(100)
     earned_revenue = sum(a.get("subtotal", 0) for a in accepted_acts)
 
-    # R3: Billed (issued invoices)
+    # R3: Billed — FIX-PNL-02 (Р89): "фактурирано" = finals − credit notes, no proforma, без ДДС
     issued_invoices = await tenant.invoices.find(
         {"project_id": project_id, "org_id": org_id, "direction": "Issued", "status": {"$nin": ["Draft", "Cancelled"]}},
-        {"_id": 0, "subtotal": 1, "total": 1, "paid_amount": 1, "kind": 1}
+        {"_id": 0, "id": 1}
     ).to_list(100)
-    from app.services.revenue_documents import invoiced_documents  # FIX-PNL-01 (PARI-05): a proforma is not billed
-    billed_revenue = sum(i.get("subtotal", 0) or i.get("total", 0) for i in invoiced_documents(issued_invoices))
+    from app.services.revenue_documents import (received_revenue, REVENUE_LABEL,
+                                                INVOICED_LABEL, RECEIVED_LABEL)
+    _rec = await received_revenue(tenant, org_id, [project_id])
+    billed_revenue = _rec["invoiced_net"]
 
-    # R5: Collected
-    collected_revenue = sum(i.get("paid_amount", 0) for i in issued_invoices)
+    # R5: Collected — "получено" (FLOW-006 ledger, без ДДС; Р90) = THE revenue (Р89)
+    collected_revenue = _rec["received_net"]
 
     # ── EXPENSES ──
     # Material cost — 5C-C22: the ONE shared helper (canonical consumption
@@ -545,11 +547,13 @@ async def get_project_profit_summary(
 
     # ── PROFIT ──
     total_cost = round(net_material_cost + labor_cost + subcontract_cost + overhead_cost, 2)
-    primary_revenue = earned_revenue if earned_revenue > 0 else contracted_revenue
+    # Р89 (Krum 14.11.2026): "приход" here is only the money received — the profit is
+    # получено − разходи (contracted / earned stay as their own columns, never revenue)
+    primary_revenue = collected_revenue
     gross_profit = round(primary_revenue - total_cost, 2)
     gross_margin = round(gross_profit / primary_revenue * 100, 1) if primary_revenue > 0 else 0
 
-    receivables = round(billed_revenue - collected_revenue, 2)
+    receivables = _rec["awaiting_payment_net"]   # "фактурирано, чака плащане" (Р86)
 
     # ── EXECUTION PACKAGES BREAKDOWN ──
     exec_pkgs = await tenant.execution_packages.find(
@@ -599,6 +603,9 @@ async def get_project_profit_summary(
             "billed": round(billed_revenue, 2),
             "collected": round(collected_revenue, 2),
             "receivables": receivables,
+            "billed_label": INVOICED_LABEL,
+            "collected_label": RECEIVED_LABEL,
+            "revenue_rule": _rec["revenue_basis"],
         },
 
         # SUB-ADV-01-B (FG-128): subcontractor advances given / deducted / remaining — cash and
@@ -626,7 +633,8 @@ async def get_project_profit_summary(
         "profit": {
             "gross_profit": gross_profit,
             "gross_margin_percent": gross_margin,
-            "revenue_basis": "earned" if earned_revenue > 0 else "contracted",
+            "revenue_basis": "received",          # Р89: получено − разходи
+            "revenue_label": REVENUE_LABEL,
         },
 
         "execution_packages": pkg_breakdown,

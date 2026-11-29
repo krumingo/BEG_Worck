@@ -132,6 +132,16 @@ async def _issued(op, *, subtotal, kind="Invoice", status="Sent", paid=0.0, vat_
         "vat_amount": vat, "total": subtotal + vat, "paid_amount": paid,
         "remaining_amount": subtotal + vat - paid, "counterparty_name": "Клиент",
         "project_id": project, "created_at": STAMP})
+    if paid:
+        # FIX-PNL-02 (Р89, FLOW-006): money received is read from the Payment ledger — the
+        # payment and its allocation are written as the finance module writes them
+        await op.finance_payments.insert_one({
+            "id": "pay-" + inv_id, "org_id": org, "direction": "Inflow", "amount": paid,
+            "currency": "EUR", "date": DAY, "method": "BankTransfer", "account_id": "acc-bank-a",
+            "counterparty_name": "Клиент", "created_at": STAMP})
+        await op.payment_allocations.insert_one({
+            "id": "alloc-" + inv_id, "org_id": org, "payment_id": "pay-" + inv_id,
+            "invoice_id": inv_id, "amount_allocated": paid, "allocated_at": STAMP})
     return inv_id
 
 
@@ -259,7 +269,10 @@ def test_05_proforma_of_other_tenant_and_plain_invoice_unchanged(monkeypatch, ba
         inv = await _issued(op, subtotal=1000.0, kind="Invoice", status="Sent")
         await op.invoices.update_one({"id": inv}, {"$unset": {"kind": ""}})
         pnl = await _pnl()
-        assert pnl["revenue"]["total_revenue"] == 5000.0
+        # FIX-PNL-02 (Р89): nothing was received, so the revenue is 0; the 5 000 € are
+        # "фактурирано" (it asserted total_revenue == 5000 when revenue was invoiced)
+        assert pnl["revenue"]["invoiced_net"] == 5000.0
+        assert pnl["revenue"]["total_revenue"] == 0.0
     run(monkeypatch, backend, mode, scenario)
 
 

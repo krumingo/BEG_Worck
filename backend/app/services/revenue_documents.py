@@ -20,7 +20,9 @@ PARI-07 — revenue and cost on the same basis (без ДДС).
     ДДС“ = 15 000 / 1,2 = 12 500 €).
 
 Read time only: nothing is stored, no document is changed, no migration.
-Credit notes are not handled here (INV-CN-01, #84).
+FIX-PNL-02 adds ``received_revenue`` below: the revenue is the money received
+(Р86 / Р89 / Р90), from the Payment ledger, in the month of the payment (PARI-08);
+a credit note lowers "фактурирано" and its refund lowers the revenue.
 """
 from __future__ import annotations
 
@@ -62,3 +64,177 @@ def received_net(invoice: dict) -> float:
     if not paid or not total:
         return paid
     return paid * net_of(invoice) / total
+
+
+# ── FIX-PNL-02 (PARI-08; Р86, Р89, Р90) — "приход" = the money received ──────────
+# Canon: Р86 „Приход … = само получените плащания (изцяло или на вноски) по издадени
+# документи. Издаденото, но неплатено се показва отделно като „фактурирано, чака
+# плащане“. Проформа сама по себе си не е приход.“; Р89 „Навсякъде, където пише
+# „приход“ …, приходът е само полученото. Отделните колони се казват ясно
+# „фактурирано“ и „получено“.“; Р90 „Платеният аванс по проформа е приход. Върнатото
+# по кредитно известие намалява прихода.“; FLOW-006 (one Payment ledger); FLOW-008
+# („актувано; фактурирано; платено“ are shown apart, never added).
+#
+# The ONE rule every project P&L reader uses (``received_revenue``):
+#   * revenue ("получено") is read from the Payment ledger: an active (not reversed)
+#     ``finance_payments`` row, through its active ``payment_allocations`` row, on an
+#     issued, officially entered document of the project (not Draft, not Cancelled);
+#   * it is recognised ONCE, in the month of the PAYMENT date — never in the month of
+#     the act or of the invoice (PARI-08);
+#   * Inflow on an invoice / debit note / proforma is revenue (Р90: a paid advance on a
+#     proforma too); Outflow on a credit note (money paid back) reduces it (Р90);
+#     an allocation whose payment direction does not fit its document is not money
+#     received and is reported apart (``ignored_allocations``);
+#   * the amount is without VAT: allocated × subtotal / total of the document (as
+#     ``received_net`` / PARI-07, Р114);
+#   * a payment can be allocated at most once in full (finance.allocate checks the
+#     available amount), so money moved from a proforma to its final invoice (the
+#     proforma allocation cancelled, the same payment allocated to the invoice) is
+#     still counted once, in its own payment month;
+#   * "фактурирано" = final documents (invoice, debit note) − credit notes, no
+#     proforma, without VAT, by issue month; "фактурирано, чака плащане" = what is
+#     invoiced and not yet received (a received advance included), never below 0.
+# Read time only: nothing is stored, no document is changed, no migration.
+CREDIT_NOTE = "CreditNote"
+NOT_OFFICIAL_STATUSES = ("Draft", "Cancelled")
+REVENUE_BASIS = "received_payments_net"   # FIX-PNL-02 / Р89
+REVENUE_LABEL = "Приход = получено (без ДДС)"
+INVOICED_LABEL = "Фактурирано (без ДДС, без проформа)"
+RECEIVED_LABEL = "Получено (без ДДС)"
+AWAITING_LABEL = "Фактурирано, чака плащане"
+
+_REVENUE_INVOICE_FIELDS = {"_id": 0, "id": 1, "project_id": 1, "kind": 1, "status": 1,
+                           "issue_date": 1, "due_date": 1, "subtotal": 1, "total": 1}
+
+
+def is_credit_note(invoice: Optional[dict]) -> bool:
+    return document_kind(invoice) == CREDIT_NOTE
+
+
+def _ratio(invoice: dict) -> float:
+    """net / gross of a document (1 when it has no total)."""
+    total = abs(float(invoice.get("total") or 0))
+    if not total:
+        return 1.0
+    return abs(net_of(invoice)) / total
+
+
+async def received_revenue(tenant: Any, org_id: str, project_ids: Iterable[str], *,
+                           date_from: Optional[str] = None,
+                           date_to: Optional[str] = None) -> Dict[str, Any]:
+    """The revenue of ``project_ids`` by the FIX-PNL-02 rule (see above).
+
+    ``date_from`` ≤ payment date < ``date_to`` limits the received figures; the
+    invoiced / awaiting figures are not limited by it.
+
+    Returns (amounts rounded to 0.01):
+      received_net (THE revenue), received_gross (the cash, с ДДС),
+      received_by_month_net / _gross ({YYYY-MM: amount}, by PAYMENT date),
+      advance_net (received on proformas), refunded_net (paid back on credit notes),
+      invoiced_net / _gross (finals − credit notes, no proforma),
+      invoiced_by_month_net ({YYYY-MM: amount}, by ISSUE date),
+      credit_notes_net, awaiting_payment_net / _gross (project level, see below),
+      overdue_gross (past-due final documents, at most the awaiting amount),
+      ignored_allocations, revenue_basis."""
+    from datetime import datetime, timezone
+    from app.services.payment_state import active_allocations, active_payments
+
+    project_ids = [p for p in project_ids if p]
+    out: Dict[str, Any] = {
+        "received_net": 0.0, "received_gross": 0.0, "received_by_month_net": {},
+        "received_by_month_gross": {}, "advance_net": 0.0, "refunded_net": 0.0,
+        "invoiced_net": 0.0, "invoiced_gross": 0.0, "invoiced_by_month_net": {},
+        "credit_notes_net": 0.0, "awaiting_payment_net": 0.0,
+        "awaiting_payment_gross": 0.0, "overdue_gross": 0.0,
+        "ignored_allocations": 0, "revenue_basis": REVENUE_BASIS}
+    if not project_ids:
+        return out
+    docs = {i["id"]: i for i in await tenant.invoices.find(
+        {"org_id": org_id, "project_id": {"$in": project_ids}, "direction": "Issued",
+         "status": {"$nin": list(NOT_OFFICIAL_STATUSES)}},
+        _REVENUE_INVOICE_FIELDS).to_list(20000) if i.get("id")}
+
+    def add(bucket: str, month: str, amount: float) -> None:
+        if month:
+            out[bucket][month] = out[bucket].get(month, 0.0) + amount
+
+    # фактурирано: finals − credit notes, no proforma, by issue month
+    for inv in docs.values():
+        if is_proforma(inv):
+            continue
+        sign = -1.0 if is_credit_note(inv) else 1.0
+        gross = abs(float(inv.get("total") or 0)) if sign < 0 else float(inv.get("total") or 0)
+        net = abs(net_of(inv)) if sign < 0 else net_of(inv)
+        out["invoiced_gross"] += sign * gross
+        out["invoiced_net"] += sign * net
+        if sign < 0:
+            out["credit_notes_net"] += net
+        add("invoiced_by_month_net", (inv.get("issue_date") or "")[:7], sign * net)
+
+    # получено: the Payment ledger (FLOW-006), by payment month
+    settled = {k: 0.0 for k in docs}      # gross received (or refunded) per document, all dates
+    if docs:
+        allocs = await tenant.payment_allocations.find(
+            active_allocations({"invoice_id": {"$in": list(docs)}}),
+            {"_id": 0, "payment_id": 1, "invoice_id": 1, "amount_allocated": 1}).to_list(50000)
+        pay_ids = sorted({a.get("payment_id") for a in allocs if a.get("payment_id")})
+        pays = {}
+        if pay_ids:
+            pays = {p["id"]: p for p in await tenant.finance_payments.find(
+                active_payments({"org_id": org_id, "id": {"$in": pay_ids}}),
+                {"_id": 0, "id": 1, "date": 1, "direction": 1}).to_list(50000)}
+        for a in allocs:
+            pay, inv = pays.get(a.get("payment_id")), docs.get(a.get("invoice_id"))
+            if not pay or not inv:
+                continue                       # reversed payment / other tenant: not money
+            refund = is_credit_note(inv)
+            if pay.get("direction") != ("Outflow" if refund else "Inflow"):
+                out["ignored_allocations"] += 1
+                continue
+            gross = abs(float(a.get("amount_allocated") or 0))
+            settled[inv["id"]] += gross
+            d = (pay.get("date") or "")[:10]
+            if (date_from and d < date_from) or (date_to and d >= date_to):
+                continue
+            sign = -1.0 if refund else 1.0
+            net = gross * _ratio(inv)
+            out["received_gross"] += sign * gross
+            out["received_net"] += sign * net
+            add("received_by_month_net", d[:7], sign * net)
+            add("received_by_month_gross", d[:7], sign * gross)
+            if refund:
+                out["refunded_net"] += net
+            elif is_proforma(inv):
+                out["advance_net"] += net
+
+    # фактурирано, чака плащане — at project level, all payment dates: invoiced (finals −
+    # credit notes) − received on finals − advances received on proformas (FLOW-008: an
+    # advance is set off against the future invoices; there is no proforma → invoice link
+    # on this base) + paid back on credit notes; never below 0.
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    await_g = await_n = overdue = 0.0
+    for inv in docs.values():
+        paid_g = settled[inv["id"]]
+        total = abs(float(inv.get("total") or 0))
+        if is_proforma(inv):
+            await_g -= paid_g
+            await_n -= paid_g * _ratio(inv)
+        elif is_credit_note(inv):
+            await_g += paid_g - total
+            await_n += (paid_g - total) * _ratio(inv)
+        else:
+            left = total - paid_g
+            await_g += left
+            await_n += left * _ratio(inv)
+            if left > 0 and (inv.get("due_date") or "9999") < today:
+                overdue += left
+    out["awaiting_payment_gross"] = max(0.0, await_g)
+    out["awaiting_payment_net"] = max(0.0, await_n)
+    out["overdue_gross"] = min(overdue, out["awaiting_payment_gross"])
+
+    for k, v in list(out.items()):
+        if isinstance(v, float):
+            out[k] = round(v, 2)
+        elif isinstance(v, dict):
+            out[k] = {m: round(x, 2) for m, x in sorted(v.items())}
+    return out

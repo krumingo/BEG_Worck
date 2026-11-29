@@ -2530,10 +2530,14 @@ async def get_project_aggregate(project_id: str, user: dict = Depends(get_curren
             (i.get("total", 0) - (i.get("paid_amount") or 0))
             for i in profs if i.get("status") != "Cancelled"
         ), 2)
-        return {"count": count, "invoiced": invoiced, "paid": paid, "unpaid": unpaid, "overdue": overdue, "proforma_future": proforma_future}
+        # FIX-PNL-02 (Р86, Р89, Р90): приход = the money received (FLOW-006 ledger), без ДДС
+        from app.services.revenue_documents import received_revenue
+        _rec = await received_revenue(tenant, org_id, pids)
+        return {"count": count, "invoiced": invoiced, "paid": paid, "unpaid": unpaid, "overdue": overdue, "proforma_future": proforma_future,
+                "received_net": _rec["received_net"], "awaiting_payment_net": _rec["awaiting_payment_net"]}
 
     own_inv = await count_invoices([project_id])
-    child_inv = await count_invoices(subtree_ids) if subtree_ids else {"count": 0, "invoiced": 0, "paid": 0, "unpaid": 0, "overdue": 0}
+    child_inv = await count_invoices(subtree_ids) if subtree_ids else {"count": 0, "invoiced": 0, "paid": 0, "unpaid": 0, "overdue": 0, "received_net": 0.0, "awaiting_payment_net": 0.0}
     for c in children:
         per_child[c["id"]]["invoices"] = await count_invoices(group[c["id"]])
 
@@ -2648,12 +2652,14 @@ async def get_project_aggregate(project_id: str, user: dict = Depends(get_curren
             "total": {"gross_labor": round(own_paid["gross_labor"] + child_paid["gross_labor"], 2)},
         },
         "pnl": {
-            "revenue": round(own_inv["paid"] + child_inv["paid"], 2),
+            # FIX-PNL-02 (Р86, Р89): received, без ДДС (it was paid_amount, с ДДС)
+            "revenue": round(own_inv["received_net"] + child_inv["received_net"], 2),
+            "revenue_basis": "received_payments_net",
             "expenses": round(
                 own_paid["gross_labor"] + child_paid["gross_labor"] +
                 own_mat["ex_vat"] + child_mat["ex_vat"], 2),
             "profit": round(
-                (own_inv["paid"] + child_inv["paid"]) -
+                (own_inv["received_net"] + child_inv["received_net"]) -
                 (own_paid["gross_labor"] + child_paid["gross_labor"] +
                  own_mat["ex_vat"] + child_mat["ex_vat"]), 2),
         },
