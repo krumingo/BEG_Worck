@@ -358,6 +358,12 @@ async def create_advance(
             org, user["id"], user["email"], "advance_created", "advance", advance["id"],
             {"recipient": recipient_name, "type": data.type, "amount": data.amount},
             entry_id=mw.new_id("audit_advance_created")))       # exactly one row per key
+        # AUDIT-2 PR1-2 (CLAUDE.md §2.8/§14, FLOW-040): + the canonical AuditEvent, once per key.
+        await mw.step("audit_event", lambda: _advance_audit_event(
+            mw, user, "hr.advance.created", advance, {"after": {
+                "type": data.type, "amount": data.amount, "remaining_amount": data.amount,
+                "currency": data.currency, "account_id": data.account_id,
+                "payment_id": payment_id, "status": "Open"}}))
         mw.result_id = advance["id"]
 
     return {k: v for k, v in advance.items() if k != "_id"}
@@ -365,6 +371,29 @@ async def create_advance(
 
 ADVANCE_DEDUCTION_ACTION = "hr.advance.apply_deduction"   # FIX-ADV-02: key namespace
 ADVANCE_REPAY_ACTION = "hr.advance.repay"                   # FIX-ADV-02: key namespace
+
+
+async def _advance_audit_event(mw, user: dict, action: str, advance: dict, diff: dict) -> None:
+    """AUDIT-2 PR1 (CLAUDE.md §2.8/§14, FLOW-040, FLOW-028): the canonical W0-04 AuditEvent
+    of an advance money write. Its ``event_id`` is derived from the Idempotency-Key, so a
+    retry — even one that resumes after the event was appended but before the step was
+    marked done — never appends a second event. Scope = the advance's project, if any."""
+    from app.audit.envelope import ACTOR_HUMAN, RETENTION_R1_CRITICAL_BUSINESS, build_event
+    from app.audit.store import AUDIT_COLLECTION, record_event
+    event_id = "ae_" + mw.new_id("audit_event")
+    if await db[AUDIT_COLLECTION].find_one(
+            {"tenant_id": user["org_id"], "event_id": event_id}, {"_id": 1}):
+        return
+    project_id = advance.get("project_id") or None
+    event = build_event(
+        tenant_id=user["org_id"], actor_type=ACTOR_HUMAN, actor_id=user["id"],
+        action=action, source_flow="FLOW-028", retention_class=RETENTION_R1_CRITICAL_BUSINESS,
+        entity_type="advance", entity_id=advance["id"],
+        scope_type="project" if project_id else None, scope_id=project_id,
+        structured_diff=diff, effective_role_assignments=[user.get("role") or ""],
+        idempotency_key=mw.key, source_channel="api")
+    event["event_id"] = event_id
+    await record_event(db, event)
 
 
 class _AdvanceChanged(Exception):
@@ -442,15 +471,22 @@ async def apply_advance_deduction(
             raise HTTPException(status_code=400, detail="Amount exceeds remaining balance")
         new_remaining = round(adv["remaining_amount"] - amount, 2)
         now = datetime.now(timezone.utc).isoformat()
+        balance.update(before=adv["remaining_amount"], after=new_remaining)
         return ({"id": mw.new_id("deduction"), "amount": amount, "date": now[:10],
                  "at": now}, new_remaining)
 
+    balance: dict = {"before": None, "after": None}   # None: reduced by an earlier attempt
     async with mw:
         try:
-            await _reduce_advance_once(tenant, advance_id, org_id, "manual_deductions",
-                                       mw.new_id("deduction"), compute)
+            entry = await _reduce_advance_once(tenant, advance_id, org_id, "manual_deductions",
+                                               mw.new_id("deduction"), compute)
         except _AdvanceChanged:
             raise _advance_changed()
+        # AUDIT-2 PR1-1 (CLAUDE.md §2.8/§14, FLOW-040): one canonical AuditEvent per key.
+        await mw.step("audit_event", lambda: _advance_audit_event(
+            mw, user, "hr.advance.deduction_applied", advance, {
+                "remaining_amount": {"before": balance["before"], "after": balance["after"]},
+                "applied_amount": entry["amount"], "deduction_id": entry["id"]}))
         mw.result_id = advance_id
 
     return await tenant.advances.find_one({"id": advance_id}, {"_id": 0})
@@ -502,10 +538,12 @@ async def repay_advance(
         if new_remaining < 0:
             new_remaining = 0
         now = datetime.now(timezone.utc).isoformat()
+        balance.update(before=rem, after=new_remaining)
         return ({"amount": amt, "date": now[:10],
                  "account_id": account_id or adv.get("account_id"), "at": now,
                  "id": repayment_id, "payment_id": payment_id}, new_remaining)
 
+    balance: dict = {"before": None, "after": None}   # None: reduced by an earlier attempt
     async with mw:
         try:
             entry = await _reduce_advance_once(tenant, advance_id, org_id, "repayments",
@@ -524,6 +562,14 @@ async def repay_advance(
                 "user_id": advance.get("user_id"),
                 "created_at": entry["at"], "updated_at": entry["at"],
             }))
+        # AUDIT-2 PR1-1 (CLAUDE.md §2.8/§14, FLOW-040): one canonical AuditEvent per key;
+        # applied_amount is the amount after the cap at the remaining balance.
+        await mw.step("audit_event", lambda: _advance_audit_event(
+            mw, user, "hr.advance.repaid", advance, {
+                "remaining_amount": {"before": balance["before"], "after": balance["after"]},
+                "requested_amount": amt_req, "applied_amount": entry["amount"],
+                "repayment_id": entry["id"], "payment_id": entry["payment_id"],
+                "account_id": entry["account_id"]}))
         mw.result_id = advance_id
 
     return await tenant.advances.find_one({"id": advance_id}, {"_id": 0})

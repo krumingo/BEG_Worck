@@ -955,7 +955,8 @@ async def _activity_audit(user: dict, action: str, item: dict, diff: dict) -> No
         tenant_id=user["org_id"], actor_type=ACTOR_HUMAN, actor_id=user["id"],
         action=action, source_flow="FLOW-003", retention_class=RETENTION_R2_PROJECT_OPERATIONAL,
         entity_type="activity_catalog", entity_id=item["id"],
-        scope_type="project", scope_id=item.get("project_id"),
+        scope_type="project" if item.get("project_id") else None,   # AUDIT-2 PR1-3
+        scope_id=item.get("project_id") or None,
         structured_diff=diff, effective_role_assignments=[user.get("role") or ""],
         source_channel="api"))
 
