@@ -112,8 +112,18 @@
 | app/services/payment_core.py:allocate | (helper) | payment_allocations | update_one(id) | TenantData org_id (session) | new read | SAFE |
 | app/services/payment_core.py:cancel_allocation | (helper) | payment_allocations | update_one(active_allocations({'id': allocation_id,) | TenantData org_id (session) | new read | SAFE |
 | app/services/payment_core.py:write_reversal_row | (helper) | finance_payments | update_one(id) | TenantData org_id (session) | new read | SAFE |
-| app/services/payment_core.py:reverse_payment | (helper) | finance_payments | find_one_and_update(active_payments({'id': payment_id})) | TenantData org_id (session) | new read | SAFE |
 | app/services/payment_core.py:reverse_payment | (helper) | finance_payments | get(id = payment_id) | TenantData org_id (session) | new read | SAFE |
+| app/services/payment_core.py:reverse_payment | (helper) | finance_payments | find_one_and_update(active_payments({'id': payment_id})) | TenantData org_id (session) | new read | SAFE |
+| app/services/payment_core.py:approval_limit | (helper) | settings | find_one(_id) | TenantData org_id (session) | new read | SAFE |
+| app/services/payment_core.py:set_approval_limit | (helper) | settings | find_one(_id) | TenantData org_id (session) | new read | SAFE |
+| app/services/payment_core.py:set_approval_limit | (helper) | settings | update_one(_id) | TenantData org_id (session) | new read | SAFE |
+| app/services/payment_core.py:approval_gate | (helper) | payment_approvals | find_one(id) | TenantData org_id (session) | new read | SAFE |
+| app/services/payment_core.py:request_approval | (helper) | payment_approvals | find_one(id) | TenantData org_id (session) | new read | SAFE |
+| app/services/payment_core.py:request_approval | (helper) | payment_approvals | insert_one(doc) | TenantData org_id (session) | new read | SAFE |
+| app/services/payment_core.py:decide_approval | (helper) | payment_approvals | find_one(id) | TenantData org_id (session) | new read | SAFE |
+| app/services/payment_core.py:decide_approval | (helper) | payment_approvals | find_one_and_update(flt) | TenantData org_id (session) | new read | SAFE |
+| app/services/payment_core.py:use_approval | (helper) | payment_approvals | update_one(id, $or) | TenantData org_id (session) | new read | SAFE |
+| app/services/payment_core.py:release_approval | (helper) | payment_approvals | update_one(id, status, used_by_key) | TenantData org_id (session) | new read | SAFE |
 | app/routes/offers.py:can_access_project | (helper) | project_team→projects | is_project_member(org_id+project_id+user_id[+role]) | data_access helper | new read | SAFE |
 | app/routes/offers.py:can_manage_project | (helper) | project_team→projects | is_project_member(org_id+project_id+user_id[+role]) | data_access helper | new read | SAFE |
 | app/routes/offers.py:get_next_offer_no | (helper) | offers | find_one((tenant only)) | TenantData org_id (session) | scoped@base | SAFE |
@@ -390,4 +400,4 @@
 | app/routes/warehouses.py:dev_reset_warehouses | POST /dev/reset-warehouses | warehouses | delete_one(id) | TenantData org_id (session) | scoped@base | SAFE |
 | app/routes/warehouses.py:dev_reset_warehouses | POST /dev/reset-warehouses | warehouses | find((tenant only)) | TenantData org_id (session) | scoped@base | SAFE |
 
-Totals: 389 accesses — FIXED 130, SAFE 259
+Totals: 399 accesses — FIXED 130, SAFE 269

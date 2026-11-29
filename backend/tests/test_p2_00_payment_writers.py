@@ -51,12 +51,12 @@ WRITE_METHODS = frozenset({
 SCAN_ROOTS = ("app", "scripts")
 SCAN_FILES = ("server.py",)
 
-#: Today's writers (П2 step 1 done: finance.py's writes now live in the Payment Core).
+#: Today's writers (П2 step 1 done: finance.py's writes now live in the Payment Core;
+#: step 2 done: subcontractors.py №18, №19 write through it too).
 CURRENT_WRITERS = {
-    "app/services/payment_core.py",   # FLOW-006, writers №1–9 of the map (step 1)
+    "app/services/payment_core.py",   # FLOW-006, writers №1–9 (step 1), №18–19 (step 2)
     "app/routes/hr.py",               # №11, №13 — step 4
     "app/routes/pay_runs.py",         # №16 — step 5
-    "app/routes/subcontractors.py",   # №18, №19 — step 2
 }
 TARGET_WRITERS = {"app/services/payment_core.py"}
 
@@ -153,7 +153,7 @@ def test_finance_routes_write_through_the_payment_core():
     assert "app/routes/finance.py" not in ledger_writers()
 
 
-@pytest.mark.xfail(strict=True, reason="П2 steps 2–6: hr, pay_runs, subcontractors still write the ledger")
+@pytest.mark.xfail(strict=True, reason="П2 steps 4–5: hr, pay_runs still write the ledger")
 def test_target_only_payment_core_writes():
     assert set(ledger_writers()) == TARGET_WRITERS
 
@@ -239,10 +239,13 @@ def test_rule_5_source_must_be_an_approved_unpaid_obligation():
                                                extra={"pay_run_id": "run-not-approved"}))
 
 
-@pytest.mark.xfail(strict=True, reason="П2 §4.3 p.6, §7 Q1/Q2: approval_policy — limits not decided")
 def test_rule_6_approval_policy_exists():
-    from app.services import payment_core
-    assert callable(getattr(payment_core, "approval_policy", None))
+    """§4.3 p.6 (Р118/Р119, П2 step 2): a second person only ABOVE the firm's limit; off →
+    never."""
+    from app.services import payment_core as core
+    assert core.approval_policy(10_000, None) == core.POLICY_NONE
+    assert core.approval_policy(500, 500) == core.POLICY_NONE
+    assert core.approval_policy(500.01, 500) == core.POLICY_SECOND_PERSON
 
 
 @pytest.mark.xfail(strict=True, reason="П2 §4.3 p.7 (R29): the key is required in the routes, "

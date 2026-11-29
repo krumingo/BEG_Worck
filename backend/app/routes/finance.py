@@ -2,7 +2,7 @@
 Routes - Finance (M5) Endpoints.
 """
 from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from typing import Optional
 from datetime import datetime, timezone, timedelta
 from contextlib import AsyncExitStack
@@ -126,6 +126,17 @@ async def _once(user: dict, key: str, action: str, fingerprint: dict, work):
     stored = json.dumps(result, sort_keys=True, default=str)
     await complete_idempotent(db, tenant_id=tenant_id, key=key, action=action, result_reference=stored)
     return json.loads(stored)          # the first response is byte-for-byte what a replay returns
+
+
+def _approval_answer(result):
+    """Р118: a request that waits for the second person answers 202 (also on its replay)."""
+    if isinstance(result, dict) and result.get("approval_required"):
+        return JSONResponse(status_code=202, content=result)
+    return result
+
+
+def _without_approval(body: dict) -> dict:
+    return {k: v for k, v in (body or {}).items() if k != "approval_id"}
 
 
 async def _require_tenant_project(user: dict, project_id) -> None:
@@ -597,17 +608,26 @@ async def create_other_expense(data: dict, user: dict = Depends(require_m5),
         if not account:
             raise HTTPException(status_code=404, detail="Сметката не е намерена")
         date = data.get("date") or datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        ctx = _ctx(user, tenant)
+        # Р118 (FIXES_2026-11-16 Q4): one limit for every payment out through the core
+        pending, approval_id = await payment_core.approval_checkpoint(
+            ctx, action="finance.other_expense.create", amount=amount,
+            currency=account.get("currency", "EUR"), request={"body": _without_approval(data)},
+            subject={"type": "other_expense", "project_id": project_id, "account_id": account_id},
+            approval_id=data.get("approval_id"), idempotency_key=key)
+        if pending is not None:
+            return pending
         payment = await payment_core.record_payment(
-            _ctx(user, tenant), direction="Outflow", amount=amount,
+            ctx, direction="Outflow", amount=amount,
             currency=account.get("currency", "EUR"), date=date, method=method, account_id=account_id,
             counterparty_name=data.get("counterparty_name", ""), reference="", note=data.get("note", ""),
             extra={"project_id": project_id, "category": "Други", "is_expense": True},
-            idempotency_key=key, source="other_expense")
+            idempotency_key=key, source="other_expense", approval_id=approval_id)
         await log_audit(org, user["id"], user["email"], "other_expense_created", "payment", payment["id"],
                         {"amount": amount, "project_id": project_id})
         return {"id": payment["id"], "amount": amount, "project_id": project_id}
 
-    return await _once(user, key, "finance.other_expense.create", {"body": data}, work)
+    return _approval_answer(await _once(user, key, "finance.other_expense.create", {"body": data}, work))
 
 
 @router.post("/finance/other-income", status_code=201)
@@ -1351,6 +1371,8 @@ async def add_invoice_payment(invoice_id: str, data: dict, user: dict = Depends(
         # concurrent payments (quick-pay or allocate) can never pay more than the invoice.
         async with _invoice_lock(tenant, invoice_id):
             ids = await _quick_pay_locked(tenant, user, invoice_id, data, amount, key)
+        if ids.get("approval_required"):
+            return ids                      # Р118: waits for the second person (202)
         updated_invoice = await tenant.invoices.get(invoice_id, {"_id": 0})   # read after the unlock
         return {
             "ok": True,
@@ -1360,7 +1382,8 @@ async def add_invoice_payment(invoice_id: str, data: dict, user: dict = Depends(
             "invoice": updated_invoice,
         }
 
-    return await _once(user, key, "finance.invoice_payment.create", {"invoice_id": invoice_id, "body": data}, work)
+    return _approval_answer(await _once(user, key, "finance.invoice_payment.create",
+                                        {"invoice_id": invoice_id, "body": data}, work))
 
 
 async def _quick_pay_locked(tenant: TenantData, user: dict, invoice_id: str, data: dict,
@@ -1398,12 +1421,27 @@ async def _quick_pay_locked(tenant: TenantData, user: dict, invoice_id: str, dat
     # П2 step 1: the payment row and its allocation are written by the Payment Core (one
     # canonical event each); the derived ids and the upserts are unchanged (D5).
     ctx = _ctx(user, tenant)
+    approval_id = None
+    if payment_direction == "Outflow" or data.get("approval_id"):
+        # Р118 (FIXES_2026-11-16 Q4): a payment out above the firm's limit waits for a
+        # second person; only the pending approval is written (no row, no allocation).
+        pending, approval_id = await payment_core.approval_checkpoint(
+            ctx, action="finance.invoice_payment.create", amount=amount,
+            currency=invoice.get("currency", "EUR"),
+            request={"invoice_id": invoice_id, "body": _without_approval(data)},
+            subject={"type": "invoice_payment", "invoice_id": invoice_id,
+                     "invoice_no": invoice.get("invoice_no"), "account_id": account_id,
+                     "project_id": invoice.get("project_id")},
+            approval_id=data.get("approval_id"), idempotency_key=key)
+        if pending is not None:
+            return pending
     payment = await payment_core.record_payment(
         ctx, direction=payment_direction, amount=amount, currency=invoice.get("currency", "EUR"),
         date=payment_date, method=method, account_id=account_id,
         counterparty_name=invoice.get("counterparty_name", ""), reference=reference,
         note=note or f"Плащане по ф-ра {invoice.get('invoice_no', '')}",
-        payment_id=payment_id, idempotency_key=key, source="invoice_quick_pay")
+        payment_id=payment_id, idempotency_key=key, source="invoice_quick_pay",
+        approval_id=approval_id)
     await payment_core.allocate(ctx, payment_id, [
         {"id": allocation_id, "invoice_id": invoice_id, "amount": amount}], key,
         now=payment["created_at"])
@@ -1703,6 +1741,9 @@ async def create_payment(data: PaymentCreate, user: dict = Depends(require_m5),
         raise HTTPException(status_code=403, detail="Insufficient permissions")
     key = _require_key(idempotency_key)  # R29: no key → 428, nothing written
     amount = positive_amount(data.amount)  # PAY-01-C01: finite > 0, else 422, nothing written
+    body = data.model_dump()
+    if body.get("approval_id") is None:   # the key fingerprint of a request without one is unchanged
+        body.pop("approval_id")
 
     async def work():
         # Route to the correct account: cash → Каса, otherwise the chosen account.
@@ -1711,19 +1752,32 @@ async def create_payment(data: PaymentCreate, user: dict = Depends(require_m5),
         account = await tenant.financial_accounts.get(account_id)
         if not account:
             raise HTTPException(status_code=404, detail="Account not found")
+        ctx = _ctx(user, tenant)
+        approval_id = None
+        if data.direction == "Outflow" or data.approval_id:
+            # Р118 (FIXES_2026-11-16 Q4): a payment out above the firm's limit waits for a
+            # second person; only the pending approval is written.
+            pending, approval_id = await payment_core.approval_checkpoint(
+                ctx, action="finance.payment.create", amount=amount, currency=data.currency,
+                request={"body": _without_approval(body)},
+                subject={"type": "manual_payment", "account_id": account_id,
+                         "counterparty_name": data.counterparty_name},
+                approval_id=data.approval_id, idempotency_key=key)
+            if pending is not None:
+                return pending
     
         payment = await payment_core.record_payment(
-            _ctx(user, tenant), direction=data.direction, amount=amount, currency=data.currency,
+            ctx, direction=data.direction, amount=amount, currency=data.currency,
             date=data.date, method=data.method, account_id=account_id,
             counterparty_name=data.counterparty_name, reference=data.reference, note=data.note,
-            idempotency_key=key, source="manual")
+            idempotency_key=key, source="manual", approval_id=approval_id)
     
         await log_audit(user["org_id"], user["id"], user["email"], "payment_created", "payment", payment["id"],
                         {"amount": amount, "direction": data.direction, "account_id": account_id})
     
         return {k: v for k, v in payment.items() if k != "_id"}
 
-    return await _once(user, key, "finance.payment.create", {"body": data.model_dump()}, work)
+    return _approval_answer(await _once(user, key, "finance.payment.create", {"body": body}, work))
 
 
 @router.get("/finance/payments/{payment_id}")

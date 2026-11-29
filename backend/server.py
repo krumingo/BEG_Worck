@@ -213,6 +213,9 @@ api_router.include_router(materials_baseline_router)
 # Import subcontractors router
 from app.routes.subcontractors import router as subcontractors_router
 api_router.include_router(subcontractors_router)
+# П2 step 2 (Р118/Р119): the payment approval limit and the second person's answer
+from app.routes.payment_approvals import router as payment_approvals_router
+api_router.include_router(payment_approvals_router)
 
 # Import labor by SMR router
 from app.routes.labor_smr import router as labor_smr_router

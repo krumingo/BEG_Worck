@@ -7,6 +7,7 @@ Phase 4: Subcontractor Payments
 Phase 5: Profit Integration (extends revenue_expense)
 """
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi.responses import JSONResponse
 from typing import Optional, List
 import logging
 
@@ -22,6 +23,7 @@ from app.deps.modules import require_m2
 from app.utils.audit import log_audit
 from app.permissions.money_write import require_money_write, require_finance_read, strip_money_for_non_finance
 from app.permissions.money_input import MoneyWrite, money_value, project_in_tenant  # SEC-01-C03
+from app.services import payment_core                    # П2 step 2 (Р117): the one ledger writer
 
 router = APIRouter(tags=["Subcontractors"])
 
@@ -29,6 +31,35 @@ router = APIRouter(tags=["Subcontractors"])
 def _tenant(user: dict) -> TenantData:
     """W0-03E-A1: the session user's tenant view of the legacy database."""
     return TenantData.for_user(db, user)
+
+
+def _pay_ctx(user: dict, tenant: TenantData) -> "payment_core.PaymentContext":
+    """П2 step 2 (W0-05): the Payment Core context of this request (session user, its
+    tenant view, the database of the tenant's AuditEvent chain)."""
+    return payment_core.PaymentContext(user=user, db=db, tenant=tenant)
+
+
+def _without_approval(data: dict) -> dict:
+    """The request an approval is bound to: the body without the ``approval_id`` itself."""
+    return {k: v for k, v in data.items() if k != "approval_id"}
+
+
+async def _ask_second_person(mw, ctx, gate, *, action: str, amount: float, currency: str,
+                             request: dict, subject: dict, key: str) -> JSONResponse:
+    """Р118/Р119: over the firm's limit and no approval brought → ONE pending approval
+    (id derived from the key), nothing else written; 202. The same key replays the 202."""
+    async with mw:
+        appr = await payment_core.request_approval(
+            ctx, approval_id=mw.new_id("payment_approval"), action=action, amount=amount,
+            currency=currency, request=request, subject=subject, limit=gate.limit,
+            idempotency_key=key)
+        mw.result_payload = payment_core.pending_approval_response(appr)
+    return JSONResponse(status_code=202, content=mw.result_payload)
+
+
+def _replay_pending(mw) -> Optional[JSONResponse]:
+    pending = mw.replay_payload()
+    return JSONResponse(status_code=202, content=pending) if pending is not None else None
 
 
 # ── SUB-ADV-01-B (FG-128): the advance is shown to the finance roles only ─────────────
@@ -39,7 +70,9 @@ ADVANCE_PKG_FIELDS = frozenset({
     "advance_total", "advance_deducted_total", "advance_outstanding", "advance_pending_total",
     "advance_deduction_pending_total", "advance_deducted_by_act",
     "advance_deduction_pending_by_act", "advance_reservations", "advance_confirmed",
-    "advance_deduction_confirmed", "cash_out_total"})
+    "advance_deduction_confirmed", "cash_out_total",
+    # П2 step 2: an advance being reversed (held off the deductible advance)
+    "advance_reversal_pending_total", "advance_reversal_holds", "advance_reversal_released"})
 ADVANCE_ACT_FIELDS = frozenset({"advance_deducted", "advance_deductions"})
 
 
@@ -582,8 +615,11 @@ async def create_subcontractor_payment(
     SEC-01-C03: ``amount`` must be a finite number > 0 and ``vat_amount`` finite >= 0
     (422 before any read or write); an ``Idempotency-Key`` replays the original payment
     instead of writing a second Outflow (``app/permissions/money_input.py``).
-    Debt SEC-01-C02-D1 (remaining): not yet through a W0-05 write service, no Approval,
-    no reversal API (W0-05 / R1 Payment).
+    П2 step 2 (Р117): the Outflow row is written by the Payment Core (``record_payment``,
+    one canonical AuditEvent). Р118: above the firm's limit the payment waits for a second
+    person — 202 with a pending approval, nothing else written; the same body again with
+    ``approval_id`` (approved by another person) pays. Reversal:
+    ``POST /subcontractor-payments/{payment_id}/reversal``.
     """
     amount = money_value(data.get("amount"))
     vat_raw = data.get("vat_amount")
@@ -638,9 +674,25 @@ async def create_subcontractor_payment(
     if act_id is not None:
         act = await _confirmed_act(tenant, act_id, pkg_id)
 
-    mw = await MoneyWrite.begin(user, "finance.subcontractor_payment.create", idempotency_key, data)
+    # Р118 (FIXES_2026-11-16 Q3): the firm's limit — read-only, before the key is taken.
+    ctx = _pay_ctx(user, tenant)
+    request = _without_approval(data)
+    gate = await payment_core.approval_gate(
+        ctx, action=PAYMENT_ACTION, amount=amount, request=request,
+        approval_id=data.get("approval_id"), idempotency_key=idempotency_key)
+
+    mw = await MoneyWrite.begin(user, PAYMENT_ACTION, idempotency_key, data)
     if mw.replay_id:            # the same request again: the original payment, no new row
-        return await tenant.subcontractor_payments.find_one({"id": mw.replay_id}, {"_id": 0})
+        return _replay_pending(mw) or await tenant.subcontractor_payments.find_one(
+            {"id": mw.replay_id}, {"_id": 0})
+    key = idempotency_key.strip()
+    if gate.must_ask:
+        return await _ask_second_person(
+            mw, ctx, gate, action=PAYMENT_ACTION, amount=amount,
+            currency=pkg.get("currency", "EUR"), request=request, key=key, subject={
+                "type": "subcontractor_payment", "package_id": pkg_id, "act_id": act_id,
+                "project_id": pkg["project_id"], "subcontractor_id": pkg["subcontractor_id"],
+                "account_id": account_id})
 
     payment = {
         "id": mw.new_id("subcontractor_payment"), "org_id": org_id,
@@ -658,6 +710,8 @@ async def create_subcontractor_payment(
         "account_id": account_id,
         "created_at": now,
     }
+    if gate.approval_id:
+        payment["approval_id"] = gate.approval_id
 
     # The ledger row first (FG-27): the cash outflow from the chosen account (Каса/Банка)
     # in finance_payments; the package's allocation record points to it.
@@ -665,7 +719,8 @@ async def create_subcontractor_payment(
     payment["finance_payment_id"] = ledger_id
     async with mw:
         await _write_subcontractor_payment(mw, tenant, user, pkg, account, payment, ledger_id, now,
-                                           act=act)
+                                           act=act, ctx=ctx, key=key,
+                                           approval_id=gate.approval_id)
         mw.result_id = payment["id"]
     # F-69-01: the STORED allocation row — a concurrent retry of the same key that lost the
     # insert answers with the same payment (same payment_no) as the one that won it.
@@ -684,11 +739,15 @@ _ADV_PENDING = {"$ifNull": ["$advance_pending_total", 0]}
 _DED_PENDING = {"$ifNull": ["$advance_deduction_pending_total", 0]}
 _ADV_CONFIRMED_IDS = {"$ifNull": ["$advance_confirmed", []]}
 _DED_CONFIRMED_IDS = {"$ifNull": ["$advance_deduction_confirmed", []]}
+# П2 step 2: an advance being reversed is first HELD — taken out of ``advance_total`` (never
+# deductible again) into this counter, which still counts as taken until the ledger row is
+# reversed; then it is released.
+_ADV_REV_PENDING = {"$ifNull": ["$advance_reversal_pending_total", 0]}
 # F-76-01: the money already taken on for the package, counted once:
 #   advances given or reserved, not yet deducted  (advance_total + pending - deducted - deduction pending)
 # + committed_paid_total                          (ordinary payments + every deduction, pending or not)
 # A deduction moves an amount from the first term to the second: the sum does not change.
-_TAKEN = {"$add": [{"$subtract": [{"$add": [_ADV_TOTAL, _ADV_PENDING]},
+_TAKEN = {"$add": [{"$subtract": [{"$add": [_ADV_TOTAL, _ADV_PENDING, _ADV_REV_PENDING]},
                                   {"$add": [_ADV_DEDUCTED, _DED_PENDING]}]}, _COMMITTED]}
 _CONTRACT = {"$ifNull": ["$contract_total", 0]}
 
@@ -705,6 +764,11 @@ _CENT = 0.005
 # a legacy ordinary payment.
 PAYMENT_KIND = "payment"
 ADVANCE_KIND = "advance"
+# П2 step 2: the actions (Permission Service + MoneyWrite key registry + approval binding)
+PAYMENT_ACTION = "finance.subcontractor_payment.create"
+ADVANCE_ACTION = "finance.subcontractor_advance.create"
+PAYMENT_REVERSE_ACTION = "finance.subcontractor_payment_reversal.execute"
+ADVANCE_REVERSE_ACTION = "finance.subcontractor_advance_reversal.execute"
 NOT_ADVANCE = {"kind": {"$ne": ADVANCE_KIND}}
 
 
@@ -800,6 +864,7 @@ async def _reserve_within_certified(tenant, pkg_id: str, amount: float, reservat
                 "error_code": "ADVANCE_DEDUCTION_EXCEEDS_ACT",
                 "message": "Приспаднатият аванс надвишава удостовереното по акта"})
     taken = (float(pkg.get("advance_total") or 0) + float(pkg.get("advance_pending_total") or 0)
+             + float(pkg.get("advance_reversal_pending_total") or 0)
              - float(pkg.get("advance_deducted_total") or 0)
              - float(pkg.get("advance_deduction_pending_total") or 0)
              + float(pkg.get("committed_paid_total") or pkg.get("paid_total") or 0))
@@ -909,8 +974,11 @@ async def _record_act_deduction(mw, tenant, user, act: dict, deducted: float,
 
 
 async def _write_subcontractor_payment(mw, tenant, user, pkg, account, payment, ledger_id, now,
-                                       act: Optional[dict] = None):
-    """The writes of one subcontractor payment; each one done once per Idempotency-Key."""
+                                       act: Optional[dict] = None, *, ctx, key: str,
+                                       approval_id: Optional[str] = None):
+    """The writes of one subcontractor payment; each one done once per Idempotency-Key.
+    Р118: an approved request first uses its approval (atomic, once per key); a refusal of
+    the cap before any money moved gives the approval back."""
     org_id, pkg_id, amount = user["org_id"], payment["package_id"], payment["amount"]
     deducted = float(payment.get("advance_deducted") or 0)
     account_id = account["id"]
@@ -920,23 +988,28 @@ async def _write_subcontractor_payment(mw, tenant, user, pkg, account, payment, 
     # an Approval (W0-07), which does not exist yet -> refused. Done once per key.
     # SUB-ADV-01: the advance deducted on the act is reserved in the SAME update; F-69-03: the
     # reservation carries the payment's key-derived id (a retry never reserves twice).
-    await mw.step("reserve", lambda: _reserve_within_certified(tenant, pkg_id, amount,
-                                                               payment["id"], deducted, act))
-    async with mw.insert_once():   # SEC-01-C03-C (F-69-01): atomic, _id = key-derived id
-        await tenant.finance_payments.insert_one(mw.unique({
-            "id": ledger_id, "org_id": org_id,
-            "direction": "Outflow", "amount": amount,
-            "currency": pkg.get("currency", "EUR"),
-            "date": payment["payment_date"],
-            "method": account.get("account_type", "Cash"),
-            "account_id": account_id,
-            "counterparty_name": pkg.get("subcontractor_name") or "Подизпълнител",
-            "reference": payment["payment_no"],
-            "note": "Подизпълнител/бригада плащане",
-            "project_id": pkg["project_id"],
-            "subcontractor_payment_id": payment["id"],
-            "created_at": now, "updated_at": now,
-        }))
+    if approval_id:
+        await payment_core.use_approval(ctx, approval_id, key)
+    try:
+        await mw.step("reserve", lambda: _reserve_within_certified(tenant, pkg_id, amount,
+                                                                   payment["id"], deducted, act))
+    except HTTPException:
+        if approval_id:
+            await payment_core.release_approval(ctx, approval_id, key)
+        raise
+    # П2 step 2: the ledger row through the Payment Core — the same document as before,
+    # one atomic insert with _id = the key-derived id (SEC-01-C03-C, F-69-01), + its event.
+    await payment_core.record_payment(
+        ctx, direction="Outflow", amount=amount, currency=pkg.get("currency", "EUR"),
+        date=payment["payment_date"], method=account.get("account_type", "Cash"),
+        account_id=account_id,
+        counterparty_name=pkg.get("subcontractor_name") or "Подизпълнител",
+        reference=payment["payment_no"], note="Подизпълнител/бригада плащане",
+        extra={"project_id": pkg["project_id"], "subcontractor_payment_id": payment["id"]},
+        payment_id=ledger_id, idempotency_key=key, source="subcontractor_payment",
+        source_ref={"subcontractor_payment_id": payment["id"], "package_id": pkg_id,
+                    "act_id": payment.get("act_id")},
+        insert_once=True, now=now, approval_id=approval_id)
     async with mw.insert_once():
         await tenant.subcontractor_payments.insert_one(mw.unique(payment))
     await mw.step("audit", lambda: log_audit(
@@ -1062,6 +1135,9 @@ async def create_subcontractor_advance(
     an ordinary payment: it is not capped by the certified total (FG-90) and does not enter
     ``committed_paid_total``; it is deducted later, explicitly, on acts.
     Idempotency-Key required (R29); AuditEvent ``subcontractor_advance_created``.
+    П2 step 2: the Outflow row through the Payment Core (+ canonical event). Р118
+    (FIXES_2026-11-16 Q3): above the firm's limit the advance waits for a second person
+    (202), as a payment. Reversal: ``POST .../advances/{advance_id}/reversal``.
     """
     amount = round(money_value(data.get("amount")), 2)
     reason = _reason(data.get("reason"))
@@ -1096,10 +1172,25 @@ async def create_subcontractor_advance(
             "message": "Авансът трябва да мине през платежния регистър: изберете "
                        "сметка (Каса/Банка)"})
 
-    mw = await MoneyWrite.begin(user, "finance.subcontractor_advance.create", idempotency_key,
+    ctx = _pay_ctx(user, tenant)
+    request = {**_without_approval(data), "package_id": pkg_id}
+    gate = await payment_core.approval_gate(
+        ctx, action=ADVANCE_ACTION, amount=amount, request=request,
+        approval_id=data.get("approval_id"), idempotency_key=idempotency_key)
+
+    mw = await MoneyWrite.begin(user, ADVANCE_ACTION, idempotency_key,
                                 {**data, "package_id": pkg_id})
     if mw.replay_id:
-        return await tenant.subcontractor_payments.find_one({"id": mw.replay_id}, {"_id": 0})
+        return _replay_pending(mw) or await tenant.subcontractor_payments.find_one(
+            {"id": mw.replay_id}, {"_id": 0})
+    key = idempotency_key.strip()
+    if gate.must_ask:
+        return await _ask_second_person(
+            mw, ctx, gate, action=ADVANCE_ACTION, amount=amount,
+            currency=pkg.get("currency", "EUR"), request=request, key=key, subject={
+                "type": "subcontractor_advance", "package_id": pkg_id,
+                "project_id": pkg["project_id"], "subcontractor_id": pkg["subcontractor_id"],
+                "account_id": account["id"], "reason": reason})
 
     now = datetime.now(timezone.utc).isoformat()
     advance = {
@@ -1115,30 +1206,36 @@ async def create_subcontractor_advance(
         "status": "completed", "account_id": account["id"],
         "created_by": user["id"], "created_at": now,
     }
+    if gate.approval_id:
+        advance["approval_id"] = gate.approval_id
     ledger_id = mw.new_id("finance_payment")
     advance["finance_payment_id"] = ledger_id
     async with mw:
         # FG-114: the FIRST write reserves the advance against the package's contract value,
         # atomically (one conditional update; concurrent advances under different keys can
         # never together pass the cap). Over it -> 409, nothing written.
-        await mw.step("advance_reserve", lambda: _reserve_advance(tenant, pkg_id, amount,
-                                                                  advance["id"]))
-        async with mw.insert_once():
-            await tenant.finance_payments.insert_one(mw.unique({
-                "id": ledger_id, "org_id": org_id,
-                "direction": "Outflow", "amount": amount,
-                "currency": pkg.get("currency", "EUR"),
-                "date": advance["payment_date"],
-                "method": account.get("account_type", "Cash"),
-                "account_id": account["id"],
-                "counterparty_name": pkg.get("subcontractor_name") or "Подизпълнител",
-                "reference": advance["payment_no"],
-                "note": "Аванс към подизпълнител: %s" % reason,
-                "project_id": pkg["project_id"],
-                "subcontractor_payment_id": advance["id"],   # FG-45 origin (PR #70)
-                "subcontractor_advance": True,
-                "created_at": now, "updated_at": now,
-            }))
+        if gate.approval_id:
+            await payment_core.use_approval(ctx, gate.approval_id, key)
+        try:
+            await mw.step("advance_reserve", lambda: _reserve_advance(tenant, pkg_id, amount,
+                                                                      advance["id"]))
+        except HTTPException:
+            if gate.approval_id:
+                await payment_core.release_approval(ctx, gate.approval_id, key)
+            raise
+        # П2 step 2: through the Payment Core — the same row as before (+ canonical event)
+        await payment_core.record_payment(
+            ctx, direction="Outflow", amount=amount, currency=pkg.get("currency", "EUR"),
+            date=advance["payment_date"], method=account.get("account_type", "Cash"),
+            account_id=account["id"],
+            counterparty_name=pkg.get("subcontractor_name") or "Подизпълнител",
+            reference=advance["payment_no"], note="Аванс към подизпълнител: %s" % reason,
+            extra={"project_id": pkg["project_id"],
+                   "subcontractor_payment_id": advance["id"],   # FG-45 origin (PR #70)
+                   "subcontractor_advance": True},
+            payment_id=ledger_id, idempotency_key=key, source="subcontractor_advance",
+            source_ref={"subcontractor_payment_id": advance["id"], "package_id": pkg_id},
+            insert_once=True, now=now, approval_id=gate.approval_id)
         async with mw.insert_once():
             await tenant.subcontractor_payments.insert_one(mw.unique(advance))
         await mw.step("audit", lambda: log_audit(
@@ -1199,6 +1296,226 @@ async def deduct_advance_on_act(
         await _refresh_package_totals(tenant, pkg_id, now)
         mw.result_id = act_id
     return await tenant.subcontractor_acts.find_one({"id": act_id}, {"_id": 0})
+
+
+# ═══════════════════════════════════════════════════════════════════
+# П2 step 2 — REVERSAL OF A SUBCONTRACTOR PAYMENT / ADVANCE (FLOW-006 §Корекции, Р23)
+# ═══════════════════════════════════════════════════════════════════
+# The ledger row is reversed by the ONE mechanism of the Payment Core (``reverse_payment``
+# with ``owner_module="subcontractor"``: the original becomes ``reversed`` + one reversal
+# row + one canonical event); this module keeps its obligation in step around that call
+# (the plan's ``on_reversed``, П2 §4.4). Nothing is deleted or edited in place: the
+# module's row becomes ``reversed`` with who / when / why. A finance caller is still
+# refused (409 SOURCE_MODULE_REVERSAL_REQUIRED, FG-45) — it points here.
+#   ordinary payment  ledger row reversed → the package's committed amount is released.
+#                     FIXES_2026-11-16 Q1: only the CASH is reversed; an advance deducted
+#                     with it stays deducted on the act.
+#   advance           FIRST held off the deductible advance (refused when already
+#                     deducted), then the ledger row is reversed, then the hold released.
+# Р119: above the firm's limit (Р118) the reversal waits for a second person (202).
+
+_REV_PENDING_IDS = {"$ifNull": ["$advance_reversal_holds", []]}
+_REV_RELEASED_IDS = {"$ifNull": ["$advance_reversal_released", []]}
+_CAP_RELEASES = {"$ifNull": ["$cap_releases", []]}
+
+
+async def _release_committed(tenant, pkg_id: str, amount: float, payment_id: str) -> None:
+    """The reversed cash leaves ``committed_paid_total`` (the cap of FG-90 / F-76-01);
+    keyed by the payment id (``cap_releases``): never twice."""
+    await tenant.subcontractor_packages.update_one(
+        {"id": pkg_id, "cap_releases": {"$ne": payment_id}},
+        [{"$set": {
+            "committed_paid_total": {"$round": [{"$max": [0, {"$subtract": [_COMMITTED, amount]}]}, 2]},
+            "cap_releases": {"$concatArrays": [_CAP_RELEASES, [payment_id]]},
+        }}])
+
+
+async def _hold_advance(tenant, pkg_id: str, amount: float, advance_id: str) -> None:
+    """One atomic conditional update: the CONFIRMED advance leaves ``advance_total`` (so it
+    can never be deducted any more) into ``advance_reversal_pending_total`` — only if the
+    whole amount is still undeducted (advance - deducted - deductions pending). Keyed by the
+    advance id (``advance_reversal_holds``)."""
+    res = await tenant.subcontractor_packages.update_one(
+        {"id": pkg_id, "advance_confirmed": advance_id, "advance_reversal_holds": {"$ne": advance_id},
+         "$expr": {"$lte": [amount, {"$add": [{"$subtract": [
+             {"$subtract": [_ADV_TOTAL, _ADV_DEDUCTED]}, _DED_PENDING]}, _CENT]}]}},
+        [{"$set": {
+            "advance_total": {"$round": [{"$subtract": [_ADV_TOTAL, amount]}, 2]},
+            "advance_reversal_pending_total": {"$round": [{"$add": [_ADV_REV_PENDING, amount]}, 2]},
+            "advance_reversal_holds": {"$concatArrays": [_REV_PENDING_IDS, [advance_id]]},
+        }}])
+    if res.matched_count:
+        return
+    pkg = await tenant.subcontractor_packages.find_one({"id": pkg_id}, {"_id": 0}) or {}
+    if advance_id in (pkg.get("advance_reversal_holds") or []):
+        return                                         # this reversal's own hold (a retry)
+    if advance_id not in (pkg.get("advance_confirmed") or []):
+        raise HTTPException(status_code=409, detail={
+            "error_code": "ADVANCE_NOT_CONFIRMED",
+            "message": "Авансът не е довършен (прекъсната заявка) — повторете я със същия ключ"})
+    outstanding = (float(pkg.get("advance_total") or 0) - float(pkg.get("advance_deducted_total") or 0)
+                   - float(pkg.get("advance_deduction_pending_total") or 0))
+    raise HTTPException(status_code=409, detail={
+        "error_code": "ADVANCE_ALREADY_DEDUCTED",
+        "message": "Авансът вече е приспаднат по акт — сторнира се само неприспаднат аванс "
+                   "(неприспаднат остатък %.2f)" % max(0.0, outstanding)})
+
+
+async def _release_advance_hold(tenant, pkg_id: str, amount: float, advance_id: str) -> None:
+    """The ledger row is reversed: the held amount stops counting as taken. Once."""
+    await tenant.subcontractor_packages.update_one(
+        {"id": pkg_id, "advance_reversal_holds": advance_id,
+         "advance_reversal_released": {"$ne": advance_id}},
+        [{"$set": {
+            "advance_reversal_pending_total": {"$round": [
+                {"$max": [0, {"$subtract": [_ADV_REV_PENDING, amount]}]}, 2]},
+            "advance_reversal_released": {"$concatArrays": [_REV_RELEASED_IDS, [advance_id]]},
+        }}])
+
+
+async def _reverse_module_row(user: dict, row: dict, data: dict, idempotency_key: Optional[str],
+                              *, action: str):
+    """The reversal of ONE ``subcontractor_payments`` row (payment or advance)."""
+    reason = _reason(data.get("reason"))
+    tenant = _tenant(user)
+    org_id, is_advance = user["org_id"], row.get("kind") == ADVANCE_KIND
+    pkg = await tenant.subcontractor_packages.find_one({"id": row.get("package_id"), "org_id": org_id},
+                                                       {"_id": 0})
+    if not pkg:
+        raise HTTPException(status_code=404, detail="Package not found")
+    await project_in_tenant(tenant, pkg.get("project_id"))
+    if row.get("status") not in ("completed", "reversed"):
+        raise HTTPException(status_code=409, detail={
+            "error_code": "SUBCONTRACTOR_PAYMENT_NOT_ACTIVE",
+            "message": "Сторнира се само извършено плащане"})
+    ledger_id = row.get("finance_payment_id")
+    ledger = await tenant.finance_payments.get(ledger_id, {"_id": 0}) if ledger_id else None
+    if not ledger or payment_core.source_module(ledger) != "subcontractor":
+        # a legacy row without its ledger row: nothing to reverse in the one ledger
+        raise HTTPException(status_code=409, detail={
+            "error_code": "PAYMENT_LEDGER_ROW_MISSING",
+            "message": "Плащането няма ред в платежния регистър — сторно не е възможно"})
+    if await tenant.payment_allocations.count(
+            payment_core.active_allocations({"payment_id": ledger_id})):
+        raise HTTPException(status_code=409, detail={
+            "error_code": "PAYMENT_HAS_ALLOCATIONS",
+            "message": "Плащането е разнесено по фактура — отменете разнасянето първо"})
+    amount = round(float(row.get("amount") or 0), 2)
+
+    ctx = _pay_ctx(user, tenant)
+    request = {"subcontractor_payment_id": row["id"], "reason": reason}
+    gate = await payment_core.approval_gate(           # Р119: above the limit, two people
+        ctx, action=action, amount=amount, request=request,
+        approval_id=data.get("approval_id"), idempotency_key=idempotency_key)
+    mw = await MoneyWrite.begin(user, action, idempotency_key,
+                                {**data, "subcontractor_payment_id": row["id"]})
+    if mw.replay_id:
+        return _replay_pending(mw) or await tenant.subcontractor_payments.find_one(
+            {"id": mw.replay_id}, {"_id": 0})
+    key = idempotency_key.strip()
+    already = HTTPException(status_code=409, detail={
+        "error_code": "SUBCONTRACTOR_PAYMENT_ALREADY_REVERSED",
+        "message": "Плащането вече е сторнирано"})
+    if row.get("status") == "reversed" and row.get("reversal_key") != mw.key:
+        async with mw:          # a new key on a reversed row: refused, the key marked failed
+            raise already
+    if gate.must_ask:
+        return await _ask_second_person(
+            mw, ctx, gate, action=action, amount=amount, currency=row.get("currency", "EUR"),
+            request=request, key=key, subject={
+                "type": "subcontractor_advance_reversal" if is_advance
+                else "subcontractor_payment_reversal",
+                "subcontractor_payment_id": row["id"], "finance_payment_id": ledger_id,
+                "package_id": pkg["id"], "project_id": pkg.get("project_id"), "reason": reason})
+    now = datetime.now(timezone.utc).isoformat()
+    async with mw:
+        current = await tenant.subcontractor_payments.find_one({"id": row["id"]}, {"_id": 0})
+        if current.get("status") == "reversed" and current.get("reversal_key") != mw.key:
+            raise already       # (the same key may finish its own interrupted reversal)
+        if gate.approval_id:
+            await payment_core.use_approval(ctx, gate.approval_id, key)
+        if is_advance:
+            try:
+                await _hold_advance(tenant, pkg["id"], amount, row["id"])
+            except HTTPException:
+                if gate.approval_id:
+                    await payment_core.release_approval(ctx, gate.approval_id, key)
+                raise
+        async with payment_core.payment_lock(tenant, ledger_id):
+            done = await payment_core.reverse_payment(
+                ctx, ledger_id, reason, key, owner_module="subcontractor",
+                approval_id=gate.approval_id)
+            if done is None:    # reversed by an interrupted attempt: complete its row / event
+                original = await tenant.finance_payments.get(ledger_id, {"_id": 0})
+                await payment_core.repair_reversal(ctx, original, key)
+        if is_advance:
+            await _release_advance_hold(tenant, pkg["id"], amount, row["id"])
+        else:
+            await _release_committed(tenant, pkg["id"], amount, row["id"])
+        reversal_ledger_id = payment_core.reversal_id(ledger_id)
+        change = {"status": "reversed", "reversed_at": now, "reversed_by": user["id"],
+                  "reversal_reason": reason, "reversal_finance_payment_id": reversal_ledger_id,
+                  "reversal_key": mw.key, "updated_at": now}
+        if gate.approval_id:
+            change["reversal_approval_id"] = gate.approval_id
+        await tenant.subcontractor_payments.update_one({"id": row["id"], "status": "completed"},
+                                                       {"$set": change})
+        await mw.step("audit_reversal", lambda: log_audit(
+            org_id, user["id"], user.get("email", ""),
+            "subcontractor_advance_reversed" if is_advance else "subcontractor_payment_reversed",
+            "payment", ledger_id, {"amount": amount, "package_id": pkg["id"], "reason": reason,
+                                   "subcontractor_payment_id": row["id"],
+                                   "reversal_payment_id": reversal_ledger_id,
+                                   "approval_id": gate.approval_id},
+            entry_id=mw.new_id("audit_reversal")))
+        await _refresh_package_totals(tenant, pkg["id"], now)
+        mw.result_id = row["id"]
+    return await tenant.subcontractor_payments.find_one({"id": row["id"]}, {"_id": 0})
+
+
+@router.post("/subcontractor-payments/{payment_id}/reversal")
+async def reverse_subcontractor_payment(
+    payment_id: str,
+    data: dict,
+    _rev: dict = Depends(require_money_write(
+        PAYMENT_REVERSE_ACTION, module="M2", resource_type="subcontractor_payment")),
+    user: dict = Depends(require_m2),
+    idempotency_key: Optional[str] = Header(default=None, alias="Idempotency-Key"),
+):
+    """Reverse an ordinary payment to a subcontractor (Owner/Admin/Accountant, as the
+    payment). Body: ``reason`` (required), ``approval_id`` (over the limit). Idempotency-Key
+    required. An advance → 409 (it has its own reversal, R39 holders)."""
+    row = await _tenant(user).subcontractor_payments.find_one(
+        {"id": payment_id, "org_id": user["org_id"]}, {"_id": 0})
+    if not row:
+        raise HTTPException(status_code=404, detail="Payment not found")
+    if row.get("kind") == ADVANCE_KIND:
+        raise HTTPException(status_code=409, detail={
+            "error_code": "ADVANCE_HAS_ITS_OWN_REVERSAL",
+            "message": "Авансът се сторнира от записа „Аванс към подизпълнител“"})
+    return await _reverse_module_row(user, row, data, idempotency_key, action=PAYMENT_REVERSE_ACTION)
+
+
+@router.post("/subcontractor-packages/{pkg_id}/advances/{advance_id}/reversal")
+async def reverse_subcontractor_advance(
+    pkg_id: str,
+    advance_id: str,
+    data: dict,
+    _rev: dict = Depends(require_money_write(
+        ADVANCE_REVERSE_ACTION, module="M2", resource_type="subcontractor_advance",
+        roles=ADVANCE_ROLES)),                  # R39: the advance's holders, before any read
+    user: dict = Depends(require_m2),
+    idempotency_key: Optional[str] = Header(default=None, alias="Idempotency-Key"),
+):
+    """Reverse an advance not yet deducted (Owner/Accountant, R39). Body: ``reason``
+    (required), ``approval_id`` (over the limit). Already (partly) deducted on an act → 409
+    ADVANCE_ALREADY_DEDUCTED, nothing written. Idempotency-Key required."""
+    row = await _tenant(user).subcontractor_payments.find_one(
+        {"id": advance_id, "package_id": pkg_id, "org_id": user["org_id"], "kind": ADVANCE_KIND},
+        {"_id": 0})
+    if not row:
+        raise HTTPException(status_code=404, detail="Advance not found")
+    return await _reverse_module_row(user, row, data, idempotency_key, action=ADVANCE_REVERSE_ACTION)
 
 
 # ═══════════════════════════════════════════════════════════════════

@@ -106,6 +106,13 @@ ACTIONS: Set[str] = {
     # the advance to a subcontractor and its explicit deduction on an act.
     "finance.subcontractor_advance.create",     # POST /api/subcontractor-packages/{pkg_id}/advances
     "subcontract.advance_deduction.execute",    # POST /api/subcontractor-acts/{act_id}/advance-deduction
+    # П2 step 2 (Р117–Р119, FIXES_2026-11-16): reversal through the Payment Core and the
+    # second person above the firm's limit.
+    "finance.subcontractor_payment_reversal.execute",    # POST /api/subcontractor-payments/{payment_id}/reversal
+    "finance.subcontractor_advance_reversal.execute",    # POST /api/subcontractor-packages/{pkg_id}/advances/{advance_id}/reversal
+    "finance.payment_approval.approve",         # POST /api/payment-approvals/{approval_id}/approve
+    "finance.payment_approval_reject.execute",          # POST /api/payment-approvals/{approval_id}/reject
+    "finance.payment_approval_limit.update",    # PUT  /api/settings/payment-approval-limit (Owner/Admin)
     # OFF-02 (R67, Krum 09.11.2026; FG-350, OFF89-N1): offers are created and changed
     # ONLY by Owner, Admin and Accountant — the roles that see the prices. One action per
     # endpoint; no other role holds any of them. The client's own answer by magic link is
@@ -274,6 +281,17 @@ SUBCONTRACTOR_ADVANCE_ACTIONS: Set[str] = {"finance.subcontractor_advance.create
 # same holders as the subcontractor payment it accompanies (Owner/Admin/Accountant, R14).
 SUBCONTRACTOR_ADVANCE_DEDUCTION_ACTIONS: Set[str] = {"subcontract.advance_deduction.execute"}
 
+# П2 step 2 (Р117–Р119). The reversal of an ordinary subcontractor payment: the payment's
+# holders (Owner/Admin/Accountant). The reversal of an advance: the advance's holders (R39,
+# Owner/Accountant — Admin is taken out of its full set below, as for the advance).
+# The second person's answer: Owner/Admin/Accountant (Р118). The limit itself: Owner/Admin
+# only, through their full set (FIXES_2026-11-16 Q2) — never granted to the Accountant.
+SUBCONTRACTOR_PAYMENT_REVERSE_ACTIONS: Set[str] = {"finance.subcontractor_payment_reversal.execute"}
+SUBCONTRACTOR_ADVANCE_REVERSE_ACTIONS: Set[str] = {"finance.subcontractor_advance_reversal.execute"}
+PAYMENT_APPROVAL_ACTIONS: Set[str] = {"finance.payment_approval.approve",
+                                      "finance.payment_approval_reject.execute"}
+PAYMENT_APPROVAL_LIMIT_ACTIONS: Set[str] = {"finance.payment_approval_limit.update"}
+
 # SEC-01-C01 (R16, Krum 06.11.2026): labor entries and material waste. Owner/Admin/
 # Accountant everywhere (company scope, above); SiteManager and Technician ONLY on the
 # projects they are members of — granted on the project-scope assignment that mirrors
@@ -328,7 +346,8 @@ _ALL = set(ACTIONS)
 # company-wide — R20 gives the finance roles every project's money.
 CANONICAL_ROLES: Dict[str, dict] = {
     "owner":           {"label_bg": "Owner / Крум",          "actions": set(_ALL)},
-    "admin":           {"label_bg": "Администратор",          "actions": set(_ALL) - SUBCONTRACTOR_ADVANCE_ACTIONS},
+    "admin":           {"label_bg": "Администратор",          "actions": set(_ALL) - SUBCONTRACTOR_ADVANCE_ACTIONS
+                                                                      - SUBCONTRACTOR_ADVANCE_REVERSE_ACTIONS},
     "site_manager":    {"label_bg": "Технически ръководител", "actions": {"user.read", "asset_intake.submit",
                                                                       "master_data.pending.propose",
                                                                       "master_data.pending.read",
@@ -393,7 +412,12 @@ CANONICAL_ROLES: Dict[str, dict] = {
                                                                       *OFFER_WRITE_ACTIONS,
                                                                       # SUB-ADV-01 (R39): the advance and its deduction
                                                                       *SUBCONTRACTOR_ADVANCE_ACTIONS,
-                                                                      *SUBCONTRACTOR_ADVANCE_DEDUCTION_ACTIONS}},
+                                                                      *SUBCONTRACTOR_ADVANCE_DEDUCTION_ACTIONS,
+                                                                      # П2 step 2: reversals + the
+                                                                      # second person (not the limit)
+                                                                      *SUBCONTRACTOR_PAYMENT_REVERSE_ACTIONS,
+                                                                      *SUBCONTRACTOR_ADVANCE_REVERSE_ACTIONS,
+                                                                      *PAYMENT_APPROVAL_ACTIONS}},
     "warehouse":       {"label_bg": "Склад",                  "actions": {"asset_intake.submit",
                                                                       "master_data.pending.propose",
                                                                       "master_data.entity.read",
