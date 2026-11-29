@@ -92,7 +92,7 @@ def run(monkeypatch, mode, scenario):
     return asyncio.run(go())
 
 
-OTHER = {"kind": "other", "explanation": "Платено в брой"}
+CLIENT = {"kind": "client_supplied", "note": "Доставено от клиента"}
 RESOLVE = "/api/material-matching/receipts/%s/resolve" % MID
 CHECK = "/api/material-matching/invoice-lines/%s/check" % LINE
 
@@ -100,7 +100,7 @@ CHECK = "/api/material-matching/invoice-lines/%s/check" % LINE
 @pytest.mark.parametrize("who", ["viewer-a", "site-a", "tech-a", "wk-a", "drv-a"])
 def test_non_office_roles_cannot_resolve_or_read_the_inbox(monkeypatch, mode, who):
     async def scenario(c, op):
-        r = await c.post(RESOLVE, json=OTHER, headers=hdr(who))
+        r = await c.post(RESOLVE, json=CLIENT, headers=hdr(who))
         assert r.status_code == 403, r.text
         r = await c.get("/api/material-matching/office-inbox", headers=hdr(who))
         assert r.status_code == 403, r.text
@@ -111,16 +111,16 @@ def test_non_office_roles_cannot_resolve_or_read_the_inbox(monkeypatch, mode, wh
 @pytest.mark.parametrize("who", ["acct-a", "owner-a", "admin-a"])
 def test_office_resolves_once_key_required_and_replayed(monkeypatch, mode, who):
     async def scenario(c, op):
-        r = await c.post(RESOLVE, json=OTHER, headers=hdr(who, key=False))
+        r = await c.post(RESOLVE, json=CLIENT, headers=hdr(who, key=False))
         assert r.status_code == 428, r.text
         inbox = (await c.get("/api/material-matching/office-inbox", headers=hdr(who))).json()
         assert [e["movement_id"] for e in inbox["receipts"]] == [MID]
         assert inbox["receipts"][0]["status_label"] == "чака цена от документ"
-        r1 = await c.post(RESOLVE, json=OTHER, headers=hdr(who, key="k-1"))
-        r2 = await c.post(RESOLVE, json=OTHER, headers=hdr(who, key="k-1"))
+        r1 = await c.post(RESOLVE, json=CLIENT, headers=hdr(who, key="k-1"))
+        r2 = await c.post(RESOLVE, json=CLIENT, headers=hdr(who, key="k-1"))
         assert r1.status_code == r2.status_code == 200, (r1.text, r2.text)
         assert r1.json() == r2.json()
-        r3 = await c.post(RESOLVE, json=OTHER, headers=hdr(who, key="k-2"))
+        r3 = await c.post(RESOLVE, json=CLIENT, headers=hdr(who, key="k-2"))
         assert r3.status_code == 409 and r3.json()["detail"]["error_code"] == \
             "RECEIPT_ALREADY_RESOLVED"
         assert await op.site_receipt_resolutions.count_documents({}) == 1
@@ -131,9 +131,26 @@ def test_office_resolves_once_key_required_and_replayed(monkeypatch, mode, who):
     run(monkeypatch, mode, scenario)
 
 
+@pytest.mark.parametrize("body", [{"kind": "other", "explanation": "Платено в брой"},
+                                  {"kind": "other"}])
+def test_r130_other_explanation_is_refused_422(monkeypatch, mode, body):
+    """Р130 — „друго обяснение" is removed from the API: 422, nothing written,
+    the receipt stays in the office inbox."""
+    async def scenario(c, op):
+        r = await c.post(RESOLVE, json=body, headers=hdr("acct-a"))
+        assert r.status_code == 422, r.text
+        assert r.json()["detail"]["error_code"] == "RESOLUTION_REMOVED"
+        assert await op.site_receipt_resolutions.count_documents({}) == 0
+        assert await op.audit_events.count_documents(
+            {"action": "material.site_receipt.resolve"}) == 0
+        inbox = (await c.get("/api/material-matching/office-inbox", headers=hdr("acct-a"))).json()
+        assert [e["movement_id"] for e in inbox["receipts"]] == [MID]
+    run(monkeypatch, mode, scenario)
+
+
 def test_other_tenant_office_gets_404(monkeypatch, mode):
     async def scenario(c, op):
-        r = await c.post(RESOLVE, json=OTHER, headers=hdr("admin-b"))
+        r = await c.post(RESOLVE, json=CLIENT, headers=hdr("admin-b"))
         assert r.status_code == 404, r.text
         inbox = (await c.get("/api/material-matching/office-inbox", headers=hdr("admin-b"))).json()
         assert inbox["receipts"] == []

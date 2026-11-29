@@ -72,7 +72,8 @@ only from a document: an invoice line allocated to the project (Path B) or a
 warehouse issue valued by the documented warehouse acceptance (FIFO, Р17,
 Р32 unchanged). A site receipt therefore never „covers" an invoice line. The
 office signal „дошло е количество, закачи цена от документ" is
-``site_receipt_match``.
+``site_receipt_match``. Р130: our goods always get a price from a document;
+the only zero-cost decision is „материал на възложителя" (client-supplied).
 """
 from __future__ import annotations
 
@@ -938,7 +939,9 @@ async def project_material_cost(tenant, org_id: str, project_id: str) -> Dict[st
 
     # FIX-WH-02 — Р126/Р128: the office signal for every site receipt
     # (quantity, item, project — no price): „чака цена от документ" until the
-    # office links a document (invoice line / warehouse issue) or explains it.
+    # office links a document (invoice line / warehouse issue) or marks it
+    # „материал на възложителя" (Р130, 0 €; „друго обяснение" removed — a
+    # legacy one is open again).
     # Read-only state, no cost line (the receipt is 0 above).
     from app.services.site_receipt_match import receipts_state
     signal = await receipts_state(tenant, org_id, project_id, inv_rows, splits)

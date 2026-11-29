@@ -1,5 +1,5 @@
 """
-FIX-WH-02 — Р126 / Р127 / Р128 (Крум 29.11.2026; SKLAD-02): goods received on
+FIX-WH-02 — Р126 / Р127 / Р128 / Р130 (Крум 29.11.2026; SKLAD-02): goods received on
 the site and the documents in the office confirm each other; the cost comes only
 from a document, once.
 
@@ -207,7 +207,7 @@ async def test_forbidden_legacy_priced_direct_delivery_is_not_counted(
     _everywhere(await _all_reports(), 0.0)
 
 
-# ═══════════════════════════════ (а) the three office resolutions ═══════════════════════════════
+# ═══════════════════════════════ (а) the three office resolutions (Р130) ═══════════════════════════════
 
 async def test_resolution_link_to_invoice_line_cost_is_the_invoice_once(
         canonical_mongo_db, allow_always_gate, monkeypatch):
@@ -310,32 +310,125 @@ async def test_resolution_warehouse_issue_only_points_to_an_existing_one(
     assert (await run.cost())["total_cost"] == 0
 
 
-async def test_resolution_other_explanation_creates_no_cost(
+async def test_r130_other_explanation_is_rejected_and_the_signal_stays_open(
         canonical_mongo_db, allow_always_gate, monkeypatch):
-    """Other explanation (free text): closes the signal, creates no cost —
-    with an invoice line of the project present the cost is that invoice
-    only (511,20 €, not 1 022,40 €); the text is in the AuditEvent. Without
-    a text → 400, nothing written."""
+    """Р130: „друго обяснение" is removed — a new decision with it (or any free
+    ``explanation``), and a correction to it, are refused 422
+    RESOLUTION_REMOVED; nothing is written; the signal stays open, 0 €."""
     client, db = canonical_mongo_db
     await _prepare(monkeypatch, db)
     run = _Run(client, allow_always_gate, db)
     rec = await _site_receipt(run)
-    with pytest.raises(Exception) as exc:
-        await _r126().resolve_receipt(OFFICE, _key(), rec.movement_id, {"kind": "other"})
-    assert exc.value.status_code == 400
-    await _r126().resolve_receipt(OFFICE, _key(), rec.movement_id,
-                                  {"kind": "other", "explanation": "Платено в брой от шофьора"})
+    for body in ({"kind": "other", "explanation": "Платено в брой от шофьора"},
+                 {"kind": "other"},
+                 {"kind": "client_supplied", "explanation": "свободен текст"}):
+        with pytest.raises(Exception) as exc:
+            await _r126().resolve_receipt(OFFICE, _key(), rec.movement_id, body)
+        assert exc.value.status_code == 422, body
+        assert exc.value.detail["error_code"] == "RESOLUTION_REMOVED"
+    assert await db.site_receipt_resolutions.count_documents({}) == 0
+    assert await _events(db, "material.site_receipt.resolve") == 0
     cost = await run.cost()
     assert cost["total_cost"] == 0
-    assert cost["site_receipts"][0]["status"] == "resolved_other"
+    assert cost["site_receipts"][0]["status"] == "pending"
+    assert [e["movement_id"] for e in
+            (await _r126().office_inbox(run.tenant_data, T))["receipts"]] == [rec.movement_id]
+    # a correction to „other" is refused as well
+    first = await _r126().resolve_receipt(OFFICE, _key(), rec.movement_id,
+                                          {"kind": "client_supplied"})
+    with pytest.raises(Exception) as exc:
+        await _r126().resolve_receipt(OFFICE, _key(), rec.movement_id, {
+            "kind": "other", "explanation": "x", "reason": "r",
+            "corrects_resolution_id": first["resolution"]["id"]})
+    assert exc.value.status_code == 422
+    assert await db.site_receipt_resolutions.count_documents({}) == 1
+
+
+async def test_r130_client_supplied_is_zero_cost_and_closes_the_signal(
+        canonical_mongo_db, allow_always_gate, monkeypatch):
+    """Р130 „материал на възложителя": 40 bags at 12,78 € on site, the client
+    delivered them → 0 € on every report, the signal is closed (not in the
+    office inbox), who / when recorded, one AuditEvent; no warehouse movement
+    and no cost line is created."""
+    client, db = canonical_mongo_db
+    await _prepare(monkeypatch, db)
+    run = _Run(client, allow_always_gate, db)
+    rec = await _site_receipt(run)
+    ledger_before = await db.warehouse_transactions.count_documents({})
+    out = await _r126().resolve_receipt(OFFICE, _key(), rec.movement_id,
+                                        {"kind": "client_supplied", "note": "Доставено от клиента"})
+    res = out["resolution"]
+    assert res["kind"] == "client_supplied" and res["client_supplied"] is True
+    assert res["cost_value"] == 0
+    assert res["resolved_by"] == OFFICE["id"] and res["resolved_at"]
+    cost = await run.cost()
+    assert cost["total_cost"] == 0 and cost["invoice_cost"] == 0
+    [state] = cost["site_receipts"]
+    assert state["status"] == "resolved_client_supplied"
+    assert state["status_label"] == "материал на възложителя — 0 €"
+    assert "needs_re_resolution" not in state
+    _everywhere(await _all_reports(), 0.0)
+    assert (await _r126().office_inbox(run.tenant_data, T))["receipts"] == []
+    assert await db.warehouse_transactions.count_documents({}) == ledger_before
+    [ev] = await db.audit_events.find({"action": "material.site_receipt.resolve"}).to_list(5)
+    assert ev["entity_id"] == rec.movement_id
+    assert ev["reason"] == "Доставено от клиента"
+    blob = repr(ev)
+    assert "client_supplied" in blob and OFFICE["id"] in blob
+
+
+async def test_r130_legacy_other_resolution_is_open_again_and_re_resolved_by_correction(
+        canonical_mongo_db, allow_always_gate, monkeypatch):
+    """A record written before Р130 (current resolution ``other``) is neither
+    deleted nor rewritten: the receipt shows OPEN again („нужно е ново
+    решение"), in the office inbox; a plain decision → 409 (correct the
+    current one); the correction (corrects_resolution_id + reason) is a new
+    record seq 2 with its AuditEvent; the legacy record stays byte-equal."""
+    client, db = canonical_mongo_db
+    await _prepare(monkeypatch, db)
+    run = _Run(client, allow_always_gate, db)
+    rec = await _site_receipt(run)
+    legacy_id = f"srr_{rec.movement_id}_1"
+    await db.site_receipt_resolutions.insert_one({
+        "_id": f"{T}:{rec.movement_id}:1", "id": legacy_id, "seq": 1, "org_id": T,
+        "movement_id": rec.movement_id, "project_id": PROJECT, "item_id": "item_c22",
+        "unit": "bag", "quantity": 40.0, "kind": "other",
+        "explanation": "Платено в брой от шофьора", "reason": None,
+        "corrects_resolution_id": None, "resolved_by": OFFICE["id"],
+        "resolved_at": "2026-11-29T08:00:00+00:00", "idempotency_key": "k-legacy",
+        "rule": "R128_site_receipt_document_price"})
+    legacy_before = await db.site_receipt_resolutions.find_one({"id": legacy_id})
+    cost = await run.cost()
+    assert cost["total_cost"] == 0
+    [state] = cost["site_receipts"]
+    assert state["status"] == "pending" and state["needs_re_resolution"] is True
+    assert state["resolution"]["id"] == legacy_id
+    assert "нужно е ново решение" in state["status_label"]
+    [line] = [ln for ln in cost["lines"] if ln.get("movement_id") == rec.movement_id]
+    assert line["status_label"] == "чака цена от документ"
+    [item] = (await _r126().office_inbox(run.tenant_data, T))["receipts"]
+    assert item["movement_id"] == rec.movement_id and item["needs_re_resolution"]
+    # a matching invoice line of the project is a candidate again („това ли е?")
     await _line(db)
+    assert (await run.cost())["site_receipts"][0]["candidate_line_ids"] == [LINE]
+    with pytest.raises(Exception) as exc:
+        await _r126().resolve_receipt(OFFICE, _key(), rec.movement_id,
+                                      {"kind": "invoice_line", "invoice_line_id": LINE})
+    assert exc.value.detail["error_code"] == "RECEIPT_ALREADY_RESOLVED"
+    out = await _r126().resolve_receipt(OFFICE, _key(), rec.movement_id, {
+        "kind": "invoice_line", "invoice_line_id": LINE, "reason": "Р130 — намерена фактурата",
+        "corrects_resolution_id": legacy_id})
+    assert out["resolution"]["seq"] == 2
+    assert out["resolution"]["corrects_resolution_id"] == legacy_id
+    assert await db.site_receipt_resolutions.count_documents({}) == 2
+    assert await db.site_receipt_resolutions.find_one({"id": legacy_id}) == legacy_before
     cost = await run.cost()
     assert cost["total_cost"] == pytest.approx(511.20)
-    _everywhere(await _all_reports(), 511.20)
+    assert cost["site_receipts"][0]["status"] == "resolved_invoice_line"
     ev = await db.audit_events.find_one({"action": "material.site_receipt.resolve"})
-    assert ev["reason"] == "Платено в брой от шофьора"
-    assert ev["entity_id"] == rec.movement_id
-    assert (await _r126().office_inbox(run.tenant_data, T))["receipts"] == []
+    assert ev["structured_diff"]["re_resolves_removed_kind"] is True
+    assert ev["structured_diff"]["before"]["kind"] == "other"
+    assert ev["structured_diff"]["before"]["explanation"] == "Платено в брой от шофьора"
 
 
 async def test_resolution_is_corrected_never_edited(
@@ -349,7 +442,7 @@ async def test_resolution_is_corrected_never_edited(
     rec = await _site_receipt(run)
     await _line(db)
     first = await _r126().resolve_receipt(OFFICE, _key(), rec.movement_id,
-                                          {"kind": "other", "explanation": "грешка"})
+                                          {"kind": "client_supplied"})
     assert (await run.cost())["total_cost"] == pytest.approx(511.20)
     with pytest.raises(Exception) as exc:
         await _r126().resolve_receipt(OFFICE, _key(), rec.movement_id,
@@ -386,7 +479,7 @@ async def test_repeated_request_is_idempotent(
     assert await _events(db, "material.site_receipt.resolve") == 1
     with pytest.raises(Exception) as exc:
         await _r126().resolve_receipt(OFFICE, key, rec.movement_id,
-                                      {"kind": "other", "explanation": "x"})
+                                      {"kind": "client_supplied"})
     assert exc.value.status_code == 409
     assert (await run.cost())["total_cost"] == pytest.approx(511.20)
 
@@ -399,7 +492,7 @@ async def test_other_tenant_cannot_resolve(canonical_mongo_db, allow_always_gate
     rec = await _site_receipt(run)
     with pytest.raises(Exception) as exc:
         await _r126().resolve_receipt(OFFICE_B, _key(), rec.movement_id,
-                                      {"kind": "other", "explanation": "чуждо"})
+                                      {"kind": "client_supplied"})
     assert exc.value.status_code == 404
     assert await db.site_receipt_resolutions.count_documents({}) == 0
     assert (await _r126().office_inbox(run.tenant_data.__class__.for_resolved_org(db, T2),

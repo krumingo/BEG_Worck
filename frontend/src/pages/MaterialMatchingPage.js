@@ -1,5 +1,5 @@
 /**
- * FIX-WH-02 — Р126 / Р127 / Р128: стоката на обекта и документите в офиса се
+ * FIX-WH-02 — Р126 / Р127 / Р128 / Р130: стоката на обекта и документите в офиса се
  * потвърждават взаимно. Приемането на обекта е само количество — НЕ е разход (Р128);
  * цената идва само от документ.
  *
@@ -7,7 +7,10 @@
  *    („чака цена от документ“) — количество, материал, обект, без цена; въпрос
  *    „това ли е?“ при съвпадащ ред от фактура, и сигнали от техника „не са за този
  *    обект“. Решение: ред от фактура / изписване от склада (само сочи съществуващо,
- *    Р127) / друго обяснение. Всяко решение носи Idempotency-Key и се записва в одита.
+ *    Р127) / „материал на възложителя“ (Р130: доставен от клиента, 0 €). „Друго
+ *    обяснение“ отпада (Р130); старо такова решение се показва отново като отворено
+ *    („нужно е ново решение“) и се решава с корекция (corrects_resolution_id + причина).
+ *    Всяко решение носи Idempotency-Key и се записва в одита.
  *  • Техник на обекта: редове от фактури към обекта без приемане — „потвърждавам“
  *    или „не са за този обект“. Без суми (R20).
  */
@@ -38,7 +41,10 @@ function ResolveForm({ receipt, onDone }) {
   const [kind, setKind] = useState(receipt.candidates?.length ? "invoice_line" : "");
   const [lineId, setLineId] = useState(receipt.candidates?.[0]?.id || "");
   const [whMovement, setWhMovement] = useState("");
-  const [explanation, setExplanation] = useState("");
+  const [note, setNote] = useState("");
+  // Р130: a legacy „друго обяснение" is re-resolved through the correction path.
+  const legacy = receipt.needs_re_resolution ? receipt.resolution : null;
+  const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   // One key per decision: a retry of the same decision replays, never doubles.
   const [key] = useState(newKey);
@@ -47,7 +53,15 @@ function ResolveForm({ receipt, onDone }) {
     const body = { kind };
     if (kind === "invoice_line") body.invoice_line_id = lineId;
     if (kind === "warehouse_issue") body.warehouse_movement_id = whMovement;
-    if (kind === "other") body.explanation = explanation;
+    if (kind === "client_supplied" && note.trim()) body.note = note.trim();
+    if (legacy) {
+      if (!reason.trim()) {
+        toast.error("Корекцията изисква причина");
+        return;
+      }
+      body.corrects_resolution_id = legacy.id;
+      body.reason = reason.trim();
+    }
     setBusy(true);
     try {
       await API.post(`/material-matching/receipts/${receipt.movement_id}/resolve`, body,
@@ -68,9 +82,16 @@ function ResolveForm({ receipt, onDone }) {
           onChange={() => setKind("invoice_line")} data-testid="kind-invoice_line" /> Ред от фактура</label>
         <label><input type="radio" name={`k-${receipt.movement_id}`} checked={kind === "warehouse_issue"}
           onChange={() => setKind("warehouse_issue")} data-testid="kind-warehouse_issue" /> Изписване от склада</label>
-        <label><input type="radio" name={`k-${receipt.movement_id}`} checked={kind === "other"}
-          onChange={() => setKind("other")} data-testid="kind-other" /> Друго обяснение</label>
+        <label><input type="radio" name={`k-${receipt.movement_id}`} checked={kind === "client_supplied"}
+          onChange={() => setKind("client_supplied")} data-testid="kind-client_supplied" /> Материал на възложителя</label>
       </div>
+      {legacy && (
+        <div className="space-y-1" data-testid="re-resolve">
+          <p className="text-xs text-muted-foreground">Старо решение „друго обяснение“{legacy.explanation ? `: „${legacy.explanation}“` : ""} — отпада (Р130). Записът остава в историята.</p>
+          <input className="w-full border rounded px-2 py-1 bg-background" placeholder="Причина за корекцията (задължителна)"
+            value={reason} onChange={(e) => setReason(e.target.value)} data-testid="reason-input" />
+        </div>
+      )}
       {kind === "invoice_line" && (
         receipt.candidates?.length ? (
           <select className="w-full border rounded px-2 py-1 bg-background" value={lineId}
@@ -89,10 +110,12 @@ function ResolveForm({ receipt, onDone }) {
           placeholder="Номер на приемането на обекта на изписването от склада (първо запиши изписването)"
           value={whMovement} onChange={(e) => setWhMovement(e.target.value)} data-testid="wh-input" />
       )}
-      {kind === "other" && (
-        <textarea className="w-full border rounded px-2 py-1 bg-background" rows={2}
-          placeholder="Защо материалът е на обекта" value={explanation}
-          onChange={(e) => setExplanation(e.target.value)} data-testid="explanation-input" />
+      {kind === "client_supplied" && (
+        <>
+          <p className="text-sm" data-testid="client-supplied-note">Клиентът сам е доставил материала — не е наш, разходът е 0 €.</p>
+          <input className="w-full border rounded px-2 py-1 bg-background" placeholder="Бележка (по желание)"
+            value={note} onChange={(e) => setNote(e.target.value)} data-testid="note-input" />
+        </>
       )}
       <button type="button" className="px-3 py-1.5 rounded bg-primary text-primary-foreground text-sm disabled:opacity-50"
         disabled={busy || !kind} onClick={submit} data-testid="resolve-submit">Запиши решението</button>

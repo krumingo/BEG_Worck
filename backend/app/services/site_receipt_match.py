@@ -1,5 +1,5 @@
 """
-FIX-WH-02 — Р126 / Р127 / Р128 (Крум, 29.11.2026; SKLAD-02): goods received on
+FIX-WH-02 — Р126 / Р127 / Р128 / Р130 (Крум, 29.11.2026; SKLAD-02): goods received on
 the site and the documents in the office confirm each other; the cost comes
 ONLY from a document, once.
 
@@ -23,8 +23,20 @@ valued by the documented warehouse acceptance (FIFO, Р17; Р32 unchanged).
                               its documented FIFO value is the cost. Without
                               one → 422 „първо запиши изписването"; nothing is
                               written to the warehouse from here;
-      * ``other``           — another explanation (free text, audited): no
-                              cost is created.
+      * ``client_supplied`` — Р130 „материал на възложителя": the client
+                              delivered the material itself, it is not ours,
+                              the cost is 0 €. Records who marked it and when
+                              (optional note), audited.
+    Р130 (Крум: „няма как нещо на обекта, което е мое или е купено от мен, да
+    е без цена"): the former ``other`` („друго обяснение") is REMOVED — a new
+    decision with it is refused (422 ``RESOLUTION_REMOVED``). Until the office
+    attaches a document or marks the material client-supplied, the signal
+    stays open.
+    Legacy: a receipt whose CURRENT resolution is still ``other`` (written
+    before Р130) is shown OPEN again, „нужно е ново решение" — the old record
+    is not deleted or rewritten; the office re-resolves it through the
+    ordinary correction path (``corrects_resolution_id`` + ``reason``), a new
+    record ``seq + 1`` with its own AuditEvent, the history kept.
 
 (б) An office invoice line allocated to a project with NO site receipt for it
     is a task for the project's technician (a SiteManager / Technician member
@@ -52,7 +64,7 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from app.db import db
 
-RULE = "R128_site_receipt_document_price"
+RULE = "R130_site_receipt_document_price"
 PENDING_LABEL = "чака цена от документ"
 QUESTION_LABEL = "това ли е?"
 
@@ -61,8 +73,15 @@ CHECKS = "invoice_line_site_checks"
 
 KIND_INVOICE_LINE = "invoice_line"
 KIND_WAREHOUSE_ISSUE = "warehouse_issue"
-KIND_OTHER = "other"
-KINDS = (KIND_INVOICE_LINE, KIND_WAREHOUSE_ISSUE, KIND_OTHER)
+KIND_CLIENT_SUPPLIED = "client_supplied"
+#: The decisions the office may write (Р130).
+KINDS = (KIND_INVOICE_LINE, KIND_WAREHOUSE_ISSUE, KIND_CLIENT_SUPPLIED)
+#: Р130 — removed; only READ, on records written before Р130 (never written now).
+KIND_OTHER_REMOVED = "other"
+RE_RESOLVE_LABEL = "нужно е ново решение (друго обяснение отпада, Р130)"
+STATUS_LABELS = {KIND_INVOICE_LINE: "цена от фактура",
+                 KIND_WAREHOUSE_ISSUE: "изписване от склада",
+                 KIND_CLIENT_SUPPLIED: "материал на възложителя — 0 €"}
 
 DECISION_CONFIRMED = "confirmed"
 DECISION_NOT_HERE = "not_for_this_project"
@@ -266,11 +285,11 @@ async def receipts_state(tenant, org_id: str, project_id: str, inv_rows: List[di
                  "recorded_at": r.get("recorded_at"), "resolution": head,
                  "candidate_line_ids": []}
         if head and head.get("kind") in KINDS:
-            entry.update(status="resolved_" + head["kind"], status_label={
-                KIND_INVOICE_LINE: "цена от фактура",
-                KIND_WAREHOUSE_ISSUE: "изписване от склада",
-                KIND_OTHER: "друго обяснение"}[head["kind"]])
+            entry.update(status="resolved_" + head["kind"],
+                         status_label=STATUS_LABELS[head["kind"]])
         else:
+            # No decision, or a legacy one Р130 removed („друго обяснение"):
+            # open. The legacy head stays the record to correct.
             cands = [lid for lid, il in line_by_id.items()
                      if free.get(lid, 0) > _EPS and units_match(il.get("unit"), r.get("unit"))
                      and any(names_match(n, il.get("description")) for n in row_names)]
@@ -284,6 +303,8 @@ async def receipts_state(tenant, org_id: str, project_id: str, inv_rows: List[di
             entry["candidate_line_ids"] = cands
             entry.update(status="pending",
                          status_label=QUESTION_LABEL if cands else PENDING_LABEL)
+            if head:
+                entry.update(needs_re_resolution=True, status_label=RE_RESOLVE_LABEL)
         state.append(entry)
     return {"receipts": state,
             "pending_movement_ids": sorted(e["movement_id"] for e in state
@@ -377,8 +398,8 @@ async def _pending_candidate(tenant, org_id: str, line: dict, project_id: str) -
     heads = await current_resolutions(tenant, org_id, [r["movement_id"] for r in receipts])
     names = await receipt_names(tenant, org_id, [r.get("item_id") for r in receipts], project_id)
     for r in receipts:
-        if r["movement_id"] in heads:
-            continue
+        if (heads.get(r["movement_id"]) or {}).get("kind") in KINDS:
+            continue                          # decided (a legacy „other" is open again)
         if units_match(line.get("unit"), r.get("unit")) and any(
                 names_match(n, line.get("description")) for n in names.get(r.get("item_id")) or []):
             return True
@@ -535,10 +556,15 @@ async def resolve_receipt(user: dict, key: str, movement_id: str, body: Dict[str
     from app.services import project_lifecycle as lifecycle
     from app.tenancy.data_access import TenantData
     kind = body.get("kind")
+    if kind == KIND_OTHER_REMOVED or "explanation" in body:
+        raise _refuse(422, "RESOLUTION_REMOVED",
+                      "„Друго обяснение“ отпада (Р130): закачете документ — ред от фактура "
+                      "или изписване от склада — или отбележете „материал на възложителя“")
     if kind not in KINDS:
-        raise _refuse(422, "UNKNOWN_RESOLUTION", "Изберете: фактура, склад или друго обяснение")
-    explanation = _text(body.get("explanation"), required=kind == KIND_OTHER,
-                        code="EXPLANATION_REQUIRED", message="Напишете обяснение")
+        raise _refuse(422, "UNKNOWN_RESOLUTION",
+                      "Изберете: ред от фактура, изписване от склада или материал на възложителя")
+    note = _text(body.get("note"), required=False, code="NOTE_REQUIRED",
+                 message="Напишете бележка") if kind == KIND_CLIENT_SUPPLIED else None
     corrects = body.get("corrects_resolution_id") or None
     reason = _text(body.get("reason"), required=bool(corrects), code="REASON_REQUIRED",
                    message="Корекцията изисква причина")
@@ -551,7 +577,7 @@ async def resolve_receipt(user: dict, key: str, movement_id: str, body: Dict[str
                       "Изберете приемането на обекта на изписването от склада — "
                       "първо запиши изписването")
     fingerprint = {"movement_id": movement_id, "kind": kind, "invoice_line_id": line_id,
-                   "warehouse_movement_id": wh_mid, "explanation": explanation,
+                   "warehouse_movement_id": wh_mid, "note": note,
                    "corrects_resolution_id": corrects, "reason": reason}
     tenant = TenantData.for_user(db, user)
     if line_id:
@@ -581,13 +607,17 @@ async def resolve_receipt(user: dict, key: str, movement_id: str, body: Dict[str
             "org_id": tenant.org_id, "movement_id": movement_id, "project_id": pid,
             "item_id": r.get("item_id"), "unit": r.get("unit"), "quantity": qty,
             "kind": kind,
-            "explanation": explanation, "reason": reason,
+            "note": note, "reason": reason,
             "corrects_resolution_id": corrects, "resolved_by": user["id"],
             "resolved_at": lifecycle.now_iso(), "idempotency_key": key, "rule": RULE}
         if kind == KIND_INVOICE_LINE:
             doc.update(await _check_line_link(tenant, r, line_id, movement_id, session))
         elif kind == KIND_WAREHOUSE_ISSUE:
             doc.update(await _check_warehouse_issue(tenant, r, wh_mid, movement_id, session))
+        else:
+            # Р130 — „материал на възложителя": not ours, 0 € (the receipt is
+            # already 0, Р128; nothing else is created or changed).
+            doc.update(client_supplied=True, cost_value=0.0)
         seq = int((head or {}).get("seq") or 0) + 1
         doc.update(_id=f"{tenant.org_id}:{movement_id}:{seq}",
                    id=f"srr_{movement_id}_{seq}", seq=seq)
@@ -596,13 +626,17 @@ async def resolve_receipt(user: dict, key: str, movement_id: str, body: Dict[str
         await lifecycle.audit(
             session, user, action="material.site_receipt.resolve",
             entity_type="warehouse_movement", entity_id=movement_id,
-            reason=explanation or reason or kind,
+            reason=reason or note or kind,
             diff={"before": head and {k: head.get(k) for k in
                                       ("id", "kind", "invoice_line_id",
-                                       "warehouse_movement_id", "explanation")},
+                                       "warehouse_movement_id", "explanation", "note",
+                                       "resolved_by", "resolved_at")},
                   "after": {k: public.get(k) for k in
                             ("id", "kind", "invoice_line_id", "warehouse_movement_id",
-                             "explanation", "seq", "corrects_resolution_id")},
+                             "note", "client_supplied", "cost_value", "seq",
+                             "corrects_resolution_id", "resolved_by", "resolved_at")},
+                  "re_resolves_removed_kind": bool(
+                      head and head.get("kind") == KIND_OTHER_REMOVED),
                   "rule": RULE},
             key=key, source_flow="FLOW-009")
         return {"ok": True, "resolution": public}

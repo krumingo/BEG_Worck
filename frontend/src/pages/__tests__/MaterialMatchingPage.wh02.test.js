@@ -1,5 +1,5 @@
 /**
- * FIX-WH-02 (Р126/Р128) — the office inbox item („чака цена от документ“ / „това ли е?“) and the
+ * FIX-WH-02 (Р126/Р128/Р130) — the office inbox item („чака цена от документ“ / „това ли е?“) and the
  * technician's check: each decision is sent with an Idempotency-Key, a retry of the
  * same decision reuses it, and the technician sees no money.
  */
@@ -66,16 +66,42 @@ test("office: the receipt shows „това ли е?“ and links the candidate 
   expect(mockPost.mock.calls[1][2].headers["Idempotency-Key"]).toBe(cfg.headers["Idempotency-Key"]);
 });
 
-test("office: another explanation sends the free text", async () => {
+test("office: no „друго обяснение“ (Р130); „материал на възложителя“ is sent with its note", async () => {
   mockRole = "Owner";
   mockPost.mockResolvedValue({ data: { ok: true } });
   render(<MaterialMatchingPage />);
   fireEvent.click(await screen.findByTestId("open-resolve"));
-  fireEvent.click(screen.getByTestId("kind-other"));
-  fireEvent.change(screen.getByTestId("explanation-input"), { target: { value: "Дарение" } });
+  expect(screen.queryByTestId("kind-other")).not.toBeInTheDocument();
+  expect(screen.queryByTestId("explanation-input")).not.toBeInTheDocument();
+  expect(screen.getByTestId("resolve-form-mv-1")).not.toHaveTextContent("Друго обяснение");
+  fireEvent.click(screen.getByTestId("kind-client_supplied"));
+  expect(screen.getByTestId("client-supplied-note")).toHaveTextContent("0 €");
+  fireEvent.change(screen.getByTestId("note-input"), { target: { value: "Доставено от клиента" } });
   fireEvent.click(screen.getByTestId("resolve-submit"));
   await waitFor(() => expect(mockPost).toHaveBeenCalled());
-  expect(mockPost.mock.calls[0][1]).toEqual({ kind: "other", explanation: "Дарение" });
+  expect(mockPost.mock.calls[0][1]).toEqual({ kind: "client_supplied", note: "Доставено от клиента" });
+});
+
+test("office: a legacy „друго обяснение“ is open again and re-resolved by a correction", async () => {
+  mockRole = "Accountant";
+  const legacy = { ...INBOX.receipts[0], candidates: [], candidate_line_ids: [],
+    status_label: "нужно е ново решение (друго обяснение отпада, Р130)", needs_re_resolution: true,
+    resolution: { id: "srr_mv-1_1", kind: "other", explanation: "Платено в брой" } };
+  mockGet.mockImplementation(() => Promise.resolve({ data: { receipts: [legacy], wrong_project_flags: [] } }));
+  mockPost.mockResolvedValue({ data: { ok: true } });
+  render(<MaterialMatchingPage />);
+  expect(await screen.findByTestId("status-label")).toHaveTextContent("нужно е ново решение");
+  fireEvent.click(screen.getByTestId("open-resolve"));
+  expect(screen.getByTestId("re-resolve")).toHaveTextContent("Платено в брой");
+  fireEvent.click(screen.getByTestId("kind-client_supplied"));
+  fireEvent.click(screen.getByTestId("resolve-submit"));
+  expect(mockPost).not.toHaveBeenCalled();
+  expect(mockToast.error).toHaveBeenCalledWith("Корекцията изисква причина");
+  fireEvent.change(screen.getByTestId("reason-input"), { target: { value: "Р130" } });
+  fireEvent.click(screen.getByTestId("resolve-submit"));
+  await waitFor(() => expect(mockPost).toHaveBeenCalled());
+  expect(mockPost.mock.calls[0][1]).toEqual({ kind: "client_supplied",
+    corrects_resolution_id: "srr_mv-1_1", reason: "Р130" });
 });
 
 test("technician: confirms a line, rejection needs a note; no money shown", async () => {
