@@ -428,6 +428,18 @@ def source_module_refusal(payment: Optional[dict]) -> Optional[HTTPException]:
         "message": "Плащането е създадено от друг модул (%s) — сторнирайте го там" % module})
 
 
+PAYMENT_OWNER_MISMATCH = "PAYMENT_OWNER_MISMATCH"
+
+
+def owner_mismatch(row: Optional[dict], owner_module: str) -> HTTPException:
+    """AUDIT-2 (Р104/Р117): a module names itself to reverse its OWN row; a row of another
+    module, or a finance-owned row (no owner), is never reversed that way → 409."""
+    return HTTPException(status_code=409, detail={
+        "error_code": PAYMENT_OWNER_MISMATCH, "source_module": source_module(row),
+        "requested_by_module": owner_module,
+        "message": "Плащането не е на този модул — не може да се сторнира оттук"})
+
+
 async def record_reversal_event(ctx: PaymentContext, original: dict, idempotency_key: Optional[str]) -> None:
     await ctx.steps.record_event_once(
         ctx, EVENT_PAYMENT_REVERSED, "finance.payment", original["id"],
@@ -497,10 +509,12 @@ async def reverse_payment(ctx: PaymentContext, payment_id: str, reason: str,
     from pymongo import ReturnDocument
     tenant = ctx.tenant
     row = await tenant.finance_payments.get(payment_id, {"_id": 0})
-    if owner_module is None or source_module(row) != owner_module:
+    if owner_module is None:
         refusal = source_module_refusal(row)
         if refusal is not None:
             raise refusal
+    elif row is not None and source_module(row) != owner_module:
+        raise owner_mismatch(row, owner_module)   # AUDIT-2: a module reverses ONLY its own row
     now = _now()
     rev_id = reversal_id(payment_id)
     change = {"status": PAYMENT_REVERSED, "reversed_by_payment_id": rev_id,
@@ -533,12 +547,10 @@ async def reverse_payment_part(ctx: PaymentContext, payment_id: str, amount: flo
     from pymongo import ReturnDocument
     tenant = ctx.tenant
     row = await tenant.finance_payments.get(payment_id, {"_id": 0})
-    if source_module(row) != owner_module:
-        refusal = source_module_refusal(row)
-        if refusal is not None:
-            raise refusal
     if not row:
         raise HTTPException(status_code=404, detail="Payment not found")
+    if source_module(row) != owner_module:
+        raise owner_mismatch(row, owner_module)   # AUDIT-2: a module reverses ONLY its own row
     rid, now = partial_reversal_id(payment_id), _now()
     amount = round(float(amount), 2)
     if row.get("partial_reversal_payment_id") != rid:

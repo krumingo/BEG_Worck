@@ -1409,7 +1409,8 @@ async def _reverse_module_row(user: dict, row: dict, data: dict, idempotency_key
             "message": "Сторнира се само извършено плащане"})
     ledger_id = row.get("finance_payment_id")
     ledger = await tenant.finance_payments.get(ledger_id, {"_id": 0}) if ledger_id else None
-    if not ledger or payment_core.source_module(ledger) != "subcontractor":
+    if not ledger or payment_core.source_module(ledger) != "subcontractor" \
+            or ledger.get("subcontractor_payment_id") != row["id"]:   # AUDIT-2: its OWN row
         # a legacy row without its ledger row: nothing to reverse in the one ledger
         raise HTTPException(status_code=409, detail={
             "error_code": "PAYMENT_LEDGER_ROW_MISSING",

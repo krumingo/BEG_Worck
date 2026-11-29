@@ -1699,18 +1699,19 @@ async def _cancel_allocation(tenant: TenantData, user: dict, invoice_id: str, al
     if done is not None:
         return done
     approval_id = None
-    if not retry or req.approval_id:
-        # Р119 (П2-S2-D3): cancelling the LAST active allocation reverses the payment → the
-        # firm's limit applies to that payment, checked before anything is written.
-        others = await tenant.payment_allocations.count(active_allocations(
-            {"payment_id": alloc["payment_id"], "id": {"$ne": allocation_id}}))
-        payment = await tenant.finance_payments.get(alloc["payment_id"], {"_id": 0})
-        if others == 0 and payment_counts(payment):
-            pending, approval_id = await _reversal_checkpoint(
-                user, tenant, req, action, payment,
-                {"invoice_id": invoice_id, "allocation_id": allocation_id})
-            if pending is not None:
-                return pending
+    # Р119 (П2-S2-D3): cancelling the LAST active allocation reverses the payment → the
+    # firm's limit applies to that payment, checked before anything is written.
+    # AUDIT-2: on EVERY attempt of the key — a retry of an interrupted 202 replays the
+    # pending approval (its id is derived from the key) and never reverses without it.
+    others = await tenant.payment_allocations.count(active_allocations(
+        {"payment_id": alloc["payment_id"], "id": {"$ne": allocation_id}}))
+    payment = await tenant.finance_payments.get(alloc["payment_id"], {"_id": 0})
+    if others == 0 and payment_counts(payment):
+        pending, approval_id = await _reversal_checkpoint(
+            user, tenant, req, action, payment,
+            {"invoice_id": invoice_id, "allocation_id": allocation_id})
+        if pending is not None:
+            return pending
     
     # П2 step 1: the conditional cancel + its canonical event (recorded exactly once, also
     # on a retry whose first attempt was interrupted — F-70-02) are the Payment Core's.
@@ -2049,10 +2050,11 @@ async def delete_payment(payment_id: str,
                 raise HTTPException(status_code=400, detail="Cannot delete payment with allocations")
 
         # Р119 (П2-S2-D3): above the firm's limit the reversal waits for a second person
-        # (202, only the pending approval written). A retry of an interrupted reversal of
-        # this key already passed the check.
+        # (202, only the pending approval written). AUDIT-2: checked on EVERY attempt of the
+        # key — a retry of an interrupted 202 gets the same pending approval back (its id is
+        # derived from the key); only an approved ``approval_id`` lets the reversal through.
         approval_id = None
-        if payment_counts(payment) and (not retry or req.approval_id):
+        if payment_counts(payment):
             pending, approval_id = await _reversal_checkpoint(
                 user, tenant, req, action, payment, {"transfer_id": payment.get("transfer_id")})
             if pending is not None:

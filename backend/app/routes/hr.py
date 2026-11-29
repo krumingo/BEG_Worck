@@ -1021,9 +1021,48 @@ class PayTrancheRequest(PydanticBaseModel):
     account_id: Optional[str] = None
     date: Optional[str] = None
     notes: Optional[str] = None
+    # Р118 (PR 2 / AUDIT-2): the approved second-person request this payment executes
+    approval_id: Optional[str] = None
 
 
 # ── Contract Payments ──────────────────────────────────────────────
+
+#: What the client may give for a NEW tranche (the obligation). Everything else on a
+#: tranche (status, paid_*, payment_id, payment_*, account_id, reversal_*) is written by
+#: the server only — pay-tranche (FIX-PAY-01) and the two-person reversal (FIX-PAY-02).
+TRANCHE_CLIENT_FIELDS = frozenset({"amount", "due_date", "notes", "description"})
+
+
+def _new_tranche(raw) -> dict:
+    if not isinstance(raw, dict):
+        raise HTTPException(status_code=422, detail={
+            "error_code": "TRANCHE_INVALID", "message": "Траншът трябва да е обект"})
+    extra = sorted(k for k in raw if k not in TRANCHE_CLIENT_FIELDS)
+    if extra:
+        raise HTTPException(status_code=422, detail={
+            "error_code": "TRANCHE_FIELD_NOT_ALLOWED", "fields": extra,
+            "message": "Нов транш има само сума, падеж и бележка — плащането и сторното се "
+                       "записват от системата"})
+    return {"amount": raw.get("amount"), "due_date": raw.get("due_date"),
+            **({"description": raw["description"]} if "description" in raw else {}),
+            "paid_date": None, "status": "pending", "paid_by": None,
+            "notes": raw.get("notes") or ""}
+
+
+def _ledger_link_error() -> HTTPException:
+    return HTTPException(status_code=409, detail={
+        "error_code": "TRANCHE_LEDGER_LINK_MISMATCH",
+        "message": "Плащането в регистъра не е на този транш"})
+
+
+def _require_ledger_link(row: Optional[dict], payment_id: str, idx: int) -> None:
+    """AUDIT-2 (Р104): the ledger row a tranche points to must be THIS tranche's own row
+    (written by pay-tranche): ``contract_payment_id`` == the contract, ``tranche_index`` ==
+    the index — never another contract's tranche nor a finance / other module's payment."""
+    if row is None:
+        return
+    if row.get("contract_payment_id") != payment_id or row.get("tranche_index") != idx:
+        raise _ledger_link_error()
 
 @router.post("/contract-payments", status_code=201)
 async def create_contract_payment(data: ContractPaymentCreate, user: dict = Depends(require_m4)):
@@ -1036,11 +1075,10 @@ async def create_contract_payment(data: ContractPaymentCreate, user: dict = Depe
     if not tranches:
         tranches = [{"amount": data.total_amount, "due_date": now[:10], "paid_date": None, "status": "pending", "paid_by": None, "notes": ""}]
     else:
-        for t in tranches:
-            t.setdefault("status", "pending")
-            t.setdefault("paid_date", None)
-            t.setdefault("paid_by", None)
-            t.setdefault("notes", "")
+        # PR 2 / AUDIT-2 (Р104, Р97): a new tranche is an obligation only — the client gives
+        # what is owed and when; every payment / reversal field is the server's (a forged
+        # "paid" tranche with a pending reversal_request must never exist) → 422.
+        tranches = [_new_tranche(t) for t in tranches]
 
     doc = {
         "id": str(uuid.uuid4()),
@@ -1198,16 +1236,42 @@ async def pay_tranche(payment_id: str, data: PayTrancheRequest, user: dict = Dep
     acc_type = (account.get("type") or "").lower()
     method = "Cash" if acc_type in ("cash", "каса") else "BankTransfer"   # as create_advance
 
-    mw = await MoneyWrite.begin(user, "finance.contract_tranche_payment.create",
+    # Р118 (decided: every outgoing payment): above the firm's limit the tranche payment
+    # waits for a SECOND person — read-only here, before the key is taken. The approval is
+    # bound to the exact request (the body without ``approval_id``) and the tranche amount.
+    from fastapi.responses import JSONResponse
+    from app.services import payment_core
+    ctx = payment_core.PaymentContext(user=user, db=db, tenant=tenant)
+    request = {"contract_payment_id": payment_id,
+               **{k: v for k, v in data.model_dump().items() if k != "approval_id"}}
+    try:
+        gate_amount = money_value(tranches[idx].get("amount"), "amount")
+    except HTTPException:
+        gate_amount = 0.0           # refused below (409 TRANCHE_AMOUNT_INVALID), inside the key
+    gate = await payment_core.approval_gate(
+        ctx, action=TRANCHE_PAYMENT_ACTION, amount=gate_amount, request=request,
+        approval_id=data.approval_id, idempotency_key=idempotency_key)
+
+    mw = await MoneyWrite.begin(user, TRANCHE_PAYMENT_ACTION,
                                 idempotency_key, {"contract_payment_id": payment_id,
                                                   **data.model_dump()})
     if mw.replay_id:            # the same request again: the original answer, no new row
-        return mw.replay_payload()
+        payload = mw.replay_payload()
+        if isinstance(payload, dict) and payload.get("approval_required"):
+            return JSONResponse(status_code=202, content=payload)
+        return payload
 
     async with mw:
         # Re-read inside the key: the state the write starts from.
         doc = await tenant.contract_payments.find_one({"id": payment_id, "org_id": org_id})
-        tranche = (doc.get("tranches") or [])[idx]
+        if not doc:
+            raise HTTPException(status_code=404, detail="Not found")
+        tranches = doc.get("tranches") or []
+        if idx < 0 or idx >= len(tranches):     # AUDIT-2: changed meanwhile → 409, never a 500
+            raise HTTPException(status_code=409, detail={
+                "error_code": "TRANCHE_STATE_CHANGED",
+                "message": "Траншът е променен — заредете отново"})
+        tranche = tranches[idx]
         generation = int(tranche.get("payment_generation") or 0)
         ledger_id = _tranche_ledger_id(org_id, payment_id, idx, generation)
         attempt_ref = mw.new_id("contract_tranche_payment")
@@ -1223,59 +1287,125 @@ async def pay_tranche(payment_id: str, data: PayTrancheRequest, user: dict = Dep
             raise HTTPException(status_code=409, detail={
                 "error_code": "TRANCHE_AMOUNT_INVALID",
                 "message": "Сумата на транша не е валидна — коригирайте договора"})
+        if abs(amount - gate_amount) > 0.005:   # the amount the limit was checked on changed
+            raise HTTPException(status_code=409, detail={
+                "error_code": "TRANCHE_STATE_CHANGED",
+                "message": "Траншът е променен — заредете отново"})
 
-        now = datetime.now(timezone.utc).isoformat()
-        worker = doc.get("worker_name") or "Работник"
-        ledger_row = {
-            "id": ledger_id, "org_id": org_id, "direction": "Outflow", "amount": amount,
-            "currency": account.get("currency") or "EUR", "date": pay_date, "method": method,
-            "account_id": account["id"], "counterparty_name": worker,
-            "reference": "Транш %d" % (idx + 1),
-            "note": "%s · %s · транш %d" % (CONTRACT_TRANCHE_CATEGORY, worker, idx + 1),
-            "category": CONTRACT_TRANCHE_CATEGORY,
-            "contract_payment_id": payment_id, "tranche_index": idx,
-            "payment_attempt_ref": attempt_ref,
-            "project_id": doc.get("site_id"), "user_id": doc.get("worker_id"),
-            "created_by": user["id"], "created_at": now, "updated_at": now,
-        }
-        ledger_row = {k: v for k, v in ledger_row.items()
-                      if not (k in ("project_id", "user_id") and v is None)}
-        try:
-            await tenant.finance_payments.insert_one(mw.unique(ledger_row))
-        except DuplicateKeyError as exc:
-            pattern = (getattr(exc, "details", None) or {}).get("keyPattern") or {}
-            if set(pattern) not in (set(), {"_id"}):
-                raise
-            existing = await tenant.finance_payments.get(ledger_id, {"_id": 0})
-            if not existing or existing.get("payment_attempt_ref") != attempt_ref:
-                # another request (another key) holds this tranche's payment
-                raise HTTPException(status_code=409, detail={
-                    "error_code": "TRANCHE_PAYMENT_IN_PROGRESS",
-                    "message": "Траншът вече се плаща от друга заявка"})
-            # else: this key's own earlier attempt wrote it — resume
+        if gate.must_ask:
+            # Р118: ONE pending approval (id derived from the key), nothing else written; the
+            # same key replays the 202, on every attempt (also after an interrupted one).
+            appr = await payment_core.request_approval(
+                ctx, approval_id=mw.new_id("payment_approval"), action=TRANCHE_PAYMENT_ACTION,
+                amount=amount, currency=account.get("currency") or "EUR", request=request,
+                limit=gate.limit, idempotency_key=idempotency_key.strip(), subject={
+                    "type": "contract_tranche_payment", "contract_payment_id": payment_id,
+                    "tranche_index": idx, "account_id": account["id"],
+                    "project_id": doc.get("site_id"), "worker_id": doc.get("worker_id")})
+            mw.result_payload = payment_core.pending_approval_response(appr)
+        else:
+            await _write_tranche_payment(mw, ctx, tenant, user, doc, tranche, idx, account,
+                                         method, pay_date, amount, data, payment_id,
+                                         ledger_id, attempt_ref, gate.approval_id,
+                                         idempotency_key.strip())
+    if isinstance(mw.result_payload, dict) and mw.result_payload.get("approval_required"):
+        return JSONResponse(status_code=202, content=mw.result_payload)
+    return mw.result_payload
 
-        # Only now, after the ledger row: the tranche is paid and points to it.
-        p = "tranches.%d." % idx
-        await tenant.contract_payments.update_one(
-            {"id": payment_id, "org_id": org_id, p + "status": {"$ne": "paid"}},
-            {"$set": {p + "status": "paid", p + "paid_date": pay_date, p + "paid_by": user["id"],
-                      p + "notes": data.notes or tranche.get("notes", ""),
-                      p + "payment_id": ledger_id, p + "payment_attempt_ref": attempt_ref,
-                      p + "account_id": account["id"], p + "paid_at": now,
-                      "status": "active", "updated_at": now}})
-        # All tranches paid -> completed (one conditional write; the last payer sees it).
-        await tenant.contract_payments.update_one(
-            {"id": payment_id, "org_id": org_id,
-             "tranches": {"$not": {"$elemMatch": {"status": {"$ne": "paid"}}}}},
-            {"$set": {"status": "completed", "updated_at": now}})
 
-        await mw.step("audit", lambda: log_audit(
-            org_id, user["id"], user.get("email", ""), "contract_tranche_paid", "payment",
-            ledger_id, {"amount": amount, "contract_payment_id": payment_id,
-                        "tranche_index": idx, "account_id": account["id"], "date": pay_date},
-            entry_id=mw.new_id("audit_contract_tranche_payment")))
-        result = await tenant.contract_payments.find_one({"id": payment_id}, {"_id": 0})
-        mw.result_payload = result
+TRANCHE_PAYMENT_ACTION = "finance.contract_tranche_payment.create"
+EVENT_TRANCHE_PAID = "finance.contract_tranche.paid"
+EVENT_TRANCHE_REVERSAL_REQUESTED = "finance.contract_tranche_reversal.requested"
+EVENT_TRANCHE_REVERSAL_APPROVED = "finance.contract_tranche_reversal.approved"
+EVENT_TRANCHE_REVERSAL_REJECTED = "finance.contract_tranche_reversal.rejected"
+
+
+async def _tranche_event(user: dict, tenant: TenantData, action: str, entity_type: str,
+                         entity_id: str, reason: Optional[str], diff: dict, key: Optional[str],
+                         project_id: Optional[str], approval_id: Optional[str] = None) -> None:
+    """AUDIT-2 (CLAUDE §2.8, D-08): the canonical W0-04 AuditEvent of a tranche action, in
+    the tenant's chain, once per entity (an interrupted retry never records a second one)."""
+    from app.services import payment_core
+    ctx = payment_core.PaymentContext(user=user, db=db, tenant=tenant)
+    scope = {"scope_type": "project", "scope_id": project_id} if project_id else {}
+    if approval_id:
+        scope["approval_id"] = approval_id
+    await payment_core.record_event_once(ctx, action, entity_type, entity_id, reason, diff,
+                                         key, **scope)
+
+
+async def _write_tranche_payment(mw, ctx, tenant, user, doc, tranche, idx, account, method,
+                                 pay_date, amount, data, payment_id, ledger_id, attempt_ref,
+                                 approval_id, key):
+    """The writes of one tranche payment (FIX-PAY-01), each once per Idempotency-Key:
+    the approval used (Р118, if any) → ONE ledger Outflow → the tranche paid → audit."""
+    from app.services import payment_core
+    org_id = user["org_id"]
+    now = datetime.now(timezone.utc).isoformat()
+    if approval_id:             # Р118: the approval becomes "used" by THIS key, once
+        await payment_core.use_approval(ctx, approval_id, key)
+    worker = doc.get("worker_name") or "Работник"
+    ledger_row = {
+        "id": ledger_id, "org_id": org_id, "direction": "Outflow", "amount": amount,
+        "currency": account.get("currency") or "EUR", "date": pay_date, "method": method,
+        "account_id": account["id"], "counterparty_name": worker,
+        "reference": "Транш %d" % (idx + 1),
+        "note": "%s · %s · транш %d" % (CONTRACT_TRANCHE_CATEGORY, worker, idx + 1),
+        "category": CONTRACT_TRANCHE_CATEGORY,
+        "contract_payment_id": payment_id, "tranche_index": idx,
+        "payment_attempt_ref": attempt_ref,
+        "project_id": doc.get("site_id"), "user_id": doc.get("worker_id"),
+        "created_by": user["id"], "created_at": now, "updated_at": now,
+    }
+    if approval_id:
+        ledger_row["approval_id"] = approval_id
+    ledger_row = {k: v for k, v in ledger_row.items()
+                  if not (k in ("project_id", "user_id") and v is None)}
+    try:
+        await tenant.finance_payments.insert_one(mw.unique(ledger_row))
+    except DuplicateKeyError as exc:
+        pattern = (getattr(exc, "details", None) or {}).get("keyPattern") or {}
+        if set(pattern) not in (set(), {"_id"}):
+            raise
+        existing = await tenant.finance_payments.get(ledger_id, {"_id": 0})
+        if not existing or existing.get("payment_attempt_ref") != attempt_ref:
+            # another request (another key) holds this tranche's payment
+            if approval_id:         # nothing moved for THIS request: the approval back
+                await payment_core.release_approval(ctx, approval_id, key)
+            raise HTTPException(status_code=409, detail={
+                "error_code": "TRANCHE_PAYMENT_IN_PROGRESS",
+                "message": "Траншът вече се плаща от друга заявка"})
+        # else: this key's own earlier attempt wrote it — resume
+
+    # Only now, after the ledger row: the tranche is paid and points to it.
+    p = "tranches.%d." % idx
+    await tenant.contract_payments.update_one(
+        {"id": payment_id, "org_id": org_id, p + "status": {"$ne": "paid"}},
+        {"$set": {p + "status": "paid", p + "paid_date": pay_date, p + "paid_by": user["id"],
+                  p + "notes": data.notes or tranche.get("notes", ""),
+                  p + "payment_id": ledger_id, p + "payment_attempt_ref": attempt_ref,
+                  p + "account_id": account["id"], p + "paid_at": now,
+                  "status": "active", "updated_at": now}})
+    # All tranches paid -> completed (one conditional write; the last payer sees it).
+    await tenant.contract_payments.update_one(
+        {"id": payment_id, "org_id": org_id,
+         "tranches": {"$not": {"$elemMatch": {"status": {"$ne": "paid"}}}}},
+        {"$set": {"status": "completed", "updated_at": now}})
+
+    await mw.step("audit", lambda: log_audit(
+        org_id, user["id"], user.get("email", ""), "contract_tranche_paid", "payment",
+        ledger_id, {"amount": amount, "contract_payment_id": payment_id,
+                    "tranche_index": idx, "account_id": account["id"], "date": pay_date},
+        entry_id=mw.new_id("audit_contract_tranche_payment")))
+    # AUDIT-2 (D-08): the canonical AuditEvent of the payment, once per ledger row
+    await _tranche_event(user, tenant, EVENT_TRANCHE_PAID, "finance.payment", ledger_id,
+                         None, {"after": {"status": "paid", "amount": amount,
+                                          "direction": "Outflow", "account_id": account["id"],
+                                          "date": pay_date},
+                                "contract_payment_id": payment_id, "tranche_index": idx},
+                         key, doc.get("site_id"), approval_id)
+    result = await tenant.contract_payments.find_one({"id": payment_id}, {"_id": 0})
+    mw.result_payload = result
     return result
 
 
@@ -1368,6 +1498,7 @@ async def request_tranche_reversal(payment_id: str, idx: int, data: TrancheRever
         raise _reversal_error(409, "TRANCHE_PAID_WITHOUT_LEDGER_PAYMENT",
                               "Траншът е платен преди регистъра на плащанията — няма плащане за сторниране")
     row = await tenant.finance_payments.get(ledger_id, {"_id": 0})
+    _require_ledger_link(row, payment_id, idx)
     if not row or row.get("status") in ("reversed", "reversal"):
         raise _reversal_error(409, "TRANCHE_LEDGER_PAYMENT_NOT_ACTIVE",
                               "Плащането на транша не е активно в регистъра")
@@ -1410,6 +1541,12 @@ async def request_tranche_reversal(payment_id: str, idx: int, data: TrancheRever
             {"tranche_index": idx, "request_id": request_id, "payment_id": ledger_id,
              "reason": reason}, entry_id=mw.new_id("audit_tranche_reversal_request")))
         result = await tenant.contract_payments.find_one({"id": payment_id}, {"_id": 0})
+        # AUDIT-2 (D-08): the canonical AuditEvent of the request, once per request
+        await _tranche_event(user, tenant, EVENT_TRANCHE_REVERSAL_REQUESTED,
+                             "contract_tranche_reversal_request", request_id, reason, {
+                                 "after": {"status": REVERSAL_PENDING},
+                                 "contract_payment_id": payment_id, "tranche_index": idx,
+                                 "payment_id": ledger_id}, mw.key, result.get("site_id"))
         mw.result_payload = result
     return result
 
@@ -1429,6 +1566,15 @@ async def _decision_prechecks(tenant: TenantData, user: dict, payment_id: str, i
         req = _decided(tranche, request_id)
         if req is None:
             raise _not_open()
+    else:
+        # AUDIT-2 (Р104): an open request decides only THIS tranche's own ledger row
+        ledger_id = req.get("payment_id")
+        if not ledger_id or ledger_id != tranche.get("payment_id"):
+            raise _ledger_link_error()
+        row = await tenant.finance_payments.get(ledger_id, {"_id": 0})
+        if row is None:
+            raise _ledger_link_error()
+        _require_ledger_link(row, payment_id, idx)
     if req.get("requested_by") == user["id"]:
         # Р104 (like R81): the requester never decides his own reversal
         raise _reversal_error(403, "REVERSAL_SECOND_PERSON_REQUIRED",
@@ -1490,6 +1636,10 @@ async def approve_tranche_reversal(payment_id: str, idx: int, data: TrancheRever
             # 2. the ledger: THE PAY-01 reversal of the tranche's Outflow (kept, not deleted)
             ctx = payment_core.PaymentContext(user=user, db=db, tenant=tenant)
             async with payment_core.payment_lock(tenant, ledger_id):
+                linked = await tenant.finance_payments.get(ledger_id, {"_id": 0})
+                if linked is None:
+                    raise _ledger_link_error()
+                _require_ledger_link(linked, payment_id, idx)
                 done = await payment_core.reverse_payment(ctx, ledger_id, reason, mw.key,
                                                           owner_module="contract_payment")
                 original = await tenant.finance_payments.get(ledger_id, {"_id": 0})
@@ -1535,6 +1685,18 @@ async def approve_tranche_reversal(payment_id: str, idx: int, data: TrancheRever
              "requested_by": decided.get("requested_by"), "reason": decided.get("reason")},
             entry_id=mw.new_id("audit_tranche_reversal_approve")))
         result = await tenant.contract_payments.find_one({"id": payment_id}, {"_id": 0})
+        # AUDIT-2 (D-08): the canonical AuditEvent of the decision (the ledger reversal
+        # itself has its own, finance.payment.reversed, from the Payment Core)
+        await _tranche_event(user, tenant, EVENT_TRANCHE_REVERSAL_APPROVED,
+                             "contract_tranche_reversal_request", request_id,
+                             decided.get("reason"), {
+                                 "before": {"status": REVERSAL_PENDING},
+                                 "after": {"status": "approved"},
+                                 "contract_payment_id": payment_id, "tranche_index": idx,
+                                 "requested_by": decided.get("requested_by"),
+                                 "payment_id": decided.get("payment_id"),
+                                 "reversal_payment_id": decided.get("reversal_payment_id")},
+                             mw.key, result.get("site_id"))
         mw.result_payload = result
     return result
 
@@ -1583,6 +1745,14 @@ async def reject_tranche_reversal(payment_id: str, idx: int, data: TrancheRevers
              "requested_by": decided.get("requested_by"), "reason": note},
             entry_id=mw.new_id("audit_tranche_reversal_reject")))
         result = await tenant.contract_payments.find_one({"id": payment_id}, {"_id": 0})
+        # AUDIT-2 (D-08): the canonical AuditEvent of the decision, once per request
+        await _tranche_event(user, tenant, EVENT_TRANCHE_REVERSAL_REJECTED,
+                             "contract_tranche_reversal_request", request_id, note or None, {
+                                 "before": {"status": REVERSAL_PENDING},
+                                 "after": {"status": "rejected"},
+                                 "contract_payment_id": payment_id, "tranche_index": idx,
+                                 "requested_by": decided.get("requested_by")},
+                             mw.key, result.get("site_id"))
         mw.result_payload = result
     return result
 

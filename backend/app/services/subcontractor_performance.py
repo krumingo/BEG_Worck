@@ -22,8 +22,11 @@ async def ledger_paid(tenant, subcontractor_id, project_id, package_id=None) -> 
         return 0.0
     rows = await tenant.finance_payments.find(
         active_payments({"subcontractor_payment_id": {"$in": sp_ids}, "direction": "Outflow"}),
-        {"_id": 0, "amount": 1}).to_list(None)
-    return round(sum(float(r.get("amount") or 0) for r in rows), 2)
+        {"_id": 0, "amount": 1, "partially_reversed_amount": 1}).to_list(None)
+    # AUDIT-2 (Р131): a partly reversed Outflow stays active; its reversed part came back
+    # (one counted Inflow row) — what was really paid is the rest.
+    return round(sum(float(r.get("amount") or 0) - float(r.get("partially_reversed_amount") or 0)
+                     for r in rows), 2)
 
 
 async def apply_ledger_paid(tenant, items) -> None:
