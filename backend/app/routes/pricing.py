@@ -9,7 +9,8 @@ from pydantic import BaseModel
 from app.db import db
 from app.deps.auth import get_current_user
 from app.deps.modules import require_m2
-from app.services.pricing_engine import get_material_price, batch_get_prices
+from app.services.pricing_engine import (get_material_price, batch_get_prices,
+                                         is_eur_price_doc, MATERIAL_PRICE_BASIS)
 from app.routes.smr_analysis import calc_line, calc_totals
 from app.tenancy.data_access import TenantData
 from app.permissions.money_write import require_money_write, require_finance_read
@@ -70,7 +71,9 @@ async def get_price_history(
         {"org_id": user["org_id"], "material_name_normalized": norm},
         {"_id": 0},
     )
-    if not doc:
+    # FIX-SEC-05: a cache document from before the EUR fix holds BGN numbers that the screen
+    # would print as "€" — it is not shown (kept as it is; the next lookup overwrites it).
+    if not doc or not is_eur_price_doc(doc):
         return {"material_name": name, "history": [], "total": 0}
     return {
         "material_name": name,
@@ -88,7 +91,8 @@ async def get_catalog(
     user: dict = Depends(require_m2),
 ):
     tenant = _tenant(user)
-    query = {"org_id": user["org_id"]}
+    # FIX-SEC-05: only EUR cache documents (legacy BGN ones are kept but not listed).
+    query = {"org_id": user["org_id"], "price_basis": MATERIAL_PRICE_BASIS, "currency": "EUR"}
     if category:
         query["material_category"] = {"$regex": category, "$options": "i"}
     items = await tenant.material_prices.find(query, {"_id": 0}).sort("material_name", 1).to_list(500)

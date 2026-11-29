@@ -1321,15 +1321,15 @@ async def generate_xlsx_export(org_name, year, month, month_name, weekly_list,
     ws["A5"].font = Font(bold=True, size=12)
     
     ws["A6"] = "Общо приходи:"
-    ws["B6"] = f"{total_income:.2f} лв."
+    ws["B6"] = f"{total_income:.2f} €"
     ws["B6"].font = Font(color="008000")
     
     ws["A7"] = "Общо разходи:"
-    ws["B7"] = f"{total_expenses:.2f} лв."
+    ws["B7"] = f"{total_expenses:.2f} €"
     ws["B7"].font = Font(color="FF0000")
     
     ws["A8"] = "Нетен баланс:"
-    ws["B8"] = f"{net_balance:.2f} лв."
+    ws["B8"] = f"{net_balance:.2f} €"
     ws["B8"].font = Font(bold=True, color="0000FF" if net_balance >= 0 else "FF0000")
     
     # ═══ Weekly Sheet ═══
@@ -1357,7 +1357,7 @@ async def generate_xlsx_export(org_name, year, month, month_name, weekly_list,
     # ═══ Breakdown Sheet ═══
     ws3 = wb.create_sheet("Разбивка разходи")
     ws3["A1"] = "Категория"
-    ws3["B1"] = "Сума (лв.)"
+    ws3["B1"] = "Сума (€)"
     ws3["A1"].font = Font(bold=True)
     ws3["B1"].font = Font(bold=True)
     
@@ -1430,9 +1430,9 @@ async def generate_pdf_export(org_name, year, month, month_name, weekly_list,
     # Summary table
     story.append(Paragraph("ОБОБЩЕНИЕ", heading_style))
     summary_data = [
-        ["Общо приходи:", f"{total_income:.2f} лв."],
-        ["Общо разходи:", f"{total_expenses:.2f} лв."],
-        ["Нетен баланс:", f"{net_balance:.2f} лв."],
+        ["Общо приходи:", f"{total_income:.2f} €"],
+        ["Общо разходи:", f"{total_expenses:.2f} €"],
+        ["Нетен баланс:", f"{net_balance:.2f} €"],
     ]
     summary_table = Table(summary_data, colWidths=[100*mm, 60*mm])
     summary_table.setStyle(TableStyle([
@@ -1482,7 +1482,7 @@ async def generate_pdf_export(org_name, year, month, month_name, weekly_list,
         "payroll": "Заплати",
         "bonus": "Бонуси"
     }
-    breakdown_data = [["Категория", "Сума (лв.)"]]
+    breakdown_data = [["Категория", "Сума (€)"]]
     for key, value in expense_breakdown.items():
         breakdown_data.append([breakdown_labels.get(key, key), f"{value:.2f}"])
     breakdown_data.append(["ОБЩО", f"{total_expenses:.2f}"])

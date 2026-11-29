@@ -25,6 +25,16 @@ import {
 import { toast } from "sonner";
 import SmartAutocomplete from "@/components/common/SmartAutocomplete";
 
+// FIX-SEC-06 (CLAUDE §10): the OCR never invents a currency. When the invoice text shows
+// none, the reviewer picks one of these; the approval needs the picked one saved.
+export const OCR_CURRENCIES = ["BGN", "EUR"];
+export const savedCurrencyOk = (item) =>
+  OCR_CURRENCIES.includes((item?.reviewed_data || {}).currency);
+const errText = (err, fallback) => {
+  const d = err?.response?.data?.detail;
+  return (d && typeof d === "object" ? d.message : d) || fallback;
+};
+
 const STATUS_CFG = {
   uploaded: { label: "Качен", color: "bg-slate-100 text-slate-700" },
   processed: { label: "Обработен", color: "bg-blue-50 text-blue-700" },
@@ -94,7 +104,7 @@ export default function OCRInvoicePage() {
       invoice_date: d.invoice_date || "",
       total_amount: d.total_amount || "",
       vat_amount: d.vat_amount || "",
-      currency: d.currency || "EUR",
+      currency: OCR_CURRENCIES.includes(d.currency) ? d.currency : "",
       notes: d.notes || "",
     });
     setShowDetail(true);
@@ -113,7 +123,7 @@ export default function OCRInvoicePage() {
       setSelected(res.data);
       toast.success(t("ocrInvoice.reviewed"));
       load();
-    } catch (err) { toast.error(err.response?.data?.detail || t("common.error")); }
+    } catch (err) { toast.error(errText(err, t("common.error"))); }
     finally { setSaving(false); }
   };
 
@@ -124,7 +134,7 @@ export default function OCRInvoicePage() {
       setSelected(res.data);
       toast.success(t("ocrInvoice.approved"));
       load();
-    } catch (err) { toast.error(err.response?.data?.detail || t("common.error")); }
+    } catch (err) { toast.error(errText(err, t("ocrInvoice.currencyRequired"))); }
   };
 
   const handleReject = async () => {
@@ -211,7 +221,17 @@ export default function OCRInvoicePage() {
                 <div className="space-y-1"><Label className="text-xs">{t("ocrInvoice.invoiceDate")}</Label><Input value={reviewForm.invoice_date} onChange={e => setReviewForm(f => ({ ...f, invoice_date: e.target.value }))} /></div>
                 <div className="space-y-1"><Label className="text-xs">{t("ocrInvoice.totalAmount")}</Label><Input type="number" value={reviewForm.total_amount} onChange={e => setReviewForm(f => ({ ...f, total_amount: e.target.value }))} /></div>
                 <div className="space-y-1"><Label className="text-xs">{t("ocrInvoice.vatAmount")}</Label><Input type="number" value={reviewForm.vat_amount} onChange={e => setReviewForm(f => ({ ...f, vat_amount: e.target.value }))} /></div>
-                <div className="space-y-1"><Label className="text-xs">{t("ocrInvoice.currency")}</Label><Input value={reviewForm.currency} onChange={e => setReviewForm(f => ({ ...f, currency: e.target.value }))} /></div>
+                <div className="space-y-1">
+                  <Label className="text-xs" htmlFor="ocr-currency">{t("ocrInvoice.currency")}</Label>
+                  <select id="ocr-currency" data-testid="ocr-currency"
+                    className={`flex h-9 w-full rounded-md border bg-transparent px-3 py-1 text-sm ${reviewForm.currency ? "border-input" : "border-red-500"}`}
+                    value={reviewForm.currency || ""}
+                    onChange={e => setReviewForm(f => ({ ...f, currency: e.target.value }))}>
+                    <option value="">{t("ocrInvoice.pickCurrency")}</option>
+                    {OCR_CURRENCIES.map(c => <option key={c} value={c}>{c === "EUR" ? "EUR (€)" : "BGN (лв.)"}</option>)}
+                  </select>
+                  {!reviewForm.currency && <p className="text-[11px] text-red-500" data-testid="ocr-currency-missing">{t("ocrInvoice.currencyMissing")}</p>}
+                </div>
               </div>
               <div className="space-y-1"><Label className="text-xs">{t("ocrInvoice.notes")}</Label><Input value={reviewForm.notes} onChange={e => setReviewForm(f => ({ ...f, notes: e.target.value }))} /></div>
 
@@ -227,7 +247,11 @@ export default function OCRInvoicePage() {
                 <Button variant="destructive" size="sm" onClick={handleReject}><X className="w-4 h-4 mr-1" />{t("ocrInvoice.reject")}</Button>
                 <Button variant="outline" size="sm" onClick={handleReview} disabled={saving}>{saving && <Loader2 className="w-4 h-4 mr-1 animate-spin" />}{t("ocrInvoice.saveReview")}</Button>
                 {selected?.status === "reviewed" && (
-                  <Button size="sm" onClick={handleApprove}><Check className="w-4 h-4 mr-1" />{t("ocrInvoice.approve")}</Button>
+                  <Button size="sm" onClick={handleApprove} data-testid="ocr-approve"
+                    disabled={!savedCurrencyOk(selected) || reviewForm.currency !== selected.reviewed_data.currency}
+                    title={savedCurrencyOk(selected) ? undefined : t("ocrInvoice.currencyRequired")}>
+                    <Check className="w-4 h-4 mr-1" />{t("ocrInvoice.approve")}
+                  </Button>
                 )}
               </>
             )}

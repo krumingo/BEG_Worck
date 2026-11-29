@@ -10,7 +10,17 @@ Service - Budget Formula (единна формула за ч.ч. / ч.д. / а�
 See /app/memory/SOURCE_OF_TRUTH.md
 """
 
-DEFAULT_DAILY_WAGE = 200
+from app.services.ai_proposal import bgn_to_eur
+
+# FIX-SEC-05: budgets are in EUR. The old fallback "200" was a BGN daily wage (it was
+# written as "200  # BGN fallback" in routes/activity_budgets.py). It is converted ONCE, here,
+# at the same fixed rate as the AI prices (ai_proposal.BGN_PER_EUR, 1 EUR = 1.95583 BGN):
+# 200 BGN / 1.95583 = 102.26 EUR per day. Used ONLY when the project team has no pay data;
+# a wage computed from employee_profiles is used as it is (never converted again).
+# Every other module imports this constant — do not write a literal 200 / 102.26 elsewhere.
+DEFAULT_DAILY_WAGE_BGN = 200
+DEFAULT_DAILY_WAGE = bgn_to_eur(DEFAULT_DAILY_WAGE_BGN)   # 102.26 EUR
+DEFAULT_DAILY_WAGE_CURRENCY = "EUR"
 DEFAULT_HOURS_PER_DAY = 8
 DEFAULT_COEFFICIENT = 1.0
 

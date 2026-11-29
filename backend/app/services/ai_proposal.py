@@ -133,6 +133,39 @@ DEFAULT_KNOWLEDGE = {
     "materials": {"primary": [], "secondary": [], "consumables": [{"name": "Общи консумативи", "unit": "к-т", "qty_per_unit": 0.1, "category": "consumable", "reason": "Различни"}]},
 }
 
+# ── Currency (PLATFORMA-01) ────────────────────────────────────────
+# Offers are in EUR (smr_analysis / missing_smr / extra_works write "currency": "EUR"), but
+# the knowledge base above and the LLM answer (LLM_SYSTEM_PROMPT asks for "число_лв") are in
+# BGN. Every price this module returns is converted ONCE, here, at the fixed official rate
+# 1 EUR = 1.95583 BGN — inside each provider (rule_based_proposal, llm_proposal), so every
+# caller (also the direct rule_based_proposal callers) receives EUR. get_ai_proposal, the
+# calibration factor and the hourly pricing work on the already-converted EUR numbers and
+# never convert again. The knowledge base and the prompt stay in BGN on purpose: changing
+# either to EUR WITHOUT removing this conversion would convert twice (a test guards it).
+# The result stays a draft suggestion; a human confirms every price (CLAUDE.md §10).
+BGN_PER_EUR = 1.95583
+SOURCE_CURRENCY = "BGN"
+PRICE_CURRENCY = "EUR"
+
+
+def bgn_to_eur(amount_bgn) -> float:
+    """A BGN amount in EUR at the fixed official rate, rounded to cents."""
+    return round(float(amount_bgn) / BGN_PER_EUR, 2)
+
+
+def _currency_fields() -> dict:
+    return {"currency": PRICE_CURRENCY, "source_currency": SOURCE_CURRENCY,
+            "bgn_per_eur": BGN_PER_EUR}
+
+
+# FIX-SEC-05: price basis of AI calibration. ai_calibration_events / ai_calibrations written
+# before the AI prices were EUR (FIX-SEC-04) compared the user's EUR price with a BGN-scale
+# AI number, so their factor (~0.5) would halve an EUR price again. New events and approved
+# calibrations carry price_basis = CALIBRATION_PRICE_BASIS; rows without it are kept (never
+# deleted) but are not used to compute, suggest or apply a factor.
+CALIBRATION_PRICE_BASIS = "eur-sec05"
+
+
 # City-based price adjustments (multiplier relative to national average)
 CITY_PRICE_FACTORS = {
     "софия": 1.15, "пловдив": 1.00, "варна": 1.05, "бургас": 1.02,
@@ -155,8 +188,9 @@ def _find_rule_knowledge(title: str) -> dict:
 def rule_based_proposal(title: str, unit: str, qty: float, city: str = None) -> dict:
     """Generate proposal using rule-based knowledge base"""
     knowledge = _find_rule_knowledge(title)
-    material_price = knowledge["material_price"]
-    labor_price = knowledge["labor_price"]
+    # PLATFORMA-01: the knowledge base is in BGN; converted once, to EUR.
+    material_price = bgn_to_eur(knowledge["material_price"])
+    labor_price = bgn_to_eur(knowledge["labor_price"])
 
     # City adjustment
     city_factor = 1.0
@@ -206,6 +240,7 @@ def rule_based_proposal(title: str, unit: str, qty: float, city: str = None) -> 
             "city_factor": city_factor if city_factor != 1.0 else None,
             "city": city_label,
             "total_estimated": round(total_price * qty, 2),
+            **_currency_fields(),
         },
         "related_smr": knowledge["related"][:5],
         "materials": materials,
@@ -276,9 +311,11 @@ async def llm_proposal(title: str, unit: str, qty: float, city: str = None) -> d
 
     data = json.loads(response_text)
 
-    # Build standardized response
-    material_price = float(data.get("material_price_per_unit", 10))
-    labor_price = float(data.get("labor_price_per_unit", 15))
+    # Build standardized response. PLATFORMA-01: the prompt asks for BGN ("число_лв");
+    # converted once, to EUR, before anything else uses the numbers.
+    material_price = bgn_to_eur(data.get("material_price_per_unit", 10))
+    labor_price = bgn_to_eur(data.get("labor_price_per_unit", 15))
+    base_material_price, base_labor_price = material_price, labor_price
     total_price = round(material_price + labor_price, 2)
 
     # City adjustment from our data
@@ -311,13 +348,14 @@ async def llm_proposal(title: str, unit: str, qty: float, city: str = None) -> d
             "material_price_per_unit": material_price,
             "labor_price_per_unit": labor_price,
             "total_price_per_unit": total_price,
-            "base_material_price": float(data.get("material_price_per_unit", 10)),
-            "base_labor_price": float(data.get("labor_price_per_unit", 15)),
+            "base_material_price": base_material_price,
+            "base_labor_price": base_labor_price,
             "small_qty_adjustment_percent": 0,
             "small_qty_explanation": data.get("small_qty_note"),
             "city_factor": city_factor if city_factor != 1.0 else None,
             "city": city.strip() if city else None,
             "total_estimated": round(total_price * qty, 2),
+            **_currency_fields(),
         },
         "related_smr": data.get("related_smr", [])[:7],
         "materials": materials,
