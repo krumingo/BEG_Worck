@@ -236,7 +236,9 @@ async def project_cost_rows(tenant, org_id: str, project_id: str) -> List[dict]:
 #      link but not the quantity: the whole P part goes through the canon.
 #      Quantities are compared only when L's unit equals the receipts'
 #      unit; otherwise (or when L has no qty) the link wins for the whole P
-#      part. No link → the two records are different lots and are summed.
+#      part. No link → the two records are different lots and are summed —
+#      EXCEPT a site receipt (direct delivery) without an invoice line:
+#      FIX-WH-02 / Р126 replaces the sum for it (``site_receipt_match``).
 #   3. NO PROVABLE LINK where an overlap is possible — the line stays
 #      counted (no silent change of the sum) and an integrity warning is
 #      raised (``path_b_warnings``; shown by GET
@@ -796,8 +798,11 @@ async def project_material_cost(tenant, org_id: str, project_id: str) -> Dict[st
     subcontract_invoice_lines: List[dict] = []
     path_b_warnings: List[dict] = []
     counted_invoice: List[dict] = []
+    splits: Dict[str, dict] = {}
     for il in inv_rows:
         split = path_b_split(il, project_id, links.get(il.get("id"), []))
+        if il.get("id"):
+            splits[il["id"]] = split
         invoice_linked_excluded += split["covered_value"]
         invoice_path_a += split["path_a_value"]
         if split["warning"]:
@@ -832,6 +837,22 @@ async def project_material_cost(tenant, org_id: str, project_id: str) -> Dict[st
         invoice_cost += value
         lines.append(line)
         counted_invoice.append(line)
+
+    # FIX-WH-02 — Р126 (Крум 29.11.2026, replaces the 5C-C26 „no link = two
+    # lots, summed" for a SITE receipt without an invoice line): such a
+    # receipt is a provisional cost („чака фактура"); it is never added on
+    # top of an invoice line of the same material on the same project (held
+    # out, the office is asked „това ли е?"), and an office resolution
+    # (invoice line / warehouse issue) REPLACES it — the lot counts once.
+    from app.services.site_receipt_match import PENDING_LABEL, RULE as R126_RULE, \
+        cost_adjustments
+    r126 = await cost_adjustments(tenant, org_id, project_id, inv_rows, splits)
+    lines.extend(r126["lines"])
+    pending_r126 = set(r126["pending_movement_ids"])
+    for ln in lines:
+        if ln["source"] == "canonical" and ln.get("movement_id") in pending_r126:
+            ln["provisional"] = True
+            ln["status_label"] = PENDING_LABEL
 
     # 5C-C26l (F-55-C26-02) — the destination side of a cross-project link.
     seen_conflicts = {(w["code"], w.get("invoice_line_id")) for w in path_b_warnings}
@@ -937,6 +958,15 @@ async def project_material_cost(tenant, org_id: str, project_id: str) -> Dict[st
         "subcontract_invoice_lines": subcontract_invoice_lines,
         # 5C-C26l Addendum L (FG-108) — the over-linked part of direct deliveries.
         "over_link_excluded_cost": round(over_link_excluded, 2),
+        # FIX-WH-02 (Р126) — site receipts without an invoice line: what is
+        # still provisional („чака фактура"), what is held out because an
+        # invoice line of the same material counts, what a resolution replaced.
+        "provisional_cost": r126["provisional_cost"],
+        "provisional_label": PENDING_LABEL,
+        "provisional_held_cost": r126["provisional_held_cost"],
+        "provisional_replaced_cost": r126["provisional_replaced_cost"],
+        "provisional_receipts": r126["receipts"],
+        "r126_rule": R126_RULE,
         "path_b_rule": PATH_B_RULE,
         "path_b_warnings": path_b_warnings,
         "allocated_cost": round(allocated, 2),

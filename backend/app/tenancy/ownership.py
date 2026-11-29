@@ -117,7 +117,11 @@ ORG_KEYED: Dict[str, str] = {
     **_family(FAMILY_MATERIALS,
               "items", "material_requests", "material_entries", "material_prices",
               "material_waste_entries", "material_consumption_log", "planned_materials",
-              "equipment_requests", "equipment_assignments", "machines"),
+              "equipment_requests", "equipment_assignments", "machines",
+              # FIX-WH-02 (Р126): the office's resolution of a site receipt without
+              # an invoice line, the technician's check of an invoice line
+              # (append-only; a correction is a new record).
+              "site_receipt_resolutions", "invoice_line_site_checks"),
     **_family(FAMILY_WORK,
               "work_types", "smr_groups", "smr_group_reports", "smr_analyses", "missing_smr",
               "extra_work_drafts", "execution_packages", "activity_catalog",

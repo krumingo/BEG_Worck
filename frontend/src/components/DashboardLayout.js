@@ -84,6 +84,7 @@ const NAV_GROUPS = [
     children: [
       { to: "/procurement", icon: Package, labelKey: "nav.procurement" },
       { to: "/inventory", icon: Warehouse, labelKey: "nav.inventory" },
+      { to: "/material-matching", icon: Inbox, labelKey: "nav.materialMatching" },
       { to: "/data/warehouses", icon: Warehouse, labelKey: "nav.warehouses" },
       { to: "/data/items", icon: Package, labelKey: "nav.items" },
       { to: "/sales", icon: ShoppingCart, labelKey: "nav.sales" },
@@ -134,6 +135,8 @@ const MASTER_DATA_NAV_ITEM = { to: "/data/master-data", icon: Inbox, labelKey: "
 // 5C-C19 F-6: non-admin roles that the catalog lets read the canonical
 // warehouse (e.g. Warehousekeeper) get a direct entry to the screen.
 const CANONICAL_WAREHOUSE_NAV_ITEM = { to: "/warehouse/canonical", icon: Warehouse, labelKey: "nav.warehouseCanonical" };
+// FIX-WH-02 (Р126): the project technician checks invoice lines without a site receipt.
+const MATERIAL_MATCHING_NAV_ITEM = { to: "/material-matching", icon: Inbox, labelKey: "nav.materialMatching" };
 
 const WORKER_NAV = [
   { to: "/tech", icon: ClipboardList, labelKey: "nav.techDashboard" },
@@ -251,6 +254,7 @@ export default function DashboardLayout({ children }) {
     ...WORKER_NAV,
     ...(canReadMasterData(user?.role) ? [MASTER_DATA_NAV_ITEM] : []),
     ...(canOpenCanonicalWarehouse(user?.role) ? [CANONICAL_WAREHOUSE_NAV_ITEM] : []),
+    ...(user?.role === "Technician" ? [MATERIAL_MATCHING_NAV_ITEM] : []),
   ];
 
   const isTabActive = (tabPath) => tabPath === "/" ? location.pathname === "/" : location.pathname.startsWith(tabPath);

@@ -60,6 +60,7 @@ import AssetUnitDetailPage from "@/pages/AssetUnitDetailPage";
 import AssetsBatchIntakePage from "@/pages/AssetsBatchIntakePage";
 import AssetsIntakeReviewPage from "@/pages/AssetsIntakeReviewPage";
 import MasterDataReviewPage from "@/pages/MasterDataReviewPage";
+import MaterialMatchingPage from "@/pages/MaterialMatchingPage";
 import MasterDataRoute from "@/components/MasterDataRoute";
 import ScanLandingPage from "@/pages/ScanLandingPage";
 import MyToolsPage from "@/pages/MyToolsPage";
@@ -252,6 +253,8 @@ function AppRoutes() {
       <Route path="/tech/tools" element={<FieldProtectedRoute><MyToolsPage /></FieldProtectedRoute>} />
       <Route path="/tech/my-money" element={<FieldProtectedRoute><MyMoneyPage /></FieldProtectedRoute>} />
       <Route path="/notifications" element={<CompanyProtectedRoute><NotificationsPage /></CompanyProtectedRoute>} />
+      {/* FIX-WH-02 (Р126): site receipt ↔ invoice — office inbox + technician check */}
+      <Route path="/material-matching" element={<CompanyProtectedRoute><MaterialMatchingPage /></CompanyProtectedRoute>} />
       {/* PWA-02: the field user's unsent records; the page a blocked device lands on */}
       <Route path="/my-unsent" element={<CompanyProtectedRoute><MyUnsentPage /></CompanyProtectedRoute>} />
       <Route path="/device-blocked" element={<DeviceBlockedPage />} />

@@ -466,6 +466,10 @@ def test_every_guarded_route_carries_its_action_first_and_no_other_route_does():
     # OFF-02 (R67): the offer writes — checked in tests/test_off_02_offer_money_strip.py
     from tests.test_off_02_offer_money_strip import R67_ROUTES
     c02 |= set(R67_ROUTES)
+    # FIX-WH-02 (Р126): the office inbox / resolution — checked in
+    # tests/test_fix_wh_02_routes_permissions.py
+    from app.routes.site_receipt_match import R126_ROUTES
+    c02 |= set(R126_ROUTES)
     found = {}
     for route in _routes():
         calls = [d.call for d in route.dependant.dependencies]
