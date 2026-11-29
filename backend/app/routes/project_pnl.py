@@ -45,6 +45,12 @@ async def get_pnl_summary(
         "total_invoiced": pnl["revenue"]["invoiced_total"],
         "total_invoiced_net": pnl["revenue"]["invoiced_net"],
         "total_received": pnl["revenue"]["paid_total"],
+        # FIX-PNL-02 / FIX-INV-01: per final invoice — total − its payments − offset advance
+        "awaiting_payment_gross": pnl["revenue"]["awaiting_payment_gross"],
+        # FIX-INV-01 (FLOW-008 §Аванси): получен / прихванат / неприхванат аванс (с ДДС)
+        "advance_received": pnl["revenue"]["advance_received_gross"],
+        "advance_offset": pnl["revenue"]["advance_offset_gross"],
+        "advance_unoffset": pnl["revenue"]["advance_unoffset_gross"],
         "output_vat": pnl["vat"]["output_vat"],
         "input_vat": pnl["vat"]["input_vat"],
         "vat_payable": pnl["vat"]["vat_payable"],

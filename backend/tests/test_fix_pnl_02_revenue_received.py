@@ -191,9 +191,21 @@ def test_03_paid_proforma_advance_is_revenue_once(monkeypatch, backend, mode):
         final = await _issued(op, subtotal=10000.0, issue_date="2026-02-02")
         pnl = await _get(c, f"/api/projects/{PRJ}/pnl")
         assert pnl["revenue"]["total_revenue"] == 5000.0             # was 10 000 (invoiced)
-        # what the client still owes: 12 000 − the 6 000 € advance already received
+        # FIX-INV-01: "чака плащане" is per invoice — the advance lowers the final invoice
+        # only once it is offset against it (a recorded action); until then the final
+        # invoice is due in full and the advance is "неприхванат" (was: 6 000 / 5 000,
+        # the advance netted project-wide)
+        assert pnl["revenue"]["awaiting_payment_gross"] == 12000.0
+        assert pnl["revenue"]["awaiting_payment_net"] == 10000.0
+        assert pnl["revenue"]["advance_unoffset_gross"] == 6000.0
+        r = await c.post(f"/api/finance/invoices/{final}/advance-offsets", headers=hdr("acct-a"),
+                         json={"proforma_id": prof, "amount": 6000.0})
+        assert r.status_code == 201, r.text
+        pnl = await _get(c, f"/api/projects/{PRJ}/pnl")
+        # what the client still owes: 12 000 − the 6 000 € advance offset against it
         assert pnl["revenue"]["awaiting_payment_gross"] == 6000.0
         assert pnl["revenue"]["awaiting_payment_net"] == 5000.0
+        assert pnl["revenue"]["total_revenue"] == 5000.0             # the offset adds nothing
 
         # "not again": the advance's payment cannot pay the final invoice a second time
         r = await c.post(f"/api/finance/payments/{paid['payment_id']}/allocate",

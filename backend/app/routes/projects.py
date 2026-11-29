@@ -1724,6 +1724,8 @@ async def get_project_dashboard(project_id: str, user: dict = Depends(get_curren
             "vat_amount": vat_amount,
             "total": total,
             "paid_amount": paid_amount,
+            # FIX-INV-01: the paid proforma advance offset against this invoice (not a payment)
+            "advance_offset_amount": inv.get("advance_offset_amount", 0) or 0,
             "remaining_amount": remaining_amount,
             "status": inv.get("status", "Draft"),
             "payments": alloc_by_invoice.get(inv_id, []),
@@ -2511,17 +2513,20 @@ async def get_project_aggregate(project_id: str, user: dict = Depends(get_curren
     async def count_invoices(pids):
         invs = await tenant.invoices.find(
             {"org_id": org_id, "project_id": {"$in": pids}, "direction": "Issued"},  # WH81-03: revenue = Issued only (a supplier invoice is a cost, not revenue)
-            {"_id": 0, "total": 1, "paid_amount": 1, "status": 1, "due_date": 1, "kind": 1},
+            {"_id": 0, "total": 1, "paid_amount": 1, "status": 1, "due_date": 1, "kind": 1,
+             "advance_offset_amount": 1},
         ).to_list(500)
+        # FIX-INV-01: what is due on a final invoice = total − its payments − offset advance
+        from app.services.advance_offset import amount_due
         # Proformas are future receivables, not P&L revenue — kept out of invoiced/paid
         real = [i for i in invs if (i.get("kind") or "Invoice") != "Proforma"]
         profs = [i for i in invs if (i.get("kind") or "Invoice") == "Proforma"]
         count = len(real)
         invoiced = round(sum(i.get("total", 0) for i in real if i.get("status") not in ["Draft", "Cancelled"]), 2)
         paid = round(sum(i.get("paid_amount", 0) or 0 for i in real), 2)
-        unpaid = round(invoiced - paid, 2)
+        unpaid = round(sum(amount_due(i) for i in real if i.get("status") not in ["Draft", "Cancelled"]), 2)
         overdue = round(sum(
-            (i.get("total", 0) - (i.get("paid_amount") or 0))
+            amount_due(i)
             for i in real
             if i.get("status") not in ["Draft", "Cancelled", "Paid"]
             and (i.get("due_date") or "9999") < today

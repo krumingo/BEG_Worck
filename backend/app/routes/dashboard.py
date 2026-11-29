@@ -36,14 +36,16 @@ async def get_pending_payments(
     invoices = await _tenant(user).invoices.find(
         {"org_id": org_id, "direction": {"$in": ["issued", "Issued"]}, "status": {"$in": ["Sent", "PartiallyPaid"]}},
         {"_id": 0, "id": 1, "invoice_no": 1, "counterparty_name": 1, "total": 1,
-         "paid_amount": 1, "due_date": 1, "status": 1, "project_id": 1},
+         "paid_amount": 1, "due_date": 1, "status": 1, "project_id": 1,
+         "advance_offset_amount": 1},
     ).to_list(500)
 
     unpaid = []
     total_unpaid = 0
     total_overdue = 0
     for inv in invoices:
-        remaining = round((inv.get("total", 0) or 0) - (inv.get("paid_amount", 0) or 0), 2)
+        from app.services.advance_offset import amount_due   # FIX-INV-01
+        remaining = amount_due(inv)
         if remaining <= 0:
             continue
         is_overdue = (inv.get("due_date") or "9999") < today

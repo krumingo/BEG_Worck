@@ -29,7 +29,7 @@ from ..models.finance import (
     PAYMENT_DIRECTIONS, COST_CATEGORIES,
     FinancialAccountCreate, FinancialAccountUpdate,
     InvoiceCreate, InvoiceUpdate, InvoiceLinesUpdate,
-    PaymentCreate, AllocatePaymentRequest
+    PaymentCreate, AllocatePaymentRequest, AdvanceOffsetCreate
 )
 
 router = APIRouter(tags=["Finance"])
@@ -211,14 +211,21 @@ async def update_invoice_status(tenant: TenantData, invoice_id: str, *, session=
     allocations = await tenant.payment_allocations.find(active_allocations({"invoice_id": invoice_id}),
                                                         session=session).to_list(100)
     paid_amount = sum(a.get("amount_allocated", 0) for a in allocations)
-    remaining = round(invoice["total"] - paid_amount, 2)
+    # FIX-INV-01 (FLOW-008 „прихванат аванс“): the paid advance a final invoice offsets
+    # lowers what is still due on it; it is NOT a payment (paid_amount stays the money).
+    from app.services import advance_offset as _ao
+    offset_amount = await _ao.offset_total(tenant, final_invoice_id=invoice_id, session=session)
+    remaining = round(invoice["total"] - offset_amount - paid_amount, 2)
+    # a final invoice settled only by an offset that is then reversed goes back to open
+    reopen_paid = (invoice["status"] == "Paid" and offset_amount == 0 and paid_amount == 0
+                   and await _ao.has_offset_history(tenant, invoice_id, session=session))
     
     # Determine status
     if remaining <= 0:
         new_status = "Paid"
-    elif paid_amount > 0:
+    elif paid_amount > 0 or offset_amount > 0:
         new_status = "PartiallyPaid"
-    elif invoice["status"] in ["Sent", "PartiallyPaid", "Overdue"] and invoice.get("due_date"):
+    elif (invoice["status"] in ["Sent", "PartiallyPaid", "Overdue"] or reopen_paid) and invoice.get("due_date"):
         # When all payments removed, go back to Sent or Overdue based on due date
         today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
         if invoice["due_date"] < today:
@@ -227,9 +234,12 @@ async def update_invoice_status(tenant: TenantData, invoice_id: str, *, session=
             new_status = "Sent"
     else:
         new_status = invoice["status"]
+    if reopen_paid and new_status == "Paid":
+        new_status = "Sent"
     
     await tenant.invoices.update_one({"id": invoice_id, "status": {"$ne": "Cancelled"}}, {"$set": {
         "paid_amount": round(paid_amount, 2),
+        "advance_offset_amount": round(offset_amount, 2),
         "remaining_amount": max(0, remaining),
         "status": new_status,
         "updated_at": datetime.now(timezone.utc).isoformat(),
@@ -1041,6 +1051,11 @@ async def update_invoice(invoice_id: str, data: InvoiceUpdate, user: dict = Depe
                                       forbidden=("Cancelled", "Paid"), code=STATUS_CHANGED)
         if current is None:
             raise HTTPException(status_code=404, detail="Invoice not found")
+        # FIX-INV-01: the fields an advance offset depends on (client, project, kind, VAT)
+        # do not change while an active offset names this invoice (409, nothing written)
+        from app.services.advance_offset import LINK_FIELDS
+        if any(f in update and update[f] != current.get(f) for f in LINK_FIELDS):
+            await _refuse_if_offset(tenant, invoice_id, session=session)
         # Keep a snapshot (version copy) before editing an already-issued document
         if current.get("status") != "Draft":
             prior = {k: v for k, v in current.items() if k != "_id"}
@@ -1261,6 +1276,9 @@ async def cancel_invoice(invoice_id: str, user: dict = Depends(require_m5)):
             active_allocations({"invoice_id": invoice_id}), session=session)
         if alloc_count > 0:
             raise HTTPException(status_code=400, detail="Cannot cancel invoice with payment allocations")
+        # FIX-INV-01: an invoice with an active advance offset (as the final invoice or as
+        # the proforma) is not cancelled — the offset is reversed first (409, nothing written)
+        await _refuse_if_offset(tenant, invoice_id, session=session)
         await tenant.invoices.update_one({"id": invoice_id}, {"$set": {
             "status": "Cancelled",
             "updated_at": now,
@@ -1587,7 +1605,10 @@ async def _invoice_remaining(tenant: TenantData, invoice: dict, exclude_ids=()) 
     if exclude_ids:
         flt["id"] = {"$nin": list(exclude_ids)}
     paid = await tenant.payment_allocations.find(active_allocations(flt)).to_list(1000)
-    return round(invoice["total"] - sum(a.get("amount_allocated", 0) for a in paid), 2)
+    # FIX-INV-01: the advance offset against the invoice is no longer due
+    from app.services.advance_offset import offset_total
+    offset = await offset_total(tenant, final_invoice_id=invoice["id"])
+    return round(invoice["total"] - offset - sum(a.get("amount_allocated", 0) for a in paid), 2)
 
 
 async def _reverse_one(tenant: TenantData, user: dict, payment_id: str, reason: str,
@@ -1716,6 +1737,14 @@ async def remove_invoice_payment(invoice_id: str, allocation_id: str,
                 {"payment_id": alloc["payment_id"], "id": {"$ne": allocation_id}}))
             if others == 0:
                 raise refusal
+        # FIX-INV-01: the money of a proforma that is offset against a final invoice stays
+        # until the offset is reversed — the advance offset can never exceed what was paid
+        if (invoice.get("kind") == "Proforma" and alloc.get("status") != ALLOCATION_CANCELLED):
+            from app.services.advance_offset import offset_total, proforma_paid
+            offset = await offset_total(tenant, proforma_id=invoice_id)
+            if offset > 0 and await proforma_paid(
+                    tenant, invoice_id, exclude_allocation_ids=[allocation_id]) < offset - 0.005:
+                raise _offset_exists(invoice_id)
         return await _cancel_allocation(tenant, user, invoice_id, allocation_id, alloc, req)
 
 
@@ -1762,6 +1791,249 @@ async def _cancel_allocation(tenant: TenantData, user: dict, invoice_id: str, al
     
     result = {"ok": True, "allocation_id": allocation_id, "status": ALLOCATION_CANCELLED,
               "reversal": reversed_}
+    await _complete(user, req, action, result)
+    return result
+
+
+# ── FIX-INV-01: "прихванат аванс" — a final invoice offsets a paid proforma advance ─────
+# Canon: FLOW-008 §Аванси (получен / прихванат / неприхванат аванс); Р86 / Р90 (the paid
+# advance is revenue once, when paid — received_revenue reads only the Payment ledger, an
+# offset is not a payment); FLOW-006 untouched (no payment / allocation row, no money);
+# CLAUDE.md §2.9 / §7 (no edit / delete — a reversal record); §14 (permission, tenant,
+# validation, idempotency key, AuditEvent, reversal path). Office roles only
+# (finance_permission: Admin, Owner, Accountant).
+
+def _offset_exists(invoice_id: str) -> HTTPException:
+    return HTTPException(status_code=409, detail={
+        "error_code": "ADVANCE_OFFSET_EXISTS", "invoice_id": invoice_id,
+        "message": "По документа има прихванат аванс — сторнирайте прихващането първо"})
+
+
+async def _refuse_if_offset(tenant: TenantData, invoice_id: str, session=None) -> None:
+    from app.services.advance_offset import active
+    n = await tenant.advance_offsets.count(
+        active({"$or": [{"final_invoice_id": invoice_id}, {"proforma_id": invoice_id}]}),
+        session=session)
+    if n:
+        raise _offset_exists(invoice_id)
+
+
+def _offset_error(http_status: int, code: str, message: str, **extra) -> HTTPException:
+    return HTTPException(status_code=http_status, detail={"error_code": code, "message": message, **extra})
+
+
+def _offset_id(org_id: str, final_id: str, idem_key: str) -> str:
+    """Deterministic id of the offset written by one request (one per key)."""
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, "beg-advance-offset:%s:%s:%s" % (org_id, final_id, idem_key)))
+
+
+def _offset_reversal_id(offset_id: str) -> str:
+    """Deterministic id of THE reversal row of an offset — at most one per original."""
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, "beg-advance-offset-reversal:%s" % offset_id))
+
+
+async def _offset_audit(user: dict, action: str, offset: dict, reason: str, diff: dict,
+                        idem_key: Optional[str]) -> None:
+    """Canonical W0-04 AuditEvent (FLOW-008), recorded once per (action, offset id) — the
+    normal path and the retry of an interrupted request record it exactly once."""
+    from app.audit.envelope import ACTOR_HUMAN, RETENTION_R1_CRITICAL_BUSINESS, build_event
+    from app.audit.store import has_event, record_event
+    from app.services.advance_offset import SOURCE_FLOW
+    if await has_event(db, tenant_id=user["org_id"], action=action, entity_id=offset["id"]):
+        return
+    await record_event(db, build_event(
+        tenant_id=user["org_id"], actor_type=ACTOR_HUMAN, actor_id=user["id"],
+        action=action, source_flow=SOURCE_FLOW, retention_class=RETENTION_R1_CRITICAL_BUSINESS,
+        entity_type="finance.advance_offset", entity_id=offset["id"],
+        scope_type="project", scope_id=offset.get("project_id"),
+        reason=reason or None, structured_diff=diff,
+        effective_role_assignments=[user.get("role") or ""], idempotency_key=idem_key,
+        source_channel="api"))
+
+
+def _invoice_view(invoice: Optional[dict]) -> dict:
+    from app.services.advance_offset import amount_due
+    inv = invoice or {}
+    return {"id": inv.get("id"), "invoice_no": inv.get("invoice_no"), "status": inv.get("status"),
+            "total": inv.get("total"), "paid_amount": inv.get("paid_amount", 0),
+            "advance_offset_amount": inv.get("advance_offset_amount", 0),
+            "remaining_amount": inv.get("remaining_amount"), "amount_due": amount_due(inv)}
+
+
+@router.get("/finance/invoices/{invoice_id}/advance-offsets")
+async def list_advance_offsets(invoice_id: str, user: dict = Depends(require_m5)):
+    """The advance offsets of an invoice (active and their history) and, for a final invoice,
+    the proformas of the same project and client whose paid advance can still be offset."""
+    if not finance_permission(user):
+        raise HTTPException(status_code=403, detail="Insufficient permissions")
+    from app.services import advance_offset as ao
+    tenant = _tenant(user)
+    invoice = await tenant.invoices.get(invoice_id, {"_id": 0, ROW_LOCK_FIELD: 0})
+    if not invoice:
+        raise HTTPException(status_code=404, detail="Invoice not found")
+    rows = await tenant.advance_offsets.find(
+        {"$or": [{"final_invoice_id": invoice_id}, {"proforma_id": invoice_id}]},
+        {"_id": 0}).sort("created_at", 1).to_list(500)
+    out = {"invoice": _invoice_view(invoice), "offsets": rows,
+           "is_final_invoice": ao.is_final_invoice(invoice),
+           "is_proforma": invoice.get("kind") == "Proforma", "candidates": []}
+    if ao.is_final_invoice(invoice) and invoice.get("status") not in ("Draft", "Cancelled", "Paid"):
+        out["candidates"] = await ao.candidates(tenant, invoice)
+    if invoice.get("kind") == "Proforma":
+        out["advance"] = await ao.proforma_advance(tenant, invoice)
+    return out
+
+
+@router.post("/finance/invoices/{invoice_id}/advance-offsets", status_code=201)
+async def create_advance_offset(invoice_id: str, data: AdvanceOffsetCreate,
+                                user: dict = Depends(require_m5),
+                                idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key")):
+    """Offset (part of) the PAID advance of a proforma against this final invoice.
+    Not a payment: no money moves, no revenue is added (the advance was revenue when paid)."""
+    if not finance_permission(user):
+        raise HTTPException(status_code=403, detail="Insufficient permissions")
+    key = _require_key(idempotency_key)     # R29: no key → 428, nothing written
+    amount = positive_amount(data.amount)    # finite > 0, else 422, nothing written
+    if data.note is not None and data.note.strip():
+        check_reason(data.note.strip())
+    if not isinstance(data.proforma_id, str) or not data.proforma_id.strip():
+        raise _offset_error(422, "ADVANCE_OFFSET_PROFORMA_INVALID", "Посочете проформа")
+
+    async def work():
+        tenant = _tenant(user)
+        # the final invoice and the proforma are locked (sorted order, try-lock) — the
+        # available-advance / amount-due checks and the write are atomic against payments,
+        # allocation cancels, invoice edits / cancels and other offsets of either document
+        async with AsyncExitStack() as locks:
+            for inv_id in sorted({invoice_id, data.proforma_id}):
+                await locks.enter_async_context(_invoice_lock(tenant, inv_id))
+            result = await _create_offset_locked(tenant, user, invoice_id, data, amount, key)
+        result["invoice"] = _invoice_view(await tenant.invoices.get(invoice_id, {"_id": 0}))
+        return result
+
+    return await _once(user, key, "finance.advance_offset.create",
+                       {"invoice_id": invoice_id, "body": data.model_dump()}, work)
+
+
+async def _create_offset_locked(tenant: TenantData, user: dict, invoice_id: str,
+                                data: AdvanceOffsetCreate, amount: float, key: str) -> dict:
+    from app.services import advance_offset as ao
+    final = await tenant.invoices.get(invoice_id, {"_id": 0})
+    if not ao.is_final_invoice(final):
+        raise _offset_error(422, ao.NOT_A_FINAL_INVOICE,
+                            "Аванс се прихваща само в издадена окончателна фактура")
+    if final.get("status") in ("Draft", "Cancelled", "Paid"):
+        raise _offset_error(409, ao.FINAL_NOT_OPEN,
+                            "Фактурата не е издадена или няма остатък за плащане",
+                            status=final.get("status"))
+    if not final.get("project_id"):
+        raise _offset_error(422, ao.NEEDS_PROJECT, "Фактурата трябва да е към обект")
+    pf = await tenant.invoices.get(data.proforma_id, {"_id": 0})
+    if not ao.is_issued_proforma(pf) or (pf.get("currency") or "EUR") != (final.get("currency") or "EUR"):
+        raise _offset_error(422, ao.PROFORMA_INVALID,
+                            "Посочената проформа не е издадена проформа (в същата валута)",
+                            proforma_id=data.proforma_id)
+    if pf.get("project_id") != final["project_id"]:
+        raise _offset_error(422, ao.OTHER_PROJECT, "Проформата е към друг обект",
+                            proforma_id=data.proforma_id)
+    if ao.client_key(pf) != ao.client_key(final) or not ao.client_key(final)[1]:
+        raise _offset_error(422, ao.OTHER_CLIENT, "Проформата е към друг клиент",
+                            proforma_id=data.proforma_id)
+
+    offset_id = _offset_id(user["org_id"], invoice_id, key)
+    row = await tenant.advance_offsets.get(offset_id, {"_id": 0})
+    if row is None:
+        adv = await ao.proforma_advance(tenant, pf)
+        if amount > adv["available"] + 0.005:
+            raise _offset_error(409, ao.EXCEEDS_ADVANCE,
+                                "Сумата надвишава платения, още неприхванат аванс (%.2f)" % adv["available"],
+                                available=adv["available"], received=adv["received"], offset=adv["offset"])
+        due = await _invoice_remaining(tenant, final)
+        if amount > due + 0.005:
+            raise _offset_error(409, ao.EXCEEDS_DUE,
+                                "Сумата надвишава остатъка по фактурата (%.2f)" % due, amount_due=due)
+        now = datetime.now(timezone.utc).isoformat()
+        row = {
+            "id": offset_id, "org_id": user["org_id"], "project_id": final["project_id"],
+            "final_invoice_id": invoice_id, "final_invoice_no": final.get("invoice_no"),
+            "proforma_id": pf["id"], "proforma_no": pf.get("invoice_no"),
+            "amount": round(amount, 2), "currency": final.get("currency") or "EUR",
+            "status": ao.OFFSET_ACTIVE, "note": (data.note or "").strip() or None,
+            "created_by": user["id"], "created_at": now, "idempotency_key": key,
+        }
+        await tenant.advance_offsets.update_one({"id": offset_id}, {"$setOnInsert": dict(row)}, upsert=True)
+    await _offset_audit(user, ao.ACTION_CREATED, row, row.get("note") or "", {
+        "status": {"before": None, "after": ao.OFFSET_ACTIVE},
+        "final_invoice_id": invoice_id, "proforma_id": row["proforma_id"],
+        "amount": row["amount"], "currency": row.get("currency")}, key)
+    await update_invoice_status(tenant, invoice_id)
+    await log_audit(user["org_id"], user["id"], user["email"], "advance_offset_created", "invoice",
+                    invoice_id, {"offset_id": offset_id, "proforma_id": row["proforma_id"],
+                                 "amount": row["amount"]})
+    return {"ok": True, "offset": row}
+
+
+@router.post("/finance/invoices/{invoice_id}/advance-offsets/{offset_id}/reverse")
+async def reverse_advance_offset(invoice_id: str, offset_id: str,
+                                 body: Optional[dict] = Body(None),
+                                 reason: Optional[str] = Query(None),
+                                 idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
+                                 user: dict = Depends(require_m5)):
+    """Undo an offset by a reversal record (the original stays, status "reversed"; a reversal
+    row is added; neither counts). The final invoice is due again by that amount."""
+    if not finance_permission(user):
+        raise HTTPException(status_code=403, detail="Insufficient permissions")
+    from app.services import advance_offset as ao
+    tenant = _tenant(user)
+    original = await tenant.advance_offsets.get(offset_id, {"_id": 0})
+    if not original or original.get("final_invoice_id") != invoice_id \
+            or original.get("status") == ao.OFFSET_REVERSAL:
+        raise HTTPException(status_code=404, detail="Прихващането не е намерено")
+    req = _Request(body, reason, idempotency_key)     # reason + key required (400 / 428)
+    async with AsyncExitStack() as locks:
+        for inv_id in sorted({invoice_id, original["proforma_id"]}):
+            await locks.enter_async_context(_invoice_lock(tenant, inv_id))
+        action = "finance.advance_offset.reverse"
+        retry, done = await _begin(user, req, action, {"offset_id": offset_id, "reason": req.reason})
+        if done is not None:
+            return done
+        from pymongo import ReturnDocument
+        now = datetime.now(timezone.utc).isoformat()
+        rev_id = _offset_reversal_id(offset_id)
+        won = await tenant.advance_offsets.find_one_and_update(
+            ao.active({"id": offset_id}),
+            {"$set": {"status": ao.OFFSET_REVERSED, "reversed_by_offset_id": rev_id,
+                      "reversed_at": now, "reversed_by": user["id"], "reversal_reason": req.reason}},
+            return_document=ReturnDocument.AFTER)
+        if won is None:
+            current = await tenant.advance_offsets.get(offset_id, {"_id": 0})
+            if not retry or (current or {}).get("status") != ao.OFFSET_REVERSED:
+                raise await _refuse(user, req, action, {
+                    "error_code": ao.ALREADY_REVERSED, "offset_id": offset_id,
+                    "message": "Прихващането вече е сторнирано"})
+            won = current       # the retry of an interrupted reversal completes it
+        won.pop("_id", None)
+        reversal = {
+            "id": rev_id, "org_id": won["org_id"], "project_id": won.get("project_id"),
+            "final_invoice_id": won["final_invoice_id"], "proforma_id": won["proforma_id"],
+            "final_invoice_no": won.get("final_invoice_no"), "proforma_no": won.get("proforma_no"),
+            "amount": won.get("amount"), "currency": won.get("currency"),
+            "status": ao.OFFSET_REVERSAL, "reverses_offset_id": offset_id,
+            "reason": won.get("reversal_reason") or req.reason,
+            "created_by": user["id"], "created_at": now, "idempotency_key": req.key,
+        }
+        await tenant.advance_offsets.update_one({"id": rev_id}, {"$setOnInsert": dict(reversal)}, upsert=True)
+        await _offset_audit(user, ao.ACTION_REVERSED, won, won.get("reversal_reason") or req.reason, {
+            "status": {"before": ao.OFFSET_ACTIVE, "after": ao.OFFSET_REVERSED},
+            "final_invoice_id": won["final_invoice_id"], "proforma_id": won["proforma_id"],
+            "amount": won.get("amount"), "reversal_offset_id": rev_id}, req.key)
+        await update_invoice_status(tenant, invoice_id)
+        await log_audit(user["org_id"], user["id"], user["email"], "advance_offset_reversed", "invoice",
+                        invoice_id, {"offset_id": offset_id, "reversal_offset_id": rev_id,
+                                     "reason": req.reason})
+        result = {"ok": True, "offset_id": offset_id, "status": ao.OFFSET_REVERSED,
+                  "reversal_offset_id": rev_id}
+    result["invoice"] = _invoice_view(await tenant.invoices.get(invoice_id, {"_id": 0}))
     await _complete(user, req, action, result)
     return result
 

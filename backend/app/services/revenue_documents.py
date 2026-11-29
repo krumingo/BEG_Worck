@@ -92,8 +92,10 @@ def received_net(invoice: dict) -> float:
 #     proforma allocation cancelled, the same payment allocated to the invoice) is
 #     still counted once, in its own payment month;
 #   * "фактурирано" = final documents (invoice, debit note) − credit notes, no
-#     proforma, without VAT, by issue month; "фактурирано, чака плащане" = what is
-#     invoiced and not yet received (a received advance included), never below 0.
+#     proforma, without VAT, by issue month; "фактурирано, чака плащане" = PER final
+#     document, what is invoiced and not yet received nor offset by a paid advance
+#     (FIX-INV-01: the offset is a recorded action; an advance not offset is
+#     "неприхванат аванс" and lowers no invoice), never below 0.
 # Read time only: nothing is stored, no document is changed, no migration.
 CREDIT_NOTE = "CreditNote"
 NOT_OFFICIAL_STATUSES = ("Draft", "Cancelled")
@@ -133,8 +135,10 @@ async def received_revenue(tenant: Any, org_id: str, project_ids: Iterable[str],
       advance_net (received on proformas), refunded_net (paid back on credit notes),
       invoiced_net / _gross (finals − credit notes, no proforma),
       invoiced_by_month_net ({YYYY-MM: amount}, by ISSUE date),
-      credit_notes_net, awaiting_payment_net / _gross (project level, see below),
+      credit_notes_net, awaiting_payment_net / _gross (per final document, see below),
       overdue_gross (past-due final documents, at most the awaiting amount),
+      advance_received / _offset / _unoffset _gross / _net (FIX-INV-01, FLOW-008:
+      получен / прихванат / неприхванат аванс — money on proformas, с ДДС / без ДДС),
       ignored_allocations, revenue_basis."""
     from datetime import datetime, timezone
     from app.services.payment_state import active_allocations, active_payments
@@ -146,6 +150,9 @@ async def received_revenue(tenant: Any, org_id: str, project_ids: Iterable[str],
         "invoiced_net": 0.0, "invoiced_gross": 0.0, "invoiced_by_month_net": {},
         "credit_notes_net": 0.0, "awaiting_payment_net": 0.0,
         "awaiting_payment_gross": 0.0, "overdue_gross": 0.0,
+        "advance_received_gross": 0.0, "advance_received_net": 0.0,
+        "advance_offset_gross": 0.0, "advance_offset_net": 0.0,
+        "advance_unoffset_gross": 0.0, "advance_unoffset_net": 0.0,
         "ignored_allocations": 0, "revenue_basis": REVENUE_BASIS}
     if not project_ids:
         return out
@@ -207,23 +214,50 @@ async def received_revenue(tenant: Any, org_id: str, project_ids: Iterable[str],
             elif is_proforma(inv):
                 out["advance_net"] += net
 
-    # фактурирано, чака плащане — at project level, all payment dates: invoiced (finals −
-    # credit notes) − received on finals − advances received on proformas (FLOW-008: an
-    # advance is set off against the future invoices; there is no proforma → invoice link
-    # on this base) + paid back on credit notes; never below 0.
+    # FIX-INV-01 (FLOW-008 §Аванси): получен / прихванат / неприхванат аванс. An offset
+    # (``advance_offsets``, status active) is not a payment: it adds no revenue (the advance
+    # was revenue when it was paid, above) and only lowers what is due on ITS final invoice.
+    offset_on = {k: 0.0 for k in docs}     # gross offset per final invoice
+    offset_of = {k: 0.0 for k in docs}     # gross offset per proforma
+    if docs:
+        from app.services.advance_offset import active as _active_offset
+        for o in await tenant.advance_offsets.find(
+                _active_offset({"org_id": org_id, "final_invoice_id": {"$in": list(docs)}}),
+                {"_id": 0, "final_invoice_id": 1, "proforma_id": 1, "amount": 1}).to_list(20000):
+            fin, pf = docs.get(o.get("final_invoice_id")), docs.get(o.get("proforma_id"))
+            if not fin or not pf or not is_proforma(pf) or is_proforma(fin) or is_credit_note(fin):
+                continue
+            amt = abs(float(o.get("amount") or 0))
+            offset_on[fin["id"]] += amt
+            offset_of[pf["id"]] += amt
+    for inv in docs.values():
+        if not is_proforma(inv):
+            continue
+        got, used = settled[inv["id"]], offset_of[inv["id"]]
+        r = _ratio(inv)
+        out["advance_received_gross"] += got
+        out["advance_received_net"] += got * r
+        out["advance_offset_gross"] += used
+        out["advance_offset_net"] += used * r
+        out["advance_unoffset_gross"] += max(0.0, got - used)
+        out["advance_unoffset_net"] += max(0.0, got - used) * r
+
+    # фактурирано, чака плащане — PER final document, all payment dates: total − its own
+    # payments − the advance offset against it (FIX-INV-01), never below 0 per document; a
+    # credit note lowers it (paid back on it adds back); an advance that is NOT offset is
+    # shown as "неприхванат аванс", it does not lower another invoice; never below 0.
     today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     await_g = await_n = overdue = 0.0
     for inv in docs.values():
         paid_g = settled[inv["id"]]
         total = abs(float(inv.get("total") or 0))
         if is_proforma(inv):
-            await_g -= paid_g
-            await_n -= paid_g * _ratio(inv)
+            continue
         elif is_credit_note(inv):
             await_g += paid_g - total
             await_n += (paid_g - total) * _ratio(inv)
         else:
-            left = total - paid_g
+            left = max(0.0, total - paid_g - offset_on[inv["id"]])
             await_g += left
             await_n += left * _ratio(inv)
             if left > 0 and (inv.get("due_date") or "9999") < today:

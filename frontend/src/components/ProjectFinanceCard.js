@@ -1,6 +1,7 @@
 /**
  * ProjectFinanceCard — Financial status card for project overview.
- * Shows: Budget, Invoiced, Received, Awaiting, Profit + margin traffic light.
+ * Shows: Budget, Invoiced, Received, Awaiting, Profit + margin traffic light;
+ * FIX-INV-01: получен / прихванат / неприхванат аванс (FLOW-008 §Аванси).
  */
 import { useState, useEffect } from "react";
 import API from "@/lib/api";
@@ -30,7 +31,13 @@ export default function ProjectFinanceCard({ projectId, onNavigateFinance }) {
   const net = data.total_revenue ?? 0;
   const invoiced = data.total_invoiced ?? 0;
   const received = data.total_received || 0;
-  const remaining = Math.max(0, invoiced - received);
+  // FIX-INV-01: per final invoice (total − its payments − the advance offset against it);
+  // an advance that is not offset lowers no invoice — it is "неприхванат аванс" below
+  const remaining = data.awaiting_payment_gross ?? Math.max(0, invoiced - received);
+  // FIX-INV-01 (FLOW-008 §Аванси): получен / прихванат / неприхванат аванс, с ДДС
+  const advReceived = data.advance_received || 0;
+  const advOffset = data.advance_offset || 0;
+  const advUnoffset = data.advance_unoffset || 0;
   const outVat = data.output_vat || 0;
   const inVat = data.input_vat || 0;
   const vatPayable = data.vat_payable ?? (outVat - inVat);
@@ -60,6 +67,17 @@ export default function ProjectFinanceCard({ projectId, onNavigateFinance }) {
         <div className="flex justify-between items-center"><span className="text-gray-400">Получено</span><span className="flex items-center"><span className="font-mono text-emerald-400">{fmt(received)}</span>{incBadge}</span></div>
         {remaining > 0 && <div className="flex justify-between items-center"><span className="text-amber-400">Фактурирано, чака плащане</span><span className="flex items-center"><span className="font-mono text-amber-400">{fmt(remaining)}</span>{incBadge}</span></div>}
       </div>
+
+      {(advReceived > 0 || advOffset > 0) && (
+        <>
+          <p className={`${sectionTitle} mt-3`}>Аванси (проформи)</p>
+          <div className="space-y-1 text-xs" data-testid="finance-card-advances">
+            <div className="flex justify-between items-center"><span className="text-gray-400">Получен аванс</span><span className="flex items-center"><span className="font-mono text-emerald-400" data-testid="finance-card-advance-received">{fmt(advReceived)}</span>{incBadge}</span></div>
+            <div className="flex justify-between items-center"><span className="text-gray-400">Прихванат аванс</span><span className="flex items-center"><span className="font-mono text-white" data-testid="finance-card-advance-offset">{fmt(advOffset)}</span>{incBadge}</span></div>
+            <div className="flex justify-between items-center"><span className="text-gray-400">Неприхванат остатък</span><span className="flex items-center"><span className={`font-mono ${advUnoffset > 0 ? "text-amber-400" : "text-white"}`} data-testid="finance-card-advance-unoffset">{fmt(advUnoffset)}</span>{incBadge}</span></div>
+          </div>
+        </>
+      )}
 
       <p className={`${sectionTitle} mt-3`}>ДДС сметка</p>
       <div className="space-y-1 text-xs">

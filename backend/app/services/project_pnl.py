@@ -207,6 +207,10 @@ async def compute_project_pnl(org_id: str, project_id: str) -> dict:
             "awaiting_payment_net": _rec["awaiting_payment_net"],
             "awaiting_payment_gross": _rec["awaiting_payment_gross"],
             "advance_net": _rec["advance_net"],
+            # FIX-INV-01 (FLOW-008 §Аванси): получен / прихванат / неприхванат аванс (с ДДС)
+            "advance_received_gross": _rec["advance_received_gross"],
+            "advance_offset_gross": _rec["advance_offset_gross"],
+            "advance_unoffset_gross": _rec["advance_unoffset_gross"],
             "refunded_net": _rec["refunded_net"],
             "revenue_basis": _rec["revenue_basis"],
             "revenue_label": REVENUE_LABEL,

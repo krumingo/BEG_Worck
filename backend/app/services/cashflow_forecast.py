@@ -21,7 +21,8 @@ async def build_cashflow_forecast(org_id: str, days: int = 30, start_date: str =
         {"org_id": org_id, "status": {"$in": ["Sent", "PartiallyPaid"]}, "direction": "Issued"},
         # WH81-03: incoming money = sales (Issued) invoices only
         {"_id": 0, "id": 1, "invoice_number": 1, "counterparty_name": 1,
-         "project_id": 1, "due_date": 1, "total": 1, "paid_amount": 1},
+         "project_id": 1, "due_date": 1, "total": 1, "paid_amount": 1,
+         "advance_offset_amount": 1},
     ).to_list(500)
 
     incoming_items = []
@@ -29,7 +30,9 @@ async def build_cashflow_forecast(org_id: str, days: int = 30, start_date: str =
     incoming_by_date = {}
 
     for inv in invoices:
-        unpaid = round((inv.get("total", 0) or 0) - (inv.get("paid_amount", 0) or 0), 2)
+        # FIX-INV-01: a paid proforma advance offset against the invoice is not due
+        from app.services.advance_offset import amount_due
+        unpaid = amount_due(inv)
         if unpaid <= 0:
             continue
         due = inv.get("due_date", "")
