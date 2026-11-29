@@ -1,5 +1,5 @@
 /**
- * FIX-WH-02 (Р126) — the office inbox item („чака фактура“ / „това ли е?“) and the
+ * FIX-WH-02 (Р126/Р128) — the office inbox item („чака цена от документ“ / „това ли е?“) and the
  * technician's check: each decision is sent with an Idempotency-Key, a retry of the
  * same decision reuses it, and the technician sees no money.
  */
@@ -25,7 +25,7 @@ import { toast as mockToast } from "sonner";
 const INBOX = {
   receipts: [{
     movement_id: "mv-1", project_id: "p1", material_name: "Лепило", qty: 40, unit: "bag",
-    value: 511.2, held_value: 511.2, status_label: "това ли е?",
+    status_label: "това ли е?",
     candidate_line_ids: ["il-1"],
     candidates: [{ id: "il-1", description: "Лепило", qty: 40, unit: "bag", line_total_ex_vat: 511.2 }],
   }],
@@ -49,6 +49,9 @@ test("office: the receipt shows „това ли е?“ and links the candidate 
   render(<MaterialMatchingPage />);
   expect(await screen.findByTestId("status-label")).toHaveTextContent("това ли е?");
   expect(screen.getByTestId("candidate-question")).toHaveTextContent("Лепило");
+  // Р128: the site receipt shows no price and no cost
+  expect(screen.getByTestId("receipt-mv-1")).not.toHaveTextContent("511");
+  expect(screen.getByTestId("no-cost-note")).toHaveTextContent("Не е разход");
   expect(screen.getByTestId("flag-il-9")).toHaveTextContent("За обект Б");
   fireEvent.click(screen.getByTestId("open-resolve"));
   fireEvent.click(screen.getByTestId("resolve-submit"));

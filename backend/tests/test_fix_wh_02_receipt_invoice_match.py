@@ -1,10 +1,15 @@
 """
-FIX-WH-02 — Р126 (Крум 29.11.2026; SKLAD-02): goods received on the site and
-the invoice in the office confirm each other; the cost counts ONCE.
+FIX-WH-02 — Р126 / Р127 / Р128 (Крум 29.11.2026; SKLAD-02): goods received on
+the site and the documents in the office confirm each other; the cost comes only
+from a document, once.
+
+Р128: „на обект каквото и да дойде — НЕ СЕ ПИШЕ ЗА РАЗХОД — сигнализира се към
+офиса, че е дошло количество, към което трябва да се закачи от документ цена".
 
 Before (6b04b568, 5C-C26 „no link = two lots, summed"): a site receipt of 40
 bags × 12,78 € without the invoice line + the invoice line of the same 40 bags
-allocated to the project = 1 022,40 €. After: 511,20 €.
+allocated to the project = 1 022,40 €. After: the receipt alone 0 € (a signal
+to the office), with the invoice 511,20 € (the invoice, once).
 
 Real Mongo replica set (canonical warehouse fixture):
 
@@ -22,7 +27,9 @@ from app.services.warehouse_movements import CanonicalAction
 from tests.test_warehouse_canonical_c22_all_reports_cutover import (
     PRJ, PROJECT, T, T2, WH, _all_reports, _patch_dbs, _seed,
 )
-from tests.test_warehouse_canonical_c25_cost_at_accept_transit import SUP, _Run
+from tests.test_warehouse_canonical_c25_cost_at_accept_transit import (
+    PROJECT_B, PRJ_B, SUP, WH_Q, _Run,
+)
 
 pytest_plugins = ["tests.warehouse_canonical_conftest"]
 
@@ -98,61 +105,129 @@ async def _events(db, action):
     return await db.audit_events.count_documents({"action": action})
 
 
-# ═══════════════════════════════ the 40 bags example (Р126) ═══════════════════════════════
+# ═══════════════════════════════ Р128: a site receipt is quantity only ═══════════════════════════════
 
-async def test_40_bags_site_receipt_plus_invoice_is_511_not_1022(
+async def test_40_bags_site_receipt_is_zero_cost_and_a_signal_then_invoice_511(
         canonical_mongo_db, allow_always_gate, monkeypatch):
-    """40 × 12,78 € received on site without the invoice line, then the
-    invoice line of the 40 bags allocated to the project → 511,20 € on every
-    project report (6b04b568: 1 022,40 €). The office is asked „това ли е?"."""
+    """40 × 12,78 € received on site without a document → 0 € on every project
+    report and a signal to the office („чака цена от документ", quantity, item,
+    project, no price). Then the invoice line of the 40 bags → 511,20 €, once
+    (6b04b568: 1 022,40 €); the office is asked „това ли е?"."""
     client, db = canonical_mongo_db
     await _prepare(monkeypatch, db)
     run = _Run(client, allow_always_gate, db)
     rec = await _site_receipt(run)
 
     cost = await run.cost()
-    assert cost["total_cost"] == pytest.approx(511.20)
-    assert cost["provisional_cost"] == pytest.approx(511.20)
-    [state] = cost["provisional_receipts"]
-    assert state["status_label"] == "чака фактура"
-    assert [ln for ln in cost["lines"] if ln.get("provisional")][0]["status_label"] == "чака фактура"
+    assert cost["total_cost"] == 0
+    assert cost["site_receipt_qty"] == pytest.approx(40)
+    [line] = [ln for ln in cost["lines"] if ln.get("movement_id") == rec.movement_id]
+    assert line["value"] == 0 and line["quantity_only"] is True
+    assert line["status_label"] == "чака цена от документ"
+    [state] = cost["site_receipts"]
+    assert state["status_label"] == "чака цена от документ"
+    assert state["qty"] == 40 and state["unit"] == "bag" and state["project_id"] == PROJECT
+    assert not {"value", "unit_value", "total_value", "held_value"} & set(state)
+    _everywhere(await _all_reports(), 0.0)
 
     await _line(db)
     cost = await run.cost()
     assert cost["total_cost"] == pytest.approx(511.20)
     assert cost["invoice_cost"] == pytest.approx(511.20)
-    assert cost["provisional_held_cost"] == pytest.approx(511.20)
-    assert cost["provisional_cost"] == pytest.approx(0.0)
-    [state] = cost["provisional_receipts"]
+    [state] = cost["site_receipts"]
     assert state["status_label"] == "това ли е?"
     assert state["candidate_line_ids"] == [LINE]
     _everywhere(await _all_reports(), 511.20)
 
     inbox = await _r126().office_inbox(run.tenant_data, T)
-    assert [e["movement_id"] for e in inbox["receipts"]] == [rec.movement_id]
-    assert [c["id"] for c in inbox["receipts"][0]["candidates"]] == [LINE]
+    [item] = inbox["receipts"]
+    assert item["movement_id"] == rec.movement_id
+    assert [c["id"] for c in item["candidates"]] == [LINE]
+    # no price from the receipt (the candidates are documents: their price is fine)
+    receipt_part = repr({k: v for k, v in item.items() if k != "candidates"})
+    assert "12.78" not in receipt_part and "511.2" not in receipt_part
+
+
+async def test_forbidden_site_receipt_price_never_reaches_project_cost(
+        canonical_mongo_db, allow_always_gate, monkeypatch):
+    """A site receipt at 999,99 €/bag; part consumed, part written off („фира"),
+    part returned to the warehouse and accepted there, part moved to another
+    project and accepted there. Not one cent of the receipt price is project
+    cost anywhere — on either project, on any report, in „фира", in the
+    package allocation."""
+    client, db = canonical_mongo_db
+    await _prepare(monkeypatch, db)
+    await db.projects.insert_one({"id": PROJECT_B, "org_id": T, "code": "PB", "name": "PB",
+                                  "status": "Active"})
+    run = _Run(client, allow_always_gate, db)
+    await _site_receipt(run, qty="40", price="999.99")
+    await run.consume("10")
+    await run.write_off("2")
+    ret = await run.return_to_warehouse("5")
+    await run.accept(ret, "5", dest=WH_Q, project=None)
+    tr = await run.transfer_to_project("4")
+    await run.accept(tr, "4", dest=PRJ_B, project=PROJECT_B)
+    for pid in (PROJECT, PROJECT_B):
+        cost = await run.cost(pid)
+        assert cost["total_cost"] == 0, (pid, cost["total_cost"])
+        assert cost["waste_cost"] == 0 and cost["returned_cost"] == 0
+        assert cost["accepted_cost"] == 0 and cost["consumed_value"] == 0
+        assert all((ln["value"] or 0) == 0 for ln in cost["lines"]), cost["lines"]
+        assert all((ln["value"] or 0) == 0 for ln in cost["package_lines"])
+    _everywhere(await _all_reports(), 0.0)
+
+
+async def test_forbidden_legacy_priced_direct_delivery_is_not_counted(
+        canonical_mongo_db, allow_always_gate, monkeypatch):
+    """A legacy direct-delivery receipt on the project carrying unit_price /
+    total_value (projection rows written before Р128, with and without the
+    ``direct_delivery`` flag) is not counted."""
+    client, db = canonical_mongo_db
+    await _prepare(monkeypatch, db)
+    run = _Run(client, allow_always_gate, db)
+    for mid, flag in (("mv-legacy-dd-1", True), ("mv-legacy-dd-2", None)):
+        await db.warehouse_transactions.insert_one({
+            "movement_id": mid, "tenant_id": T, "org_id": T,
+            "action": "receive_from_supplier_to_project", "project_id": PROJECT,
+            "item_id": "item_c22", "unit": "bag", "quantity": "20", "unit_value": "25",
+            "unit_price": 25, "total_value": "500", "recorded_at": "2026-11-10T08:00:00+00:00",
+            "invoice_line_id": None})
+        row = {"id": "me_" + mid, "org_id": T, "tenant_id": T, "project_id": PROJECT,
+               "projection_source": "canonical_warehouse_service", "movement_id": mid,
+               "movement_kind": "accept", "cost_recognized": True, "item_id": "item_c22",
+               "unit": "bag", "quantity": "20", "unit_value": "25", "total_value": "500",
+               "movement_value": "500", "recorded_at": "2026-11-10T08:00:00+00:00"}
+        if flag:
+            row["direct_delivery"] = True
+        await db.material_entries.insert_one(row)
+    cost = await run.cost()
+    assert cost["total_cost"] == 0
+    assert {e["movement_id"] for e in cost["site_receipts"]} == {"mv-legacy-dd-1",
+                                                                   "mv-legacy-dd-2"}
+    _everywhere(await _all_reports(), 0.0)
 
 
 # ═══════════════════════════════ (а) the three office resolutions ═══════════════════════════════
 
 async def test_resolution_link_to_invoice_line_cost_is_the_invoice_once(
         canonical_mongo_db, allow_always_gate, monkeypatch):
-    """Keeper price 13,00 € (Р32) × 40 = 520 €; the invoice says 511,20 €.
-    Linking replaces the provisional cost: 511,20 € (the invoice), once. The
-    line is then locked like a canonical link (FG-109) and a later canonical
-    receipt of the same line is refused (fully linked)."""
+    """Keeper price 13,00 € on site (ignored, Р128); the invoice says 511,20 €.
+    The link closes the signal; the cost is the invoice, once. The line is
+    then locked like a canonical link (FG-109) and a later canonical receipt
+    of the same line is refused (fully linked)."""
     client, db = canonical_mongo_db
     await _prepare(monkeypatch, db)
     run = _Run(client, allow_always_gate, db)
     rec = await _site_receipt(run, price="13")
     await _line(db)
+    assert (await run.cost())["total_cost"] == pytest.approx(511.20)
     out = await _r126().resolve_receipt(OFFICE, _key(), rec.movement_id,
                                         {"kind": "invoice_line", "invoice_line_id": LINE})
     assert out["resolution"]["kind"] == "invoice_line"
+    assert "provisional_value" not in out["resolution"]
     cost = await run.cost()
     assert cost["total_cost"] == pytest.approx(511.20)
-    assert cost["provisional_replaced_cost"] == pytest.approx(520.0)
-    assert cost["provisional_receipts"][0]["status"] == "resolved_invoice_line"
+    assert cost["site_receipts"][0]["status"] == "resolved_invoice_line"
     _everywhere(await _all_reports(), 511.20)
     assert await _events(db, "material.site_receipt.resolve") == 1
 
@@ -168,12 +243,30 @@ async def test_resolution_link_to_invoice_line_cost_is_the_invoice_once(
     assert (await _r126().technician_tasks(run.tenant_data, TECH))["tasks"] == []
 
 
+async def test_canonically_linked_site_receipt_counts_the_invoice_once(
+        canonical_mongo_db, allow_always_gate, monkeypatch):
+    """A site receipt that names the invoice line at entry: the cost is the
+    invoice line, once (5C-C26 counted the receipt and excluded the line;
+    Р128 counts the document)."""
+    client, db = canonical_mongo_db
+    await _prepare(monkeypatch, db)
+    run = _Run(client, allow_always_gate, db)
+    await _line(db)
+    await _site_receipt(run, invoice_line_id=LINE)
+    cost = await run.cost()
+    assert cost["total_cost"] == pytest.approx(511.20)
+    assert cost["invoice_cost"] == pytest.approx(511.20)
+    assert cost["invoice_linked_excluded_cost"] == 0
+    assert cost["site_receipts"] == []                  # linked: no signal
+    _everywhere(await _all_reports(), 511.20)
+
+
 async def test_resolution_warehouse_issue_cost_is_the_warehouse_once(
         canonical_mongo_db, allow_always_gate, monkeypatch):
-    """The 40 bags came from the company warehouse (10 € FIFO): the canonical
-    acceptance on the project is 400 €; the site also recorded them as a
-    supplier receipt (511,20 €) → 911,20 € while pending; marked as the
-    warehouse issue → 400 €, once."""
+    """The 40 bags came from the company warehouse (10 € FIFO, Р32 price):
+    the canonical acceptance on the project is 400 €; the site also recorded
+    them as a supplier receipt → still 400 € (the receipt is 0); the office
+    points to the acceptance (Р127) → 400 €, once."""
     client, db = canonical_mongo_db
     await _prepare(monkeypatch, db)
     run = _Run(client, allow_always_gate, db)
@@ -181,26 +274,48 @@ async def test_resolution_warehouse_issue_cost_is_the_warehouse_once(
     disp = await run.dispatch("40")
     acc = await run.accept(disp, "40")
     rec = await _site_receipt(run)
-    assert (await run.cost())["total_cost"] == pytest.approx(911.20)
-    with pytest.raises(Exception) as bad:              # a receipt is not a warehouse issue
-        await _r126().resolve_receipt(OFFICE, _key(), rec.movement_id,
-                                      {"kind": "warehouse_issue",
-                                       "warehouse_movement_id": rec.movement_id})
-    assert bad.value.detail["error_code"] == "NOT_A_WAREHOUSE_ISSUE"
+    assert (await run.cost())["total_cost"] == pytest.approx(400.0)
     await _r126().resolve_receipt(OFFICE, _key(), rec.movement_id,
                                   {"kind": "warehouse_issue",
                                    "warehouse_movement_id": acc.movement_id})
     cost = await run.cost()
     assert cost["total_cost"] == pytest.approx(400.0)
-    assert cost["provisional_receipts"][0]["status"] == "resolved_warehouse_issue"
+    assert cost["site_receipts"][0]["status"] == "resolved_warehouse_issue"
     _everywhere(await _all_reports(), 400.0)
 
 
-async def test_resolution_other_explanation_keeps_the_receipt_audited(
+async def test_resolution_warehouse_issue_only_points_to_an_existing_one(
         canonical_mongo_db, allow_always_gate, monkeypatch):
-    """Other explanation (free text): the receipt stays the cost at the keeper's
-    price, no longer „чака фактура"; the text is in the AuditEvent. Without a
-    text → 400, nothing written."""
+    """Р127 „само сочи": without a recorded warehouse issue → 422 „първо запиши
+    изписването"; nothing is written — no resolution, no warehouse movement."""
+    client, db = canonical_mongo_db
+    await _prepare(monkeypatch, db)
+    run = _Run(client, allow_always_gate, db)
+    rec = await _site_receipt(run)
+    ledger_before = await db.warehouse_transactions.count_documents({})
+    for wh_mid in (rec.movement_id, "mv-does-not-exist"):
+        with pytest.raises(Exception) as bad:
+            await _r126().resolve_receipt(OFFICE, _key(), rec.movement_id,
+                                          {"kind": "warehouse_issue",
+                                           "warehouse_movement_id": wh_mid})
+        assert bad.value.status_code == 422
+        assert bad.value.detail["error_code"] == "NOT_A_WAREHOUSE_ISSUE"
+        assert "първо запиши изписването" in bad.value.detail["message"]
+    with pytest.raises(Exception) as bad:
+        await _r126().resolve_receipt(OFFICE, _key(), rec.movement_id,
+                                      {"kind": "warehouse_issue"})
+    assert bad.value.detail["error_code"] == "WAREHOUSE_MOVEMENT_REQUIRED"
+    assert await db.warehouse_transactions.count_documents({}) == ledger_before
+    assert await db.site_receipt_resolutions.count_documents({}) == 0
+    assert (await run.cost())["total_cost"] == 0
+
+
+async def test_resolution_other_explanation_creates_no_cost(
+        canonical_mongo_db, allow_always_gate, monkeypatch):
+    """Other explanation (free text): closes the signal, creates no cost —
+    with an invoice line of the project present the cost is that invoice
+    only (511,20 €, not 1 022,40 €); the text is in the AuditEvent. Without
+    a text → 400, nothing written."""
     client, db = canonical_mongo_db
     await _prepare(monkeypatch, db)
     run = _Run(client, allow_always_gate, db)
@@ -211,18 +326,23 @@ async def test_resolution_other_explanation_keeps_the_receipt_audited(
     await _r126().resolve_receipt(OFFICE, _key(), rec.movement_id,
                                   {"kind": "other", "explanation": "Платено в брой от шофьора"})
     cost = await run.cost()
+    assert cost["total_cost"] == 0
+    assert cost["site_receipts"][0]["status"] == "resolved_other"
+    await _line(db)
+    cost = await run.cost()
     assert cost["total_cost"] == pytest.approx(511.20)
-    assert cost["provisional_cost"] == 0
-    assert cost["provisional_receipts"][0]["status"] == "resolved_other"
+    _everywhere(await _all_reports(), 511.20)
     ev = await db.audit_events.find_one({"action": "material.site_receipt.resolve"})
     assert ev["reason"] == "Платено в брой от шофьора"
     assert ev["entity_id"] == rec.movement_id
+    assert (await _r126().office_inbox(run.tenant_data, T))["receipts"] == []
 
 
 async def test_resolution_is_corrected_never_edited(
         canonical_mongo_db, allow_always_gate, monkeypatch):
     """A second decision without naming the current one → 409; a correction
-    (reason + corrects_resolution_id) is a NEW record; the first stays."""
+    (reason + corrects_resolution_id) is a NEW record; the first stays. The
+    cost is the invoice throughout (511,20 €)."""
     client, db = canonical_mongo_db
     await _prepare(monkeypatch, db)
     run = _Run(client, allow_always_gate, db)
@@ -230,7 +350,7 @@ async def test_resolution_is_corrected_never_edited(
     await _line(db)
     first = await _r126().resolve_receipt(OFFICE, _key(), rec.movement_id,
                                           {"kind": "other", "explanation": "грешка"})
-    assert (await run.cost())["total_cost"] == pytest.approx(1022.40)  # office: not that line
+    assert (await run.cost())["total_cost"] == pytest.approx(511.20)
     with pytest.raises(Exception) as exc:
         await _r126().resolve_receipt(OFFICE, _key(), rec.movement_id,
                                       {"kind": "invoice_line", "invoice_line_id": LINE})
@@ -245,6 +365,7 @@ async def test_resolution_is_corrected_never_edited(
         "corrects_resolution_id": first["resolution"]["id"]})
     assert await db.site_receipt_resolutions.count_documents({}) == 2
     assert (await run.cost())["total_cost"] == pytest.approx(511.20)
+    assert (await run.cost())["site_receipts"][0]["status"] == "resolved_invoice_line"
 
 
 async def test_repeated_request_is_idempotent(

@@ -115,7 +115,7 @@ def test_office_resolves_once_key_required_and_replayed(monkeypatch, mode, who):
         assert r.status_code == 428, r.text
         inbox = (await c.get("/api/material-matching/office-inbox", headers=hdr(who))).json()
         assert [e["movement_id"] for e in inbox["receipts"]] == [MID]
-        assert inbox["receipts"][0]["status_label"] == "чака фактура"
+        assert inbox["receipts"][0]["status_label"] == "чака цена от документ"
         r1 = await c.post(RESOLVE, json=OTHER, headers=hdr(who, key="k-1"))
         r2 = await c.post(RESOLVE, json=OTHER, headers=hdr(who, key="k-1"))
         assert r1.status_code == r2.status_code == 200, (r1.text, r2.text)

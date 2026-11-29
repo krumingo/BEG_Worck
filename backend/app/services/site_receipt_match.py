@@ -1,32 +1,35 @@
 """
-FIX-WH-02 — Р126 (Крум, 29.11.2026; SKLAD-02): goods received on the site and
-the office invoice confirm each other, and the cost is counted ONCE.
+FIX-WH-02 — Р126 / Р127 / Р128 (Крум, 29.11.2026; SKLAD-02): goods received on
+the site and the documents in the office confirm each other; the cost comes
+ONLY from a document, once.
 
-Replaces the 5C-C26 rule „no link = two lots, summed" for a site receipt
-(``receive_from_supplier_to_project``) that carries no invoice line.
+Р128 (Крум: „на обект каквото и да дойде — НЕ СЕ ПИШЕ ЗА РАЗХОД — сигнализира
+се към офиса, че е дошло количество, към което трябва да се закачи от документ
+цена"): a site receipt (``receive_from_supplier_to_project``) records QUANTITY
+ONLY — 0 in project cost, linked or not (``canonical_material_cost``). Cost
+comes from an invoice line allocated to the project, or from a warehouse issue
+valued by the documented warehouse acceptance (FIFO, Р17; Р32 unchanged).
 
-(а) A site receipt WITHOUT an invoice line is a PROVISIONAL cost, shown as
-    „чака фактура", and an item in the office inbox („търси се фактура за тази
-    стока"). The office resolves it with ONE of:
-      * ``invoice_line``    — link it to an invoice line allocated to the same
-                              project: the cost is the invoice's, once
-                              (CLAUDE.md §7); the provisional value is replaced;
-      * ``warehouse_issue`` — it was an issue from the company warehouse: name
-                              the canonical acceptance of that issue on the
-                              project; the cost is that acceptance's (FIFO,
-                              Р17), once; the provisional value is replaced;
-      * ``other``           — another explanation (free text, audited): the
-                              receipt stays the cost at the keeper's price
-                              (Р32).
-    Until resolved, the provisional cost is NOT added on top of an invoice
-    line for the same material on the same project: that quantity is held out
-    of the cost (the invoice counts) and the office is asked „това ли е?".
+(а) A site receipt WITHOUT an invoice line is a signal for the office:
+    „дошло е количество, закачи цена от документ" (quantity, item, project —
+    no price from the receipt), status „чака цена от документ"; with a
+    matching invoice line of the project the office is asked „това ли е?".
+    The office closes it with ONE of:
+      * ``invoice_line``    — the invoice line allocated to the same project
+                              is the cost, once (it counts by itself; the
+                              FG-109 lock applies to the line);
+      * ``warehouse_issue`` — Р127 „само сочи": name the EXISTING canonical
+                              acceptance of a warehouse issue on the project;
+                              its documented FIFO value is the cost. Without
+                              one → 422 „първо запиши изписването"; nothing is
+                              written to the warehouse from here;
+      * ``other``           — another explanation (free text, audited): no
+                              cost is created.
 
 (б) An office invoice line allocated to a project with NO site receipt for it
     is a task for the project's technician (a SiteManager / Technician member
     of the project): confirm the materials are for this object. „Не са за този
-    обект" raises a visible flag for the office. A check moves no money and no
-    cost.
+    обект" raises a visible flag for the office. A check moves no money.
 
 Source of truth (nothing is duplicated):
   * the receipts are the canonical ledger rows; the invoice lines are
@@ -49,8 +52,8 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from app.db import db
 
-RULE = "R126_site_receipt_invoice_match"
-PENDING_LABEL = "чака фактура"
+RULE = "R128_site_receipt_document_price"
+PENDING_LABEL = "чака цена от документ"
 QUESTION_LABEL = "това ли е?"
 
 RESOLUTIONS = "site_receipt_resolutions"
@@ -124,20 +127,13 @@ async def site_receipts(tenant, org_id: str, *, project_id: Optional[str] = None
         flt["movement_id"] = movement_id
     cursor = tenant.warehouse_transactions.find(
         flt, {"_id": 0, "movement_id": 1, "project_id": 1, "item_id": 1, "unit": 1,
-              "quantity": 1, "unit_value": 1, "total_value": 1, "recorded_at": 1,
+              "quantity": 1, "recorded_at": 1,
               "ledger_sequence": 1, "notes": 1, "actor_id": 1, "confirmed_by": 1},
         **_kw(session))
     rows = [r async for r in cursor]
     rows.sort(key=lambda r: (r.get("recorded_at") or "", r.get("ledger_sequence") or 0,
                              r.get("movement_id") or ""))
     return rows
-
-
-def receipt_value(row: dict) -> float:
-    total = _f(row.get("total_value"))
-    if total is not None:
-        return total
-    return (_f(row.get("quantity")) or 0.0) * (_f(row.get("unit_value")) or 0.0)
 
 
 def _current(docs: Iterable[dict], key: str) -> Dict[str, dict]:
@@ -234,22 +230,18 @@ def _mine(line: dict, project_id: str) -> Tuple[float, bool]:
     return sum(a["qty"] for a in mine), True
 
 
-async def cost_adjustments(tenant, org_id: str, project_id: str, inv_rows: List[dict],
-                           splits: Dict[str, dict]) -> Dict[str, Any]:
-    """Р126 — the adjustment lines of ``project_material_cost`` and the state
-    of every unlinked site receipt of the project (pure read)."""
-    from app.services.canonical_material_cost import (
-        canonical_moment, is_subcontract_line, period_of,
-    )
+async def receipts_state(tenant, org_id: str, project_id: str, inv_rows: List[dict],
+                         splits: Dict[str, dict]) -> Dict[str, Any]:
+    """Р128 — the office signal state of every unlinked site receipt of the
+    project (pure read, NO money: quantity, item, project, candidates)."""
+    from app.services.canonical_material_cost import is_subcontract_line
     receipts = await site_receipts(tenant, org_id, project_id=project_id)
     heads = await current_resolutions(tenant, org_id, [r["movement_id"] for r in receipts])
     names = await receipt_names(tenant, org_id, [r.get("item_id") for r in receipts],
                                 project_id)
     links = await resolution_links(tenant, org_id, [r.get("id") for r in inv_rows])
-
-    # Free quantity of each counted material invoice line of THIS project that
-    # a pending receipt may be the same lot of: what Path B counts, minus what
-    # a resolution already linked to it.
+    # Quantity of each material invoice line of THIS project not yet linked
+    # by a resolution: what a pending receipt may be the document of.
     free: Dict[str, float] = {}
     line_by_id: Dict[str, dict] = {}
     for il in inv_rows:
@@ -263,72 +255,44 @@ async def cost_adjustments(tenant, org_id: str, project_id: str, inv_rows: List[
         if qty > _EPS:
             free[lid] = qty
             line_by_id[lid] = il
-
-    lines: List[dict] = []
     state: List[dict] = []
-    replaced = held = provisional = 0.0
     for r in receipts:
         mid = r["movement_id"]
         qty = _f(r.get("quantity")) or 0.0
-        value = receipt_value(r)
-        unit_value = value / qty if qty else 0.0
         head = heads.get(mid)
-        at = canonical_moment(r)
         row_names = names.get(r.get("item_id")) or [r.get("item_id")]
         entry = {"movement_id": mid, "project_id": project_id, "item_id": r.get("item_id"),
                  "material_name": row_names[0], "qty": qty, "unit": r.get("unit"),
-                 "value": round(value, 2), "recorded_at": r.get("recorded_at"),
-                 "resolution": head, "candidate_line_ids": [], "held_value": 0.0}
-        base = {"source": "r126_match", "waste": False, "item_id": r.get("item_id"),
-                "unit": r.get("unit"), "material_name": entry["material_name"],
-                "package_id": None, "at": at, "period": period_of(at), "ref": mid,
-                "movement_id": mid}
-        if head and head.get("kind") in (KIND_INVOICE_LINE, KIND_WAREHOUSE_ISSUE):
-            # The provisional cost is REPLACED by the invoice line / the
-            # warehouse issue's acceptance, which already count.
-            entry.update(status="resolved_" + head["kind"], status_label=(
-                "вързано с фактура" if head["kind"] == KIND_INVOICE_LINE
-                else "изписване от склада"))
-            lines.append(dict(base, kind="provisional_replaced", value=-round(value, 4),
-                              qty=-qty, resolution_id=head.get("id")))
-            replaced += value
-        elif head and head.get("kind") == KIND_OTHER:
-            entry.update(status="resolved_other", status_label="друго обяснение")
+                 "recorded_at": r.get("recorded_at"), "resolution": head,
+                 "candidate_line_ids": []}
+        if head and head.get("kind") in KINDS:
+            entry.update(status="resolved_" + head["kind"], status_label={
+                KIND_INVOICE_LINE: "цена от фактура",
+                KIND_WAREHOUSE_ISSUE: "изписване от склада",
+                KIND_OTHER: "друго обяснение"}[head["kind"]])
         else:
             cands = [lid for lid, il in line_by_id.items()
                      if free.get(lid, 0) > _EPS and units_match(il.get("unit"), r.get("unit"))
                      and any(names_match(n, il.get("description")) for n in row_names)]
-            take_total = 0.0
+            left = qty
             for lid in cands:
-                if take_total >= qty - _EPS:
-                    break
-                take = min(free[lid], qty - take_total)
+                take = min(free[lid], left)
                 free[lid] -= take
-                take_total += take
+                left -= take
+                if left <= _EPS:
+                    break
             entry["candidate_line_ids"] = cands
-            held_value = take_total * unit_value
-            entry["held_value"] = round(held_value, 2)
-            entry["provisional_value"] = round(value - held_value, 2)
-            entry.update(status="pending", status_label=(
-                QUESTION_LABEL if cands else PENDING_LABEL))
-            if take_total > _EPS:
-                lines.append(dict(base, kind="provisional_held_for_invoice",
-                                  value=-round(held_value, 4), qty=-take_total,
-                                  candidate_line_ids=cands))
-                held += held_value
-            provisional += value - held_value
+            entry.update(status="pending",
+                         status_label=QUESTION_LABEL if cands else PENDING_LABEL)
         state.append(entry)
-    return {"lines": lines, "receipts": state,
-            "provisional_cost": round(provisional, 2),
-            "provisional_held_cost": round(held, 2),
-            "provisional_replaced_cost": round(replaced, 2),
+    return {"receipts": state,
             "pending_movement_ids": sorted(e["movement_id"] for e in state
                                            if e["status"] == "pending")}
 
 
 async def office_inbox(tenant, org_id: str) -> Dict[str, Any]:
-    """The office's open items: site receipts waiting for an invoice (with
-    the candidate lines — „това ли е?") and invoice lines a technician
+    """The office's open items: site receipts waiting for a price from a
+    document (with the candidate lines — „това ли е?") and invoice lines a technician
     marked „не са за този обект" (the current check, same allocation)."""
     from app.services.canonical_material_cost import project_material_cost
     project_ids = sorted({p for p in await tenant.warehouse_transactions.distinct(
@@ -337,7 +301,7 @@ async def office_inbox(tenant, org_id: str) -> Dict[str, Any]:
     receipts: List[dict] = []
     for pid in project_ids:
         cost = await project_material_cost(tenant, org_id, pid)
-        for e in cost.get("provisional_receipts") or []:
+        for e in cost.get("site_receipts") or []:
             if e["status"] == "pending":
                 receipts.append(e)
     line_ids = sorted({c for e in receipts for c in e["candidate_line_ids"]})
@@ -492,8 +456,8 @@ async def after_site_receipt(tenant, movement_id: str) -> int:
     name = (names.get(r.get("item_id")) or [r.get("item_id")])[0]
     return await notify(
         tenant, await _users(tenant, OFFICE_ROLES), ntype=NOTIFY_RECEIPT, subject=movement_id,
-        title="Търси се фактура за приета стока",
-        message="%s: %s %s — приети на обекта без фактура (%s)" % (
+        title="Дошло е количество — закачи цена от документ",
+        message="%s: %s %s — приети на обекта без документ за цена (%s)" % (
             r.get("project_id"), r.get("quantity"), r.get("unit"), name),
         data={"movement_id": movement_id, "project_id": r.get("project_id"),
               "link": "/material-matching"})
@@ -584,7 +548,8 @@ async def resolve_receipt(user: dict, key: str, movement_id: str, body: Dict[str
         raise _refuse(422, "INVOICE_LINE_REQUIRED", "Изберете ред от фактура")
     if kind == KIND_WAREHOUSE_ISSUE and not wh_mid:
         raise _refuse(422, "WAREHOUSE_MOVEMENT_REQUIRED",
-                      "Изберете приемането на обекта на изписването от склада")
+                      "Изберете приемането на обекта на изписването от склада — "
+                      "първо запиши изписването")
     fingerprint = {"movement_id": movement_id, "kind": kind, "invoice_line_id": line_id,
                    "warehouse_movement_id": wh_mid, "explanation": explanation,
                    "corrects_resolution_id": corrects, "reason": reason}
@@ -615,7 +580,7 @@ async def resolve_receipt(user: dict, key: str, movement_id: str, body: Dict[str
         doc: Dict[str, Any] = {
             "org_id": tenant.org_id, "movement_id": movement_id, "project_id": pid,
             "item_id": r.get("item_id"), "unit": r.get("unit"), "quantity": qty,
-            "provisional_value": round(receipt_value(r), 4), "kind": kind,
+            "kind": kind,
             "explanation": explanation, "reason": reason,
             "corrects_resolution_id": corrects, "resolved_by": user["id"],
             "resolved_at": lifecycle.now_iso(), "idempotency_key": key, "rule": RULE}
@@ -695,7 +660,8 @@ async def _check_warehouse_issue(tenant, receipt: dict, wh_mid: str, movement_id
     origin = (acc or {}).get("transit_origin") or {}
     if not acc or origin.get("action") != WAREHOUSE_DISPATCH:
         raise _refuse(422, "NOT_A_WAREHOUSE_ISSUE",
-                      "Посоченото движение не е прието изписване от склад")
+                      "Няма прието изписване от склада с този номер — първо запиши "
+                      "изписването")
     if acc.get("project_id") != receipt.get("project_id") or \
             acc.get("item_id") != receipt.get("item_id"):
         raise _refuse(422, "WAREHOUSE_ISSUE_MISMATCH",

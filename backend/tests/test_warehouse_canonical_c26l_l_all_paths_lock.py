@@ -205,9 +205,10 @@ async def test_wh55_l1_partial_in_another_unit_is_refused_up_front(
 
 async def test_fg108_legacy_over_link_counts_once_and_warns(
         canonical_mongo_db, allow_always_gate, monkeypatch):
-    """Data written before the fix (check bypassed): P counts the lot once
-    (the direct delivery's over-linked part is excluded), PATH_B_LINK_OVER_LINE
-    on P and on the integrity screen; live and after rebuild ×2."""
+    """Data written before the fix (check bypassed): P counts the lot once,
+    PATH_B_LINK_OVER_LINE on P and on the integrity screen; live and after
+    rebuild ×2. FIX-WH-02 / Р128: the direct delivery is quantity only, so no
+    exclusion line is needed (was: its over-linked 100 excluded)."""
     _, db, run, svc = await _prepare(canonical_mongo_db, allow_always_gate, monkeypatch, "enforce")
 
     async def _no_total(*a, **k):
@@ -221,7 +222,7 @@ async def test_fg108_legacy_over_link_counts_once_and_warns(
             await rebuild_from_ledger(db, tenant_id=T)
         cost = await run.cost(PROJECT)
         assert cost["total_cost"] == pytest.approx(100.0), i
-        assert cost["over_link_excluded_cost"] == pytest.approx(100.0)
+        assert cost["over_link_excluded_cost"] == 0
         assert [w["code"] for w in cost["path_b_warnings"]] == ["PATH_B_LINK_OVER_LINE"]
     warnings = await path_b_integrity_warnings(run.tenant_data, T)
     assert [(w["code"], w["project_id"]) for w in warnings] == [

@@ -1,10 +1,13 @@
 /**
- * FIX-WH-02 — Р126: стоката на обекта и фактурата в офиса се потвърждават взаимно.
+ * FIX-WH-02 — Р126 / Р127 / Р128: стоката на обекта и документите в офиса се
+ * потвърждават взаимно. Приемането на обекта е само количество — НЕ е разход (Р128);
+ * цената идва само от документ.
  *
- *  • Офис (Owner/Admin/Accountant): приемания на обекта без фактура („чака фактура“),
- *    въпрос „това ли е?“ при съвпадащ ред от фактура, и сигнали от техника
- *    „не са за този обект“. Решение: връзка с ред от фактура / изписване от склада /
- *    друго обяснение. Всяко решение носи Idempotency-Key и се записва в одита.
+ *  • Офис (Owner/Admin/Accountant): „дошло е количество, закачи цена от документ“
+ *    („чака цена от документ“) — количество, материал, обект, без цена; въпрос
+ *    „това ли е?“ при съвпадащ ред от фактура, и сигнали от техника „не са за този
+ *    обект“. Решение: ред от фактура / изписване от склада (само сочи съществуващо,
+ *    Р127) / друго обяснение. Всяко решение носи Idempotency-Key и се записва в одита.
  *  • Техник на обекта: редове от фактури към обекта без приемане — „потвърждавам“
  *    или „не са за този обект“. Без суми (R20).
  */
@@ -83,7 +86,7 @@ function ResolveForm({ receipt, onDone }) {
       )}
       {kind === "warehouse_issue" && (
         <input className="w-full border rounded px-2 py-1 bg-background"
-          placeholder="Номер на приемането на обекта на изписването от склада"
+          placeholder="Номер на приемането на обекта на изписването от склада (първо запиши изписването)"
           value={whMovement} onChange={(e) => setWhMovement(e.target.value)} data-testid="wh-input" />
       )}
       {kind === "other" && (
@@ -113,7 +116,7 @@ function OfficeInbox() {
   if (!data) return <p className="text-sm text-muted-foreground">Зареждане…</p>;
   return (
     <section className="space-y-3" data-testid="office-inbox">
-      <h2 className="text-lg font-semibold">Търси се фактура за приета стока</h2>
+      <h2 className="text-lg font-semibold">Дошло е количество — закачи цена от документ</h2>
       {data.receipts.length === 0 && <p className="text-sm text-muted-foreground" data-testid="inbox-empty">Няма чакащи приемания.</p>}
       {data.receipts.map((r) => (
         <div key={r.movement_id} className="p-3 rounded-lg border bg-card" data-testid={`receipt-${r.movement_id}`}>
@@ -124,7 +127,7 @@ function OfficeInbox() {
             </div>
             <span className="text-xs px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-600" data-testid="status-label">{r.status_label}</span>
           </div>
-          <p className="text-sm mt-1">Временен разход: {money(r.value)}{r.held_value > 0 && ` (не се добавя към фактурата: ${money(r.held_value)})`}</p>
+          <p className="text-sm mt-1" data-testid="no-cost-note">Не е разход, докато не се закачи цена от документ.</p>
           {r.candidates?.length > 0 && (
             <p className="text-sm mt-1" data-testid="candidate-question">Това ли е: {r.candidates.map((c) => `„${c.description}“ ${c.qty} ${c.unit}`).join(", ")}?</p>
           )}

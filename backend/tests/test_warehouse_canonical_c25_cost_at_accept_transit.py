@@ -258,8 +258,9 @@ async def test_fg17_pnl_has_no_max_and_matches_net_profit(
 async def test_fg17_invoice_line_linked_to_a_canonical_receipt_is_counted_once(
         canonical_mongo_db, allow_always_gate, monkeypatch):
     """A direct delivery that carries its invoice line (invoice_line_id) is the
-    same lot: counted once, through the canon; the invoice line is reported
-    as linked-excluded."""
+    same lot: counted once. FIX-WH-02 / Р128 (Крум 29.11.2026): the site
+    receipt is quantity only, the invoice line is the cost (was: through the
+    canon, the line linked-excluded)."""
     client, db = canonical_mongo_db
     _patch_dbs(monkeypatch, db)
     await _seed(db)
@@ -273,8 +274,8 @@ async def test_fg17_invoice_line_linked_to_a_canonical_receipt_is_counted_once(
               project_id=PROJECT, invoice_line_id="il-linked")
     cost = await run.cost()
     assert cost["total_cost"] == pytest.approx(30.0)
-    assert cost["invoice_cost"] == 0
-    assert cost["invoice_linked_excluded_cost"] == pytest.approx(30.0)
+    assert cost["invoice_cost"] == pytest.approx(30.0)
+    assert cost["invoice_linked_excluded_cost"] == 0
     project_level = _project_totals(await _all_reports())
     assert project_level == {k: pytest.approx(30.0) for k in project_level}
 
