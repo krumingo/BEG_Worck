@@ -43,9 +43,10 @@ rule is added silently, CLAUDE.md §14.5):
     (today the routes resolve the account and answer 404 with their own message);
   * DONE in step 2 (Р118/Р119): ``approval_policy`` + the approval store. Debts:
     P2-S2-D1 the store is a payment hook, not the W0-07 runtime (moves there with W0-07);
-    P2-S2-D2 an approval never expires; P2-S2-D3 the finance module's own reversals
-    (DELETE /finance/payments, allocation cancel) do not check the limit yet (Р119 asks
-    it of every reversal; not in the step 2 brief — question to Krum);
+    P2-S2-D2 an approval never expires; P2-S2-D3 CLOSED (Р119): DELETE /finance/payments
+    and the allocation cancel that reverses a payment check the limit too;
+    Р131: a partly deducted subcontractor advance is reversed for its undeducted part
+    (:func:`reverse_payment_part`);
     P2-S2-D4 an interrupted advance reversal keeps the advance held (not deductible,
     still counted as taken) until the SAME key is sent again; no sweeper;
     P2-S2-D5 no screen for the limit / the approvals (FIXES_2026-11-16 Q5: separate step);
@@ -89,6 +90,7 @@ EVENT_TRANSFER_RECORDED = "finance.transfer.recorded"
 EVENT_PAYMENT_ALLOCATED = "finance.payment.allocated"
 EVENT_ALLOCATION_CANCELLED = "finance.allocation.cancelled"
 EVENT_PAYMENT_REVERSED = "finance.payment.reversed"
+EVENT_PAYMENT_PARTIALLY_REVERSED = "finance.payment.partially_reversed"
 
 #: The two collections only this module writes.
 LEDGER_COLLECTIONS = ("finance_payments", "payment_allocations")
@@ -147,6 +149,11 @@ def allocation_id(org_id: str, payment_id: str, idempotency_key: str, index: int
 def reversal_id(payment_id: str) -> str:
     """Deterministic id of THE reversal row of a payment — at most one per original."""
     return str(uuid.uuid5(uuid.NAMESPACE_URL, "beg-payment-reversal:%s" % payment_id))
+
+
+def partial_reversal_id(payment_id: str) -> str:
+    """Deterministic id of THE partial-reversal row of a payment (Р131) — at most one."""
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, "beg-payment-partial-reversal:%s" % payment_id))
 
 
 def _now() -> str:
@@ -500,14 +507,75 @@ async def reverse_payment(ctx: PaymentContext, payment_id: str, reason: str,
     if approval_id:
         change["reversal_approval_id"] = approval_id
     original = await tenant.finance_payments.find_one_and_update(
-        active_payments({"id": payment_id}), {"$set": change},
-        return_document=ReturnDocument.AFTER)
+        active_payments({"id": payment_id, "partial_reversal_payment_id": {"$exists": False}}),
+        {"$set": change}, return_document=ReturnDocument.AFTER)
     if not original:
         return None
     original.pop("_id", None)
     await ctx.steps.write_reversal_row(ctx, original, now)
     await ctx.steps.record_reversal_event(ctx, original, idempotency_key)
     return {"payment_id": payment_id, "reversal_payment_id": rev_id}
+
+
+async def reverse_payment_part(ctx: PaymentContext, payment_id: str, amount: float, reason: str,
+                               idempotency_key: Optional[str], *, owner_module: str,
+                               approval_id: Optional[str] = None) -> dict:
+    """Р131 (Krum, Q78): reverse PART of one active payment — the subcontractor advance of
+    which some was already deducted on acts. The original stays counted (the deducted part
+    was really paid) and is marked ``partially_reversed_amount`` (never edited otherwise);
+    ONE counted row in the opposite direction for ``amount`` is added (its id derived from
+    the original: at most one), + ONE canonical event. A retry of an interrupted call
+    completes the row and the event, each exactly once, with the amount stored on the
+    original. Only the owning module calls it (``owner_module`` == the row's module); a
+    finance caller is refused as for a full reversal (FG-45)."""
+    from pymongo import ReturnDocument
+    tenant = ctx.tenant
+    row = await tenant.finance_payments.get(payment_id, {"_id": 0})
+    if source_module(row) != owner_module:
+        refusal = source_module_refusal(row)
+        if refusal is not None:
+            raise refusal
+    if not row:
+        raise HTTPException(status_code=404, detail="Payment not found")
+    rid, now = partial_reversal_id(payment_id), _now()
+    amount = round(float(amount), 2)
+    if row.get("partial_reversal_payment_id") != rid:
+        if not (0 < amount < float(row.get("amount") or 0) - _LIMIT_CENT):
+            raise ValueError("a partial reversal is > 0 and below the payment's amount")
+        change = {"partial_reversal_payment_id": rid, "partially_reversed_amount": amount,
+                  "partially_reversed_at": now, "partially_reversed_by": ctx.user["id"],
+                  "partial_reversal_reason": reason, "updated_at": now}
+        if approval_id:
+            change["partial_reversal_approval_id"] = approval_id
+        won = await tenant.finance_payments.find_one_and_update(
+            active_payments({"id": payment_id, "partial_reversal_payment_id": {"$exists": False}}),
+            {"$set": change}, return_document=ReturnDocument.AFTER, projection={"_id": 0})
+        row = won or await tenant.finance_payments.get(payment_id, {"_id": 0})
+        if row.get("partial_reversal_payment_id") != rid:
+            raise HTTPException(status_code=409, detail={
+                "error_code": "PAYMENT_ALREADY_REVERSED", "message": "Плащането вече е сторнирано"})
+    amount = float(row["partially_reversed_amount"])
+    entry = {"id": rid, "org_id": ctx.org_id, "direction": opposite_direction(row["direction"]),
+             "amount": amount, "currency": row.get("currency"), "date": now[:10],
+             "method": row.get("method"), "account_id": row.get("account_id"),
+             "counterparty_name": row.get("counterparty_name"), "reference": row.get("reference"),
+             "note": "Частично сторно: %s" % (row.get("partial_reversal_reason") or reason),
+             "partial_reversal_of": payment_id, "created_at": now, "updated_at": now}
+    for k in ("project_id", "subcontractor_payment_id", "subcontractor_advance"):
+        if row.get(k) is not None:
+            entry[k] = row[k]
+    await tenant.finance_payments.update_one({"id": rid}, {"$setOnInsert": entry}, upsert=True)
+    await record_event_once(ctx, EVENT_PAYMENT_PARTIALLY_REVERSED, "finance.payment", payment_id,
+                            row.get("partial_reversal_reason") or reason, {
+                                "before": {"amount": row.get("amount")},
+                                "reversed_amount": amount,
+                                "kept_amount": round(float(row["amount"]) - amount, 2),
+                                "direction": row.get("direction"), "account_id": row.get("account_id"),
+                                "partial_reversal_payment_id": rid,
+                                **({"approval_id": row["partial_reversal_approval_id"]}
+                                   if row.get("partial_reversal_approval_id") else {}),
+                            }, idempotency_key, **_project_scope(row.get("project_id")))
+    return {"payment_id": payment_id, "reversal_payment_id": rid, "amount": amount}
 
 
 async def repair_reversal(ctx: PaymentContext, payment: dict, idempotency_key: Optional[str] = None) -> None:

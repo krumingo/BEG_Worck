@@ -72,7 +72,8 @@ ADVANCE_PKG_FIELDS = frozenset({
     "advance_deduction_pending_by_act", "advance_reservations", "advance_confirmed",
     "advance_deduction_confirmed", "cash_out_total",
     # П2 step 2: an advance being reversed (held off the deductible advance)
-    "advance_reversal_pending_total", "advance_reversal_holds", "advance_reversal_released"})
+    "advance_reversal_pending_total", "advance_reversal_holds", "advance_reversal_released",
+    "advance_reversal_amounts"})
 ADVANCE_ACT_FIELDS = frozenset({"advance_deducted", "advance_deductions"})
 
 
@@ -1310,8 +1311,13 @@ async def deduct_advance_on_act(
 #   ordinary payment  ledger row reversed → the package's committed amount is released.
 #                     FIXES_2026-11-16 Q1: only the CASH is reversed; an advance deducted
 #                     with it stays deducted on the act.
-#   advance           FIRST held off the deductible advance (refused when already
-#                     deducted), then the ledger row is reversed, then the hold released.
+#   advance           Р131 (Krum, Q78): only the part NOT yet deducted on acts is reversed
+#                     (min(advance, the package's undeducted advance)); the deducted part
+#                     stays on the act. That part is FIRST held off the deductible advance
+#                     (so the advance is closed for further deduction), then the ledger row
+#                     is reversed — fully, or partially (``reverse_payment_part``: one
+#                     counted opposite row for the part) — then the hold released. Nothing
+#                     left to reverse (fully deducted) → 409 ADVANCE_FULLY_DEDUCTED.
 # Р119: above the firm's limit (Р118) the reversal waits for a second person (202).
 
 _REV_PENDING_IDS = {"$ifNull": ["$advance_reversal_holds", []]}
@@ -1343,6 +1349,8 @@ async def _hold_advance(tenant, pkg_id: str, amount: float, advance_id: str) -> 
             "advance_total": {"$round": [{"$subtract": [_ADV_TOTAL, amount]}, 2]},
             "advance_reversal_pending_total": {"$round": [{"$add": [_ADV_REV_PENDING, amount]}, 2]},
             "advance_reversal_holds": {"$concatArrays": [_REV_PENDING_IDS, [advance_id]]},
+            # Р131: the part this reversal takes back — a retry of the key reuses it
+            "advance_reversal_amounts.%s" % advance_id: amount,
         }}])
     if res.matched_count:
         return
@@ -1355,10 +1363,21 @@ async def _hold_advance(tenant, pkg_id: str, amount: float, advance_id: str) -> 
             "message": "Авансът не е довършен (прекъсната заявка) — повторете я със същия ключ"})
     outstanding = (float(pkg.get("advance_total") or 0) - float(pkg.get("advance_deducted_total") or 0)
                    - float(pkg.get("advance_deduction_pending_total") or 0))
-    raise HTTPException(status_code=409, detail={
-        "error_code": "ADVANCE_ALREADY_DEDUCTED",
-        "message": "Авансът вече е приспаднат по акт — сторнира се само неприспаднат аванс "
-                   "(неприспаднат остатък %.2f)" % max(0.0, outstanding)})
+    raise HTTPException(status_code=409, detail={     # a deduction came in between
+        "error_code": "ADVANCE_CHANGED",
+        "message": "Неприспаднатият аванс се промени (остатък %.2f) — опитайте отново"
+                   % max(0.0, outstanding)})
+
+
+def _advance_part(pkg: dict, row: dict) -> float:
+    """Р131: how much of this advance a reversal takes back — the amount already held by
+    its own (interrupted) reversal, else min(advance, the package's undeducted advance)."""
+    held = (pkg.get("advance_reversal_amounts") or {}).get(row["id"])
+    if held is not None:
+        return round(float(held), 2)
+    outstanding = (float(pkg.get("advance_total") or 0) - float(pkg.get("advance_deducted_total") or 0)
+                   - float(pkg.get("advance_deduction_pending_total") or 0))
+    return round(max(0.0, min(float(row.get("amount") or 0), outstanding)), 2)
 
 
 async def _release_advance_hold(tenant, pkg_id: str, amount: float, advance_id: str) -> None:
@@ -1400,7 +1419,15 @@ async def _reverse_module_row(user: dict, row: dict, data: dict, idempotency_key
         raise HTTPException(status_code=409, detail={
             "error_code": "PAYMENT_HAS_ALLOCATIONS",
             "message": "Плащането е разнесено по фактура — отменете разнасянето първо"})
-    amount = round(float(row.get("amount") or 0), 2)
+    full = round(float(row.get("amount") or 0), 2)
+    amount = full                       # what this reversal takes back
+    if is_advance:
+        amount = _advance_part(pkg, row)
+        if amount <= 0 and row.get("status") == "completed":
+            raise HTTPException(status_code=409, detail={
+                "error_code": "ADVANCE_FULLY_DEDUCTED",
+                "message": "Авансът е изцяло приспаднат по актове — няма какво да се сторнира"})
+    partial = amount < full - _CENT     # Р131: the deducted rest stays on the act
 
     ctx = _pay_ctx(user, tenant)
     request = {"subcontractor_payment_id": row["id"], "reason": reason}
@@ -1426,7 +1453,8 @@ async def _reverse_module_row(user: dict, row: dict, data: dict, idempotency_key
                 "type": "subcontractor_advance_reversal" if is_advance
                 else "subcontractor_payment_reversal",
                 "subcontractor_payment_id": row["id"], "finance_payment_id": ledger_id,
-                "package_id": pkg["id"], "project_id": pkg.get("project_id"), "reason": reason})
+                "package_id": pkg["id"], "project_id": pkg.get("project_id"), "reason": reason,
+                "advance_amount": full, "kept_on_acts": round(full - amount, 2)})
     now = datetime.now(timezone.utc).isoformat()
     async with mw:
         current = await tenant.subcontractor_payments.find_one({"id": row["id"]}, {"_id": 0})
@@ -1442,19 +1470,26 @@ async def _reverse_module_row(user: dict, row: dict, data: dict, idempotency_key
                     await payment_core.release_approval(ctx, gate.approval_id, key)
                 raise
         async with payment_core.payment_lock(tenant, ledger_id):
-            done = await payment_core.reverse_payment(
-                ctx, ledger_id, reason, key, owner_module="subcontractor",
-                approval_id=gate.approval_id)
-            if done is None:    # reversed by an interrupted attempt: complete its row / event
-                original = await tenant.finance_payments.get(ledger_id, {"_id": 0})
-                await payment_core.repair_reversal(ctx, original, key)
+            if partial:         # Р131: one counted opposite row for the undeducted part
+                await payment_core.reverse_payment_part(
+                    ctx, ledger_id, amount, reason, key, owner_module="subcontractor",
+                    approval_id=gate.approval_id)
+            else:
+                done = await payment_core.reverse_payment(
+                    ctx, ledger_id, reason, key, owner_module="subcontractor",
+                    approval_id=gate.approval_id)
+                if done is None:    # reversed by an interrupted attempt: complete it
+                    original = await tenant.finance_payments.get(ledger_id, {"_id": 0})
+                    await payment_core.repair_reversal(ctx, original, key)
         if is_advance:
             await _release_advance_hold(tenant, pkg["id"], amount, row["id"])
         else:
             await _release_committed(tenant, pkg["id"], amount, row["id"])
-        reversal_ledger_id = payment_core.reversal_id(ledger_id)
+        reversal_ledger_id = (payment_core.partial_reversal_id(ledger_id) if partial
+                              else payment_core.reversal_id(ledger_id))
         change = {"status": "reversed", "reversed_at": now, "reversed_by": user["id"],
                   "reversal_reason": reason, "reversal_finance_payment_id": reversal_ledger_id,
+                  "reversed_amount": amount, "kept_amount": round(full - amount, 2),
                   "reversal_key": mw.key, "updated_at": now}
         if gate.approval_id:
             change["reversal_approval_id"] = gate.approval_id
@@ -1463,7 +1498,8 @@ async def _reverse_module_row(user: dict, row: dict, data: dict, idempotency_key
         await mw.step("audit_reversal", lambda: log_audit(
             org_id, user["id"], user.get("email", ""),
             "subcontractor_advance_reversed" if is_advance else "subcontractor_payment_reversed",
-            "payment", ledger_id, {"amount": amount, "package_id": pkg["id"], "reason": reason,
+            "payment", ledger_id, {"amount": amount, "kept_amount": round(full - amount, 2),
+                                   "package_id": pkg["id"], "reason": reason,
                                    "subcontractor_payment_id": row["id"],
                                    "reversal_payment_id": reversal_ledger_id,
                                    "approval_id": gate.approval_id},
@@ -1507,9 +1543,11 @@ async def reverse_subcontractor_advance(
     user: dict = Depends(require_m2),
     idempotency_key: Optional[str] = Header(default=None, alias="Idempotency-Key"),
 ):
-    """Reverse an advance not yet deducted (Owner/Accountant, R39). Body: ``reason``
-    (required), ``approval_id`` (over the limit). Already (partly) deducted on an act → 409
-    ADVANCE_ALREADY_DEDUCTED, nothing written. Idempotency-Key required."""
+    """Reverse an advance (Owner/Accountant, R39). Р131: only its part not yet deducted on
+    acts is reversed (advance 1000, 400 deducted → 600 back; the 400 stay on the act); fully
+    deducted → 409 ADVANCE_FULLY_DEDUCTED, nothing written. Р119: the limit applies to the
+    part reversed. Body: ``reason`` (required), ``approval_id`` (over the limit).
+    Idempotency-Key required."""
     row = await _tenant(user).subcontractor_payments.find_one(
         {"id": advance_id, "package_id": pkg_id, "org_id": user["org_id"], "kind": ADVANCE_KIND},
         {"_id": 0})

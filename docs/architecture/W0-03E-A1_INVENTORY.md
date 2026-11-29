@@ -113,7 +113,10 @@
 | app/services/payment_core.py:cancel_allocation | (helper) | payment_allocations | update_one(active_allocations({'id': allocation_id,) | TenantData org_id (session) | new read | SAFE |
 | app/services/payment_core.py:write_reversal_row | (helper) | finance_payments | update_one(id) | TenantData org_id (session) | new read | SAFE |
 | app/services/payment_core.py:reverse_payment | (helper) | finance_payments | get(id = payment_id) | TenantData org_id (session) | new read | SAFE |
-| app/services/payment_core.py:reverse_payment | (helper) | finance_payments | find_one_and_update(active_payments({'id': payment_id})) | TenantData org_id (session) | new read | SAFE |
+| app/services/payment_core.py:reverse_payment | (helper) | finance_payments | find_one_and_update(active_payments({'id': payment_id, 'part) | TenantData org_id (session) | new read | SAFE |
+| app/services/payment_core.py:reverse_payment_part | (helper) | finance_payments | get(id = payment_id) | TenantData org_id (session) | new read | SAFE |
+| app/services/payment_core.py:reverse_payment_part | (helper) | finance_payments | update_one(id) | TenantData org_id (session) | new read | SAFE |
+| app/services/payment_core.py:reverse_payment_part | (helper) | finance_payments | find_one_and_update(active_payments({'id': payment_id, 'part) | TenantData org_id (session) | new read | SAFE |
 | app/services/payment_core.py:approval_limit | (helper) | settings | find_one(_id) | TenantData org_id (session) | new read | SAFE |
 | app/services/payment_core.py:set_approval_limit | (helper) | settings | find_one(_id) | TenantData org_id (session) | new read | SAFE |
 | app/services/payment_core.py:set_approval_limit | (helper) | settings | update_one(_id) | TenantData org_id (session) | new read | SAFE |
@@ -400,4 +403,4 @@
 | app/routes/warehouses.py:dev_reset_warehouses | POST /dev/reset-warehouses | warehouses | delete_one(id) | TenantData org_id (session) | scoped@base | SAFE |
 | app/routes/warehouses.py:dev_reset_warehouses | POST /dev/reset-warehouses | warehouses | find((tenant only)) | TenantData org_id (session) | scoped@base | SAFE |
 
-Totals: 399 accesses — FIXED 130, SAFE 269
+Totals: 402 accesses — FIXED 130, SAFE 272

@@ -1467,6 +1467,13 @@ class _Request:
                 "error_code": "REASON_REQUIRED", "message": "Посочете причина за сторното"})
         check_reason(self.reason)  # PAY-01-C01: ≤ 500 chars, no control/invisible chars → 400
         self.key = _require_key(self.key)  # R29: a reversal/cancel without a key → 428
+        # П2 step 2 (Р119): the approved second-person request this reversal executes
+        approval = body.get("approval_id")
+        self.approval_id = approval if isinstance(approval, str) and approval else None
+
+    def fingerprint(self, base: dict) -> dict:
+        """The key fingerprint — unchanged for a request without an approval."""
+        return {**base, "approval_id": self.approval_id} if self.approval_id else base
 
 
 def _source_module_refusal(payment: Optional[dict]) -> Optional[HTTPException]:
@@ -1532,11 +1539,30 @@ async def _invoice_remaining(tenant: TenantData, invoice: dict, exclude_ids=()) 
 
 
 async def _reverse_one(tenant: TenantData, user: dict, payment_id: str, reason: str,
-                       idem_key: Optional[str]) -> Optional[dict]:
+                       idem_key: Optional[str], approval_id: Optional[str] = None) -> Optional[dict]:
     """Reverse ONE active payment — the Payment Core ``reverse_payment`` (П2 step 1): one
     atomic conditional write decides the winner; already reversed → None; a payment owned
     by another module → 409 SOURCE_MODULE_REVERSAL_REQUIRED, whoever the caller is."""
-    return await payment_core.reverse_payment(_ctx(user, tenant), payment_id, reason, idem_key)
+    return await payment_core.reverse_payment(_ctx(user, tenant), payment_id, reason, idem_key,
+                                              approval_id=approval_id)
+
+
+async def _reversal_checkpoint(user: dict, tenant: TenantData, req: "_Request", action: str,
+                               payment: dict, subject: dict):
+    """Р119 (П2-S2-D3): a finance reversal above the firm's limit waits for a second person —
+    returns the 202 body (only the pending approval written; the key completed with it, so
+    it replays), else ``(None, approval_id)``."""
+    pending, approval_id = await payment_core.approval_checkpoint(
+        _ctx(user, tenant), action=action, amount=float(payment.get("amount") or 0),
+        currency=payment.get("currency") or "EUR",
+        request={"payment_id": payment["id"], "reason": req.reason},
+        subject={"type": "payment_reversal", "payment_id": payment["id"],
+                 "direction": payment.get("direction"), "account_id": payment.get("account_id"),
+                 "project_id": payment.get("project_id"), **subject},
+        approval_id=req.approval_id, idempotency_key=req.key)
+    if pending is not None:
+        await _complete(user, req, action, pending)
+    return pending, approval_id
 
 
 async def _begin(user: dict, req: "_Request", action: str, fingerprint: dict):
@@ -1634,7 +1660,8 @@ async def remove_invoice_payment(invoice_id: str, allocation_id: str,
                 {"payment_id": alloc["payment_id"], "id": {"$ne": allocation_id}}))
             if others == 0:
                 raise refusal
-        return await _cancel_allocation(tenant, user, invoice_id, allocation_id, alloc, req)
+        return _approval_answer(await _cancel_allocation(tenant, user, invoice_id, allocation_id,
+                                                         alloc, req))
 
 
 async def _cancel_allocation(tenant: TenantData, user: dict, invoice_id: str, allocation_id: str,
@@ -1643,9 +1670,23 @@ async def _cancel_allocation(tenant: TenantData, user: dict, invoice_id: str, al
     reversal of a payment left with no active allocation, invoice recompute)."""
     org_id = user["org_id"]
     action = "finance.allocation.cancel"
-    retry, done = await _begin(user, req, action, {"allocation_id": allocation_id, "reason": req.reason})
+    retry, done = await _begin(user, req, action,
+                               req.fingerprint({"allocation_id": allocation_id, "reason": req.reason}))
     if done is not None:
         return done
+    approval_id = None
+    if not retry or req.approval_id:
+        # Р119 (П2-S2-D3): cancelling the LAST active allocation reverses the payment → the
+        # firm's limit applies to that payment, checked before anything is written.
+        others = await tenant.payment_allocations.count(active_allocations(
+            {"payment_id": alloc["payment_id"], "id": {"$ne": allocation_id}}))
+        payment = await tenant.finance_payments.get(alloc["payment_id"], {"_id": 0})
+        if others == 0 and payment_counts(payment):
+            pending, approval_id = await _reversal_checkpoint(
+                user, tenant, req, action, payment,
+                {"invoice_id": invoice_id, "allocation_id": allocation_id})
+            if pending is not None:
+                return pending
     
     # П2 step 1: the conditional cancel + its canonical event (recorded exactly once, also
     # on a retry whose first attempt was interrupted — F-70-02) are the Payment Core's.
@@ -1657,7 +1698,8 @@ async def _cancel_allocation(tenant: TenantData, user: dict, invoice_id: str, al
     reversed_ = None
     remaining_allocs = await tenant.payment_allocations.count(active_allocations({"payment_id": alloc["payment_id"]}))
     if remaining_allocs == 0:
-        reversed_ = await _reverse_one(tenant, user, alloc["payment_id"], req.reason, req.key)
+        reversed_ = await _reverse_one(tenant, user, alloc["payment_id"], req.reason, req.key,
+                                       approval_id=approval_id)
         if reversed_ is None:
             payment = await tenant.finance_payments.get(alloc["payment_id"], {"_id": 0})
             if payment:
@@ -1927,9 +1969,10 @@ async def delete_payment(payment_id: str,
             await locks.enter_async_context(_payment_lock(tenant, leg_id))
         payment = await tenant.finance_payments.get(payment_id, {"_id": 0})
         action = "finance.payment.reverse"
-        retry, done = await _begin(user, req, action, {"payment_id": payment_id, "reason": req.reason})
+        retry, done = await _begin(user, req, action,
+                                   req.fingerprint({"payment_id": payment_id, "reason": req.reason}))
         if done is not None:
-            return done
+            return _approval_answer(done)
     
         if payment.get("status") == PAYMENT_REVERSAL:
             raise await _refuse(user, req, action, "Това е сторно запис — не се сторнира")
@@ -1981,13 +2024,24 @@ async def delete_payment(payment_id: str,
                                           error_code="HAS_ALLOCATIONS")
                 raise HTTPException(status_code=400, detail="Cannot delete payment with allocations")
 
+        # Р119 (П2-S2-D3): above the firm's limit the reversal waits for a second person
+        # (202, only the pending approval written). A retry of an interrupted reversal of
+        # this key already passed the check.
+        approval_id = None
+        if payment_counts(payment) and (not retry or req.approval_id):
+            pending, approval_id = await _reversal_checkpoint(
+                user, tenant, req, action, payment, {"transfer_id": payment.get("transfer_id")})
+            if pending is not None:
+                return JSONResponse(status_code=202, content=pending)
+
         # Every leg ends reversed WITH its reversal row and its canonical event, each exactly
         # once, before the key is completed: an active leg is reversed; a leg an interrupted
         # attempt already reversed gets its missing row / event (_repair_pair).
         for leg in legs:
             done_now = None
             if payment_counts(leg):
-                done_now = await _reverse_one(tenant, user, leg["id"], req.reason, req.key)
+                done_now = await _reverse_one(tenant, user, leg["id"], req.reason, req.key,
+                                              approval_id=approval_id)
             if done_now is None:
                 current = await tenant.finance_payments.get(leg["id"], {"_id": 0})
                 await _repair_pair(tenant, user, current, req.key)

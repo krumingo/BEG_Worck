@@ -12,16 +12,18 @@ Plan: ``docs/architecture/P2_PAYMENT_CORE_MAP_2026-11-28.md`` §2.4 (writers №
      the module row ``reversed`` (never deleted), the package's committed cash released;
      Q1: a deduction made with it stays on the act; a second reversal → 409; finance still
      refuses the row (FG-45 409);
-  3. reversal of an advance: held off the deductible advance first; already deducted →
-     409, nothing written; an interrupted reversal keeps it held until the same key
-     finishes it;
+  3. reversal of an advance: held off the deductible advance first; Р131: a partly
+     deducted advance is reversed for its undeducted part only (one counted opposite row,
+     the original stays counted, the deduction stays on the act), fully deducted → 409;
+     an interrupted reversal keeps it held until the same key finishes it;
   4. roles: reversal of a payment = Owner/Admin/Accountant, of an advance = Owner/
      Accountant (R39); the limit = Owner/Admin only (Q2); approve/reject = finance roles;
   5. Р118: off by default; above the limit → 202 + pending approval, nothing else written;
      never the requester's own approval; the same body + ``approval_id`` executes once;
      a refused execution gives the approval back; Р119 for reversals; Q3 advances; Q4 the
      finance module's manual payment, quick-pay and other expense; the limit change is
-     audited once; tenant B sees nothing of tenant A.
+     audited once; tenant B sees nothing of tenant A; P2-S2-D3: the finance module's own
+     reversals (DELETE /finance/payments, the allocation cancel that reverses) too.
 
 Every scenario runs in PERMISSION_SERVICE_MODE off / shadow / enforce on a disposable LOCAL
 MongoDB (``W0_03_REAL_MONGO_URL``; the package counters use aggregation updates —
@@ -306,15 +308,14 @@ def test_05_advance_reversal(monkeypatch, backend, mode):
                            headers=hdr("acct-a"))
         assert ded.status_code == 409
         assert (await _advance(c, 5000)).status_code == 201
-        # a (partly) deducted advance is not reversed: 409, nothing written
+        # Р131: a partly deducted advance is reversed for its undeducted part (test_19)
         ded = await c.post("/api/subcontractor-acts/%s/advance-deduction" % ACT2, json={"amount": 100},
                            headers=hdr("acct-a"))
         assert ded.status_code == 201, ded.text
         big = (await _rows(op, "subcontractor_payments", kind="advance", status="completed"))[0]
-        before = await snap(op, MODULE)
         r = await _reverse_adv(c, big["id"])
-        assert r.status_code == 409 and r.json()["detail"]["error_code"] == "ADVANCE_ALREADY_DEDUCTED"
-        assert await snap(op, MODULE) == before
+        assert r.status_code == 200, r.text
+        assert (r.json()["reversed_amount"], r.json()["kept_amount"]) == (4900, 100)
     run(monkeypatch, backend, mode, scenario)
 
 
@@ -624,3 +625,206 @@ def test_18_the_ledger_writes_of_the_module_are_the_cores():
     assert src.count("payment_core.record_payment(") == 2
     assert "payment_core.reverse_payment(" in inspect.getsource(s._reverse_module_row)
     assert "owner_module=\"subcontractor\"" in inspect.getsource(s._reverse_module_row)
+
+
+# ═══════════════════════════════════════════════════════════════════ 7. Р131 partial advance reversal
+DED_URL = "/api/subcontractor-acts/%s/advance-deduction"
+
+
+async def _deduct(c, act, amount):
+    r = await c.post(DED_URL % act, json={"amount": amount}, headers=hdr("acct-a"))
+    assert r.status_code == 201, r.text
+
+
+def test_19_partly_deducted_advance_reverses_only_the_remainder(monkeypatch, backend, mode):
+    """Р131 (Q78): advance 1000, 400 deducted → the reversal row is 600, the advance is closed
+    for further deduction, the 400 stay on the act. Idempotent, audited, nothing deleted."""
+    async def scenario(c, op):
+        adv = (await _advance(c, 1000)).json()
+        await _deduct(c, ACT1, 400)
+        r = await _reverse_adv(c, adv["id"], key="k-part")
+        assert r.status_code == 200, r.text
+        row = r.json()
+        assert (row["status"], row["reversed_amount"], row["kept_amount"], row["amount"]) == \
+            ("reversed", 600, 400, 1000)
+        led = {p["id"]: p for p in await _rows(op, "finance_payments")}
+        assert len(led) == 2
+        orig, part = led[adv["finance_payment_id"]], led[row["reversal_finance_payment_id"]]
+        assert "status" not in orig and orig["amount"] == 1000            # still counts, not edited
+        assert orig["partially_reversed_amount"] == 600
+        assert (part["direction"], part["amount"], part["partial_reversal_of"]) == ("Inflow", 600, orig["id"])
+        assert "status" not in part and part["subcontractor_payment_id"] == adv["id"]
+        evs = await _events(op, "finance.payment.partially_reversed")
+        assert len(evs) == 1 and evs[0]["structured_diff"]["kept_amount"] == 400
+        assert await _events(op, REVERSED) == []
+        pkg = await _pkg(op)
+        assert (pkg["advance_total"], pkg["advance_deducted_total"], pkg["advance_outstanding"],
+                pkg["advance_reversal_pending_total"], pkg["cash_out_total"]) == (400, 400, 0, 0, 400)
+        act = await op.subcontractor_acts.find_one({"id": ACT1}, {"_id": 0})
+        assert act["advance_deducted"] == 400                              # stays on the act
+        r = await c.post(DED_URL % ACT2, json={"amount": 1}, headers=hdr("acct-a"))
+        assert r.status_code == 409                                         # closed for deduction
+        before = await snap(op, MODULE)
+        assert (await _reverse_adv(c, adv["id"], key="k-part")).json() == row      # replay: one row
+        again = await _reverse_adv(c, adv["id"])
+        assert again.status_code == 409
+        assert await snap(op, MODULE) == before
+        fin = await c.request("DELETE", "/api/finance/payments/" + part["id"], json={"reason": "x"},
+                              headers=hdr("acct-a"))
+        assert fin.status_code == 409          # FG-45: the module's row, also the partial one
+        assert await op.subcontractor_payments.count_documents({}) == 1
+    run(monkeypatch, backend, mode, scenario)
+
+
+def test_20_fully_deducted_advance_has_nothing_to_reverse(monkeypatch, backend, mode):
+    async def scenario(c, op):
+        adv = (await _advance(c, 1000)).json()
+        await _deduct(c, ACT1, 1000)
+        before = await snap(op, MODULE)
+        r = await _reverse_adv(c, adv["id"])
+        assert r.status_code == 409
+        d = r.json()["detail"]
+        assert d["error_code"] == "ADVANCE_FULLY_DEDUCTED" and "няма какво" in d["message"]
+        assert await snap(op, MODULE) == before
+    run(monkeypatch, backend, mode, scenario)
+
+
+def test_21_partial_reversal_checks_the_limit_on_the_part(monkeypatch, backend, mode):
+    """Р119 on the 600 reversed, not on the 1000 of the advance."""
+    async def scenario(c, op):
+        adv = (await _advance(c, 1000)).json()
+        await _deduct(c, ACT1, 400)
+        await _set_limit(c, 650)
+        r = await _reverse_adv(c, adv["id"])
+        assert r.status_code == 200, r.text                  # 600 ≤ 650: no second person
+        await _set_limit(c, None)
+        adv2 = (await _advance(c, 1000)).json()
+        await _set_limit(c, 500)
+        before = await snap(op, ("finance_payments", "subcontractor_payments", "subcontractor_packages"))
+        r = await _reverse_adv(c, adv2["id"], key="k-p2")
+        assert r.status_code == 202, r.text
+        appr = r.json()["approval"]
+        assert appr["amount"] == 1000 and appr["subject"]["kept_on_acts"] == 0
+        assert await snap(op, ("finance_payments", "subcontractor_payments", "subcontractor_packages")) == before
+        await _deduct(c, ACT1, 300)               # the part changes → the approval no longer fits
+        await _decide(c, appr["id"], "approve", "owner-a")
+        r = await _reverse_adv(c, adv2["id"], approval_id=appr["id"])
+        assert r.status_code == 409 and r.json()["detail"]["error_code"] == "APPROVAL_MISMATCH"
+        r = await _reverse_adv(c, adv2["id"])
+        assert r.status_code == 202 and r.json()["approval"]["amount"] == 700
+        a2 = r.json()["approval"]
+        await _decide(c, a2["id"], "approve", "admin-a")
+        r = await _reverse_adv(c, adv2["id"], approval_id=a2["id"])
+        assert r.status_code == 200 and r.json()["reversed_amount"] == 700, r.text
+    run(monkeypatch, backend, mode, scenario)
+
+
+def test_22_interrupted_partial_reversal_finishes_once(monkeypatch, backend, mode):
+    async def scenario(c, op):
+        from app.services import payment_core
+        adv = (await _advance(c, 1000)).json()
+        await _deduct(c, ACT1, 400)
+        real = payment_core.reverse_payment_part
+        state = {"armed": True}
+
+        async def crash(*a, **kw):
+            res = await real(*a, **kw)
+            if state.pop("armed", False):
+                raise RuntimeError("injected crash after the partial row")
+            return res
+        monkeypatch.setattr(payment_core, "reverse_payment_part", crash)
+        with pytest.raises(RuntimeError):
+            await _reverse_adv(c, adv["id"], key="k-pc")
+        r = await _reverse_adv(c, adv["id"], key="k-pc")
+        assert r.status_code == 200 and r.json()["reversed_amount"] == 600, r.text
+        assert await op.finance_payments.count_documents({}) == 2
+        assert len(await _events(op, "finance.payment.partially_reversed")) == 1
+        assert (await _pkg(op))["advance_reversal_pending_total"] == 0
+    run(monkeypatch, backend, mode, scenario)
+
+
+@pytest.mark.parametrize("who", ["admin-a", "viewer-a", "site-a"])
+def test_23_partial_reversal_forbidden_roles(monkeypatch, backend, mode, who):
+    async def scenario(c, op):
+        adv = (await _advance(c, 1000)).json()
+        await _deduct(c, ACT1, 400)
+        before = await snap(op, MODULE[:-2])
+        assert (await _reverse_adv(c, adv["id"], who=who)).status_code == 403      # R39
+        assert await snap(op, MODULE[:-2]) == before
+    run(monkeypatch, backend, mode, scenario)
+
+
+# ═══════════════════════════════════════════════════════════════════ 8. P2-S2-D3 finance reversals
+async def _fin_pay(c, amount, direction="Outflow"):
+    r = await c.post("/api/finance/payments", headers=hdr("acct-a"), json={
+        "direction": direction, "amount": amount, "date": "2026-11-29", "method": "BankTransfer",
+        "account_id": BANK_A, "counterparty_name": "X"})
+    assert r.status_code == 201, r.text
+    return r.json()["id"]
+
+
+def test_24_finance_payment_reversal_above_the_limit_waits(monkeypatch, backend, mode):
+    async def scenario(c, op):
+        big, small = await _fin_pay(c, 600), await _fin_pay(c, 400, "Inflow")
+        await _set_limit(c, 500)
+        url = "/api/finance/payments/"
+        assert (await c.request("DELETE", url + small, json={"reason": "грешка"},
+                                headers=hdr("acct-a"))).status_code == 200          # below
+        before = await snap(op, ("finance_payments", "payment_allocations"))
+        r = await c.request("DELETE", url + big, json={"reason": "грешка"}, headers=hdr("acct-a", "k-d"))
+        assert r.status_code == 202, r.text
+        appr = r.json()["approval"]
+        assert (appr["action"], appr["amount"], appr["subject"]["payment_id"]) == ("finance.payment.reverse", 600, big)
+        again = await c.request("DELETE", url + big, json={"reason": "грешка"}, headers=hdr("acct-a", "k-d"))
+        assert again.status_code == 202 and again.json()["approval"]["id"] == appr["id"]
+        assert await snap(op, ("finance_payments", "payment_allocations")) == before
+        r = await c.request("DELETE", url + big, json={"reason": "грешка", "approval_id": appr["id"]},
+                            headers=hdr("acct-a"))
+        assert r.status_code == 409 and r.json()["detail"]["error_code"] == "APPROVAL_NOT_APPROVED"
+        assert (await _decide(c, appr["id"], "approve", "acct-a")).status_code == 409    # same person
+        await _decide(c, appr["id"], "approve", "owner-a")
+        r = await c.request("DELETE", url + big, json={"reason": "друго", "approval_id": appr["id"]},
+                            headers=hdr("acct-a"))
+        assert r.status_code == 409 and r.json()["detail"]["error_code"] == "APPROVAL_MISMATCH"
+        r = await c.request("DELETE", url + big, json={"reason": "грешка", "approval_id": appr["id"]},
+                            headers=hdr("acct-a", "k-d2"))
+        assert r.status_code == 200, r.text
+        assert (await op.finance_payments.find_one({"id": big}))["status"] == "reversed"
+        ev = [e for e in await _events(op, REVERSED) if e["entity_id"] == big]
+        assert len(ev) == 1 and ev[0]["structured_diff"]["approval_id"] == appr["id"]
+        assert (await op.payment_approvals.find_one({"id": appr["id"]}))["status"] == "used"
+    run(monkeypatch, backend, mode, scenario)
+
+
+def test_25_allocation_cancel_that_reverses_checks_the_limit(monkeypatch, backend, mode):
+    async def scenario(c, op):
+        qp = await c.post("/api/finance/invoices/inv-a1/payments", headers=hdr("acct-a"),
+                          json={"amount": 90, "method": "BankTransfer", "account_id": BANK_A})
+        assert qp.status_code == 201, qp.text
+        alloc, pid = qp.json()["allocation_id"], qp.json()["payment_id"]
+        # a payment split over two invoices: cancelling ONE allocation reverses nothing
+        two = await _fin_pay(c, 80, "Inflow")
+        r = await c.post("/api/finance/payments/%s/allocate" % two, headers=hdr("acct-a"),
+                         json={"allocations": [{"invoice_id": "inv-a2", "amount": 30},
+                                               {"invoice_id": "inv-a1", "amount": 10}]})
+        assert r.status_code == 200, r.text
+        a2 = [a for a in r.json()["allocations"] if a["invoice_id"] == "inv-a2"][0]["id"]
+        await _set_limit(c, 50)
+        url = "/api/finance/invoices/%s/payments/%s"
+        assert (await c.request("DELETE", url % ("inv-a2", a2), json={"reason": "грешка"},
+                                headers=hdr("acct-a"))).status_code == 200
+        before = await snap(op, ("finance_payments", "payment_allocations", "invoices"))
+        r = await c.request("DELETE", url % ("inv-a1", alloc), json={"reason": "грешка"},
+                            headers=hdr("acct-a", "k-c"))
+        assert r.status_code == 202, r.text
+        appr = r.json()["approval"]
+        assert (appr["action"], appr["amount"], appr["subject"]["allocation_id"]) == \
+            ("finance.allocation.cancel", 90, alloc)
+        assert await snap(op, ("finance_payments", "payment_allocations", "invoices")) == before
+        await _decide(c, appr["id"], "approve", "admin-a")
+        r = await c.request("DELETE", url % ("inv-a1", alloc), json={"reason": "грешка", "approval_id": appr["id"]},
+                            headers=hdr("acct-a"))
+        assert r.status_code == 200, r.text
+        assert (await op.finance_payments.find_one({"id": pid}))["status"] == "reversed"
+        assert (await op.payment_allocations.find_one({"id": alloc}))["status"] == "cancelled"
+    run(monkeypatch, backend, mode, scenario)
