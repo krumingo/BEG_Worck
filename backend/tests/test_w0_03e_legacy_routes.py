@@ -117,7 +117,15 @@ def landmines(monkeypatch):
         return boom
     monkeypatch.setattr(la, "context_for", mine("tenant context"))
     monkeypatch.setattr(la, "count_usage", mine("usage count"))
-    monkeypatch.setattr("app.audit.store.record_event", mine("audit store"))
+    # FIX-AUD-02: in off the route's OWN canonical AuditEvent of its legacy delete is
+    # expected (CLAUDE.md §14); only a Master Data event would mean Master Data was touched.
+    md_boom = mine("audit store")
+
+    async def record_event(db, event, session=None):
+        if str(event.get("action", "")).startswith("master_data."):
+            return await md_boom(db, event, session=session)
+        return event
+    monkeypatch.setattr("app.audit.store.record_event", record_event)
     monkeypatch.setattr("app.tenancy.registry.get_tenant", mine("tenant registry"))
     return touched
 

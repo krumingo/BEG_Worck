@@ -145,6 +145,49 @@ def calc_totals(lines: list) -> dict:
     }
 
 
+# ── AuditEvent (FIX-AUD-02) ────────────────────────────────────────
+# CLAUDE.md §2.8 / §14 and FLOW-040: every write here records one canonical W0-04
+# AuditEvent (hash-chained ``audit_events``) through ``record_event``, written only AFTER
+# the business write, so a refused or invalid request leaves no event. The analysis is the
+# FLOW-023 price analysis: drafting is R2; approval, lock and the offer made from it are R1
+# (exact-version approvals and offers, FLOW-040 §6). Diffs name lines and totals, not people.
+SOURCE_FLOW = "FLOW-023"
+
+
+async def _audit(user: dict, action: str, analysis: dict, diff: dict, *,
+                 critical: bool = False, channel: str = "api") -> None:
+    from app.audit.envelope import (ACTOR_HUMAN, RETENTION_R1_CRITICAL_BUSINESS,
+                                    RETENTION_R2_PROJECT_OPERATIONAL, build_event)
+    from app.audit.store import record_event
+    version = analysis.get("version")
+    await record_event(db, build_event(
+        tenant_id=user["org_id"], actor_type=ACTOR_HUMAN, actor_id=user["id"],
+        action=action, source_flow=SOURCE_FLOW,
+        retention_class=RETENTION_R1_CRITICAL_BUSINESS if critical else RETENTION_R2_PROJECT_OPERATIONAL,
+        entity_type="smr_analysis", entity_id=analysis["id"],
+        entity_version=str(version) if version is not None else None,
+        scope_type="project", scope_id=analysis.get("project_id"),
+        structured_diff=diff, effective_role_assignments=[user.get("role") or ""],
+        source_channel=channel))
+
+
+def _grand(doc: dict) -> float:
+    return (doc.get("totals") or {}).get("grand_total", 0)
+
+
+def _line_ref(line: dict) -> dict:
+    return {k: line.get(k) for k in ("line_id", "smr_type", "unit", "qty", "is_active",
+                                     "labor_price_per_unit", "final_total")}
+
+
+def _created_diff(analysis: dict) -> dict:
+    return {"after": {"name": analysis["name"], "version": analysis["version"],
+                      "status": analysis["status"], "line_count": len(analysis.get("lines") or []),
+                      "grand_total": _grand(analysis),
+                      "created_from": analysis.get("created_from"),
+                      "created_from_type": analysis.get("created_from_type")}}
+
+
 # ── CRUD ───────────────────────────────────────────────────────────
 
 @router.post("/smr-analyses", status_code=201)
@@ -210,6 +253,7 @@ async def create_analysis(data: AnalysisCreate, user: dict = Depends(require_m2)
             analysis["totals"] = calc_totals(analysis["lines"])
 
     await tenant.smr_analyses.insert_one(analysis)
+    await _audit(user, "smr_analysis.created", analysis, _created_diff(analysis))
     return {k: v for k, v in analysis.items() if k != "_id"}
 
 
@@ -255,6 +299,10 @@ async def update_analysis(analysis_id: str, data: AnalysisUpdate, user: dict = D
         update["name"] = data.name
     update["updated_at"] = datetime.now(timezone.utc).isoformat()
     await tenant.smr_analyses.update_one({"id": analysis_id}, {"$set": update})
+    changed = [k for k in update if k != "updated_at"]
+    if changed:
+        await _audit(user, "smr_analysis.updated", doc, {
+            "before": {k: doc.get(k) for k in changed}, "after": {k: update[k] for k in changed}})
     return await tenant.smr_analyses.find_one({"id": analysis_id}, {"_id": 0})
 
 
@@ -293,6 +341,9 @@ async def add_line(analysis_id: str, data: LineCreate, user: dict = Depends(requ
         {"id": analysis_id},
         {"$set": {"lines": lines, "totals": totals, "updated_at": now}},
     )
+    await _audit(user, "smr_analysis.line_added", doc, {
+        "before": {"grand_total": _grand(doc)},
+        "after": {"line": _line_ref(line), "grand_total": totals["grand_total"]}})
     return await tenant.smr_analyses.find_one({"id": analysis_id}, {"_id": 0})
 
 
@@ -307,8 +358,11 @@ async def update_line(analysis_id: str, line_id: str, data: LineUpdate, user: di
 
     lines = doc.get("lines", [])
     found = False
+    changes = {k: v for k, v in data.model_dump().items() if v is not None}
+    before_line: dict = {}
     for ln in lines:
         if ln["line_id"] == line_id:
+            before_line = {k: copy.deepcopy(ln.get(k)) for k in changes}
             for k, v in data.model_dump().items():
                 if v is not None:
                     ln[k] = v
@@ -318,12 +372,16 @@ async def update_line(analysis_id: str, line_id: str, data: LineUpdate, user: di
     if not found:
         raise HTTPException(status_code=404, detail="Line not found")
 
+    grand_before = _grand(doc)
     totals = calc_totals(lines)
     now = datetime.now(timezone.utc).isoformat()
     await tenant.smr_analyses.update_one(
         {"id": analysis_id},
         {"$set": {"lines": lines, "totals": totals, "updated_at": now}},
     )
+    await _audit(user, "smr_analysis.line_updated", doc, {
+        "before": {"line_id": line_id, **before_line, "grand_total": grand_before},
+        "after": {"line_id": line_id, **changes, "grand_total": totals["grand_total"]}})
     return await tenant.smr_analyses.find_one({"id": analysis_id}, {"_id": 0})
 
 
@@ -339,6 +397,7 @@ async def delete_line(analysis_id: str, line_id: str, user: dict = Depends(requi
     lines = [ln for ln in doc.get("lines", []) if ln["line_id"] != line_id]
     if len(lines) == len(doc.get("lines", [])):
         raise HTTPException(status_code=404, detail="Line not found")
+    removed = next(ln for ln in doc.get("lines", []) if ln["line_id"] == line_id)
 
     totals = calc_totals(lines)
     now = datetime.now(timezone.utc).isoformat()
@@ -346,6 +405,9 @@ async def delete_line(analysis_id: str, line_id: str, user: dict = Depends(requi
         {"id": analysis_id},
         {"$set": {"lines": lines, "totals": totals, "updated_at": now}},
     )
+    await _audit(user, "smr_analysis.line_deleted", doc, {
+        "before": {"line": _line_ref(removed), "grand_total": _grand(doc)},
+        "after": {"grand_total": totals["grand_total"]}})
     return await tenant.smr_analyses.find_one({"id": analysis_id}, {"_id": 0})
 
 
@@ -362,6 +424,7 @@ async def recalculate(
     if not doc:
         raise HTTPException(status_code=404, detail="Analysis not found")
 
+    grand_before = _grand(doc)
     lines = doc.get("lines", [])
     for ln in lines:
         calc_line(ln)
@@ -371,6 +434,9 @@ async def recalculate(
         {"id": analysis_id},
         {"$set": {"lines": lines, "totals": totals, "updated_at": now}},
     )
+    await _audit(user, "smr_analysis.recalculated", doc, {
+        "before": {"grand_total": grand_before},
+        "after": {"grand_total": totals["grand_total"], "line_count": len(lines)}})
     return await tenant.smr_analyses.find_one({"id": analysis_id}, {"_id": 0})
 
 
@@ -422,6 +488,7 @@ async def ai_suggest(analysis_id: str, data: AISuggestRequest, user: dict = Depe
             if m["qty_per_unit"] > 0:
                 m["unit_price"] = round(mat_per_unit / len(ai_materials), 2)
 
+    grand_before = _grand(doc)
     calc_line(target)
     totals = calc_totals(lines)
     now = datetime.now(timezone.utc).isoformat()
@@ -429,6 +496,12 @@ async def ai_suggest(analysis_id: str, data: AISuggestRequest, user: dict = Depe
         {"id": analysis_id},
         {"$set": {"lines": lines, "totals": totals, "updated_at": now}},
     )
+    await _audit(user, "smr_analysis.ai_suggestion_applied", doc, {
+        "before": {"grand_total": grand_before},
+        "after": {"line_id": data.line_id, "materials_count": len(ai_materials),
+                  "labor_price_per_unit": target["labor_price_per_unit"],
+                  "fallback": bool(proposal.get("fallback_reason")),
+                  "grand_total": totals["grand_total"]}}, channel="ai_suggest")
     updated = await tenant.smr_analyses.find_one({"id": analysis_id}, {"_id": 0})
     return {"analysis": updated, "proposal": proposal}
 
@@ -455,6 +528,9 @@ async def approve_analysis(analysis_id: str, user: dict = Depends(require_m2)):
             "updated_at": now,
         }},
     )
+    await _audit(user, "smr_analysis.approved", doc, {
+        "before": {"status": doc["status"]},
+        "after": {"status": "approved", "grand_total": _grand(doc)}}, critical=True)
     return await tenant.smr_analyses.find_one({"id": analysis_id}, {"_id": 0})
 
 
@@ -472,6 +548,9 @@ async def lock_analysis(analysis_id: str, user: dict = Depends(require_m2)):
         {"id": analysis_id},
         {"$set": {"status": "locked", "updated_at": now}},
     )
+    await _audit(user, "smr_analysis.locked", doc, {
+        "before": {"status": doc["status"]},
+        "after": {"status": "locked", "grand_total": _grand(doc)}}, critical=True)
     return await tenant.smr_analyses.find_one({"id": analysis_id}, {"_id": 0})
 
 
@@ -509,6 +588,10 @@ async def snapshot_analysis(analysis_id: str, user: dict = Depends(require_m2)):
         ln["line_id"] = str(uuid.uuid4())
 
     await tenant.smr_analyses.insert_one(new_doc)
+    await _audit(user, "smr_analysis.snapshot_created", new_doc, {"after": {
+        "snapshot_of": analysis_id, "snapshot_of_version": doc.get("version"),
+        "version": new_version, "status": "draft",
+        "line_count": len(new_doc.get("lines") or []), "grand_total": _grand(new_doc)}})
     return {k: v for k, v in new_doc.items() if k != "_id"}
 
 
@@ -618,6 +701,10 @@ async def to_offer(analysis_id: str,
         "source_analysis_id": analysis_id,
     }
     await tenant.offers.insert_one(offer)
+    await _audit(user, "smr_analysis.offer_created", doc, {"after": {
+        "offer_id": offer["id"], "offer_no": offer_no, "offer_status": "Draft",
+        "line_count": len(offer_lines), "subtotal": offer["subtotal"], "total": offer["total"]}},
+        critical=True)
 
     return {"ok": True, "offer_id": offer["id"], "offer_no": offer_no}
 
@@ -702,6 +789,9 @@ async def import_excel(
         "approved_at": None,
     }
     await tenant.smr_analyses.insert_one(analysis)
+    await _audit(user, "smr_analysis.imported", analysis, {"after": {
+        **_created_diff(analysis)["after"], "imported_from": "excel",
+        "skipped": result["skipped_count"]}}, channel="excel_import")
 
     # W0-03: the spreadsheet carried activity and unit names as free text.
     # Offer them for mapping; the import above is unaffected either way.
@@ -756,7 +846,8 @@ async def toggle_line(analysis_id: str, line_id: str, user: dict = Depends(requi
     found = False
     for ln in lines:
         if ln["line_id"] == line_id:
-            ln["is_active"] = not ln.get("is_active", True)
+            was_active = ln.get("is_active", True)
+            ln["is_active"] = not was_active
             found = True
             break
     if not found:
@@ -768,6 +859,10 @@ async def toggle_line(analysis_id: str, line_id: str, user: dict = Depends(requi
         {"id": analysis_id},
         {"$set": {"lines": lines, "totals": totals, "updated_at": now}},
     )
+    await _audit(user, "smr_analysis.line_toggled", doc, {
+        "before": {"line_id": line_id, "is_active": was_active, "grand_total": _grand(doc)},
+        "after": {"line_id": line_id, "is_active": not was_active,
+                  "grand_total": totals["grand_total"]}})
     return await tenant.smr_analyses.find_one({"id": analysis_id}, {"_id": 0})
 
 
@@ -833,6 +928,11 @@ async def bulk_update(analysis_id: str, data: BulkUpdateRequest, user: dict = De
         {"id": analysis_id},
         {"$set": {"lines": lines, "totals": totals, "updated_at": now}},
     )
+    await _audit(user, "smr_analysis.bulk_updated", doc, {
+        "before": {"grand_total": _grand(doc)},
+        "after": {"action": data.action, "filter": data.filter, "adjustment": data.adjustment,
+                  "active": data.active, "affected": affected,
+                  "grand_total": totals["grand_total"]}})
     updated = await tenant.smr_analyses.find_one({"id": analysis_id}, {"_id": 0})
     return {"ok": True, "affected": affected, "analysis": updated}
 
@@ -972,6 +1072,7 @@ async def create_from_offer(
         "approved_at": None,
     }
     await tenant.smr_analyses.insert_one(analysis)
+    await _audit(user, "smr_analysis.created_from_offer", analysis, _created_diff(analysis))
     return {k: v for k, v in analysis.items() if k != "_id"}
 
 
@@ -1006,6 +1107,8 @@ async def ai_breakdown(analysis_id: str, user: dict = Depends(get_current_user))
                     ln["ai_beleshka"] = result.get("beleshka", "")
                     ln["ai_processed_at"] = cached.get("created_at")
         await tenant.smr_analyses.update_one({"id": analysis_id}, {"$set": {"lines": lines}})
+        await _audit(user, "smr_analysis.ai_breakdown_applied", analysis, {"after": {
+            "source": "cache", "processed": len(cached["results"])}}, channel="ai_breakdown")
         return {"processed": len(cached["results"]), "source": "cache"}
 
     # Build prompt for AI
@@ -1070,6 +1173,8 @@ material_cena + trud_cena трябва да = ed_cena.
                     processed += 1
 
         await tenant.smr_analyses.update_one({"id": analysis_id}, {"$set": {"lines": lines, "ai_breakdown_at": now}})
+        await _audit(user, "smr_analysis.ai_breakdown_applied", analysis, {"after": {
+            "source": "ai", "processed": processed}}, channel="ai_breakdown")
 
         # Cache results
         await tenant.ai_cache.update_one(
@@ -1096,5 +1201,7 @@ material_cena + trud_cena трябва да = ed_cena.
                 processed += 1
 
         await tenant.smr_analyses.update_one({"id": analysis_id}, {"$set": {"lines": lines, "ai_breakdown_at": now}})
+        await _audit(user, "smr_analysis.ai_breakdown_applied", analysis, {"after": {
+            "source": "fallback", "processed": processed}}, channel="ai_breakdown")
         return {"processed": processed, "source": "fallback", "error": str(e)}
 

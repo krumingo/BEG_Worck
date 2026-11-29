@@ -852,6 +852,20 @@ async def create_contract_payment(data: ContractPaymentCreate, user: dict = Depe
         "created_by": user["id"],
     }
     await tenant.contract_payments.insert_one(doc)
+    # FIX-AUD-02 (CLAUDE.md §2.8/§14, FLOW-040): one canonical AuditEvent after the write.
+    # The contract is a payroll obligation (FLOW-028), R1; no worker name in the diff.
+    from app.audit.envelope import ACTOR_HUMAN, RETENTION_R1_CRITICAL_BUSINESS, build_event
+    from app.audit.store import record_event
+    await record_event(db, build_event(
+        tenant_id=user["org_id"], actor_type=ACTOR_HUMAN, actor_id=user["id"],
+        action="contract_payment.created", source_flow="FLOW-028",
+        retention_class=RETENTION_R1_CRITICAL_BUSINESS, entity_type="contract_payment",
+        entity_id=doc["id"], scope_type="project" if doc["site_id"] else None,
+        scope_id=doc["site_id"], effective_role_assignments=[user.get("role") or ""],
+        source_channel="api", structured_diff={"after": {
+            "worker_id": doc["worker_id"], "contract_type": doc["contract_type"],
+            "total_amount": doc["total_amount"], "activity_budget_id": doc["activity_budget_id"],
+            "tranche_count": len(tranches), "status": doc["status"]}}))
     return {k: v for k, v in doc.items() if k != "_id"}
 
 
