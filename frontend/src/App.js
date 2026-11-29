@@ -284,12 +284,12 @@ function AppRoutes() {
       <Route path="/offers/new" element={<AdminRoute><OfferEditorPage /></AdminRoute>} />
       <Route path="/offers/:offerId" element={<AdminRoute><OfferEditorPage /></AdminRoute>} />
       <Route path="/activity-catalog" element={<AdminRoute><ActivityCatalogPage /></AdminRoute>} />
-      <Route path="/ai-calibration" element={<AdminRoute><AICalibrationPage /></AdminRoute>} />
+      <Route path="/ai-calibration" element={<OwnerAdminRoute><AICalibrationPage /></OwnerAdminRoute>} />{/* FIX-PERM-02: server ai_calibration = Admin/Owner */}
       <Route path="/procurement" element={<AdminRoute><ProcurementPage /></AdminRoute>} />
       <Route path="/inventory" element={<AdminRoute><InventoryDashboardPage /></AdminRoute>} />
       {/* LIVE-OPS-01 / TASK 5C — Canonical warehouse surface */}
       <Route path="/warehouse/canonical" element={<CanonicalWarehouseRoute><CanonicalWarehousePage /></CanonicalWarehouseRoute>} />
-      <Route path="/historical-offers" element={<AdminRoute><HistoricalOffersPage /></AdminRoute>} />
+      <Route path="/historical-offers" element={<OwnerAdminRoute><HistoricalOffersPage /></OwnerAdminRoute>} />{/* FIX-PERM-02: server historical_offers = Admin/Owner */}
       <Route path="/employees" element={<PeopleRoute><EmployeesPage /></PeopleRoute>} />
       <Route path="/employees/:userId" element={<PeopleRoute><EmployeeDetailPage /></PeopleRoute>} />
       <Route path="/brigades" element={<AdminRoute><BrigadesPage /></AdminRoute>} />
@@ -316,11 +316,11 @@ function AppRoutes() {
       <Route path="/assets/units" element={<AdminRoute><AssetsUnitsPage /></AdminRoute>} />
       <Route path="/assets/units/:unitId" element={<AdminRoute><AssetUnitDetailPage /></AdminRoute>} />
       <Route path="/assets/batch-intake" element={<FieldProtectedRoute><AssetsBatchIntakePage /></FieldProtectedRoute>} />
-      <Route path="/assets/intake-review" element={<AdminRoute><AssetsIntakeReviewPage /></AdminRoute>} />
+      <Route path="/assets/intake-review" element={<OwnerAdminRoute><AssetsIntakeReviewPage /></OwnerAdminRoute>} />{/* FIX-PERM-02: server require_admin */}
       <Route path="/data/master-data" element={<MasterDataRoute><MasterDataReviewPage /></MasterDataRoute>} />
       <Route path="/data/counterparties" element={<AdminRoute><CounterpartiesPage /></AdminRoute>} />
       <Route path="/data/items" element={<AdminRoute><ItemsPage /></AdminRoute>} />
-      <Route path="/sales" element={<AdminRoute><SalesPage /></AdminRoute>} />
+      <Route path="/sales" element={<FinanceRoute><SalesPage /></FinanceRoute>} />{/* FIX-PERM-02: sales history/margins are finance reads */}
       <Route path="/finance/analysis" element={<FinanceRoute><FinanceAnalysisPage /></FinanceRoute>} />
       <Route path="/data/prices" element={<FinanceRoute><PricesPage /></FinanceRoute>} />
       <Route path="/data/turnover" element={<FinanceRoute><TurnoverPage /></FinanceRoute>} />

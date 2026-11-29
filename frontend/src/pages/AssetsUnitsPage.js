@@ -2,6 +2,8 @@ import { useState, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import API from "@/lib/api";
+import { useAuth } from "@/contexts/AuthContext";
+import { canManageAssets } from "@/lib/screenAccess";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -70,6 +72,9 @@ function PersonChip({ name, avatar, size = 18 }) {
 export default function AssetsUnitsPage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  // FIX-PERM-02 (R98): create/edit/delete are require_admin (assets_units.py).
+  const { user } = useAuth();
+  const canWrite = canManageAssets(user?.role);
   const [units, setUnits] = useState([]);
   const [items, setItems] = useState([]);
   const [warehouses, setWarehouses] = useState([]);
@@ -293,9 +298,11 @@ export default function AssetsUnitsPage() {
           <h1 className="text-2xl font-bold" data-testid="asset-units-title">Активи</h1>
           <p className="text-sm text-muted-foreground">Инструменти и машини с QR — къде е всичко</p>
         </div>
+        {canWrite && (
         <Button onClick={openCreate} data-testid="create-asset-unit-btn">
           <Plus className="w-4 h-4 mr-2" /> Нов актив
         </Button>
+        )}
       </div>
 
       {/* status summary */}
@@ -406,7 +413,7 @@ export default function AssetsUnitsPage() {
                       <Button variant="ghost" size="icon" onClick={() => openRepairSend(u)} data-testid={`repair-send-${u.id}`} title="На ремонт"><Wrench className="w-4 h-4 text-amber-500" /></Button>
                     )}
                     <Button variant="ghost" size="icon" onClick={() => openHistory(u)} data-testid={`hist-${u.id}`}><History className="w-4 h-4" /></Button>
-                    <Button variant="ghost" size="icon" onClick={() => openEdit(u)} data-testid={`edit-${u.id}`}><Pencil className="w-4 h-4" /></Button>
+                    {canWrite && <Button variant="ghost" size="icon" onClick={() => openEdit(u)} data-testid={`edit-${u.id}`}><Pencil className="w-4 h-4" /></Button>}
                   </div>
                 </div>
               ))}

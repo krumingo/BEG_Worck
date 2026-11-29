@@ -960,7 +960,7 @@
  ],
  "mongo": "local replica set (oplog)",
  "outbound_http": "closed local port",
- "seconds": 159.0,
+ "seconds": 225.5,
  "rows": [
   {
    "mode": "off",
@@ -16162,9 +16162,19 @@
    "probe": "GET /api/offers/{offer_id}",
    "rule": "R20-5M",
    "target": null,
-   "status": 403,
+   "status": 200,
    "written": [],
-   "foreign_ids": false
+   "foreign_ids": false,
+   "money_keys": [
+    "labor_unit_cost",
+    "line_total",
+    "material_unit_cost",
+    "subtotal",
+    "total",
+    "unit_price",
+    "vat_amount"
+   ],
+   "leaks_7777": true
   },
   {
    "mode": "off",
@@ -16268,9 +16278,11 @@
    "probe": "GET /api/offers/{offer_id}/versions",
    "rule": "R20-5M",
    "target": null,
-   "status": 403,
+   "status": 200,
    "written": [],
-   "foreign_ids": false
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
   },
   {
    "mode": "off",
@@ -16364,7 +16376,7 @@
    "probe": "GET /api/offers/{offer_id}/versions/{version_number}",
    "rule": "R20-5M",
    "target": null,
-   "status": 403,
+   "status": 404,
    "written": [],
    "foreign_ids": false
   },
@@ -42368,9 +42380,19 @@
    "probe": "GET /api/offers/{offer_id}",
    "rule": "R20-5M",
    "target": null,
-   "status": 403,
+   "status": 200,
    "written": [],
-   "foreign_ids": false
+   "foreign_ids": false,
+   "money_keys": [
+    "labor_unit_cost",
+    "line_total",
+    "material_unit_cost",
+    "subtotal",
+    "total",
+    "unit_price",
+    "vat_amount"
+   ],
+   "leaks_7777": true
   },
   {
    "mode": "off",
@@ -42474,9 +42496,11 @@
    "probe": "GET /api/offers/{offer_id}/versions",
    "rule": "R20-5M",
    "target": null,
-   "status": 403,
+   "status": 200,
    "written": [],
-   "foreign_ids": false
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
   },
   {
    "mode": "off",
@@ -42570,7 +42594,7 @@
    "probe": "GET /api/offers/{offer_id}/versions/{version_number}",
    "rule": "R20-5M",
    "target": null,
-   "status": 403,
+   "status": 404,
    "written": [],
    "foreign_ids": false
   },
@@ -72020,9 +72044,19 @@
    "probe": "GET /api/offers/{offer_id}",
    "rule": "R20-5M",
    "target": null,
-   "status": 403,
+   "status": 200,
    "written": [],
-   "foreign_ids": false
+   "foreign_ids": false,
+   "money_keys": [
+    "labor_unit_cost",
+    "line_total",
+    "material_unit_cost",
+    "subtotal",
+    "total",
+    "unit_price",
+    "vat_amount"
+   ],
+   "leaks_7777": true
   },
   {
    "mode": "shadow",
@@ -72126,9 +72160,11 @@
    "probe": "GET /api/offers/{offer_id}/versions",
    "rule": "R20-5M",
    "target": null,
-   "status": 403,
+   "status": 200,
    "written": [],
-   "foreign_ids": false
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
   },
   {
    "mode": "shadow",
@@ -72222,7 +72258,7 @@
    "probe": "GET /api/offers/{offer_id}/versions/{version_number}",
    "rule": "R20-5M",
    "target": null,
-   "status": 403,
+   "status": 404,
    "written": [],
    "foreign_ids": false
   },
@@ -98226,9 +98262,19 @@
    "probe": "GET /api/offers/{offer_id}",
    "rule": "R20-5M",
    "target": null,
-   "status": 403,
+   "status": 200,
    "written": [],
-   "foreign_ids": false
+   "foreign_ids": false,
+   "money_keys": [
+    "labor_unit_cost",
+    "line_total",
+    "material_unit_cost",
+    "subtotal",
+    "total",
+    "unit_price",
+    "vat_amount"
+   ],
+   "leaks_7777": true
   },
   {
    "mode": "shadow",
@@ -98332,9 +98378,11 @@
    "probe": "GET /api/offers/{offer_id}/versions",
    "rule": "R20-5M",
    "target": null,
-   "status": 403,
+   "status": 200,
    "written": [],
-   "foreign_ids": false
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
   },
   {
    "mode": "shadow",
@@ -98428,7 +98476,7 @@
    "probe": "GET /api/offers/{offer_id}/versions/{version_number}",
    "rule": "R20-5M",
    "target": null,
-   "status": 403,
+   "status": 404,
    "written": [],
    "foreign_ids": false
   },
@@ -127918,9 +127966,19 @@
    "probe": "GET /api/offers/{offer_id}",
    "rule": "R20-5M",
    "target": null,
-   "status": 403,
+   "status": 200,
    "written": [],
-   "foreign_ids": false
+   "foreign_ids": false,
+   "money_keys": [
+    "labor_unit_cost",
+    "line_total",
+    "material_unit_cost",
+    "subtotal",
+    "total",
+    "unit_price",
+    "vat_amount"
+   ],
+   "leaks_7777": true
   },
   {
    "mode": "enforce",
@@ -128024,9 +128082,11 @@
    "probe": "GET /api/offers/{offer_id}/versions",
    "rule": "R20-5M",
    "target": null,
-   "status": 403,
+   "status": 200,
    "written": [],
-   "foreign_ids": false
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
   },
   {
    "mode": "enforce",
@@ -128120,7 +128180,7 @@
    "probe": "GET /api/offers/{offer_id}/versions/{version_number}",
    "rule": "R20-5M",
    "target": null,
-   "status": 403,
+   "status": 404,
    "written": [],
    "foreign_ids": false
   },
@@ -154480,9 +154540,19 @@
    "probe": "GET /api/offers/{offer_id}",
    "rule": "R20-5M",
    "target": null,
-   "status": 403,
+   "status": 200,
    "written": [],
-   "foreign_ids": false
+   "foreign_ids": false,
+   "money_keys": [
+    "labor_unit_cost",
+    "line_total",
+    "material_unit_cost",
+    "subtotal",
+    "total",
+    "unit_price",
+    "vat_amount"
+   ],
+   "leaks_7777": true
   },
   {
    "mode": "enforce",
@@ -154586,9 +154656,11 @@
    "probe": "GET /api/offers/{offer_id}/versions",
    "rule": "R20-5M",
    "target": null,
-   "status": 403,
+   "status": 200,
    "written": [],
-   "foreign_ids": false
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
   },
   {
    "mode": "enforce",
@@ -154682,7 +154754,7 @@
    "probe": "GET /api/offers/{offer_id}/versions/{version_number}",
    "rule": "R20-5M",
    "target": null,
-   "status": 403,
+   "status": 404,
    "written": [],
    "foreign_ids": false
   },
@@ -169437,7 +169509,7 @@
    "status": 200,
    "legacy_role": "Admin",
    "user_id": "18e2072c-c072-5aa6-9d53-a81d983b56a4",
-   "expected_tenant": "a83f0729-b8ac-4bb1-b31f-7c3804e314e0",
+   "expected_tenant": "0d39176f-eb93-4d62-beb3-7f5eb751d80e",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 6,
    "events": [
@@ -169446,13 +169518,13 @@
      "result": "success",
      "retention_class": "R1",
      "source_flow": "FLOW-023",
-     "tenant_id": "a83f0729-b8ac-4bb1-b31f-7c3804e314e0",
+     "tenant_id": "0d39176f-eb93-4d62-beb3-7f5eb751d80e",
      "actor_id": "18e2072c-c072-5aa6-9d53-a81d983b56a4",
      "actor_type": "human",
      "entity_type": "price_modifiers_config",
      "entity_id": "pm01probe-A-pm-org",
      "scope_type": "company",
-     "scope_id": "a83f0729-b8ac-4bb1-b31f-7c3804e314e0",
+     "scope_id": "0d39176f-eb93-4d62-beb3-7f5eb751d80e",
      "structured_diff": {
       "before": {
        "modifiers": {},
@@ -169468,7 +169540,7 @@
      "tool_or_endpoint": "PUT /api/price-modifiers/org",
      "idempotency_key": "sec02f-off-admin-org",
      "sequence": 17,
-     "integrity_hash": "24365e089141e89780f514f926cc6d3908219be666c2e2fc343567acaa70616b"
+     "integrity_hash": "c4f84dda990633c33bb0bf1a588f5288c53eca1fd5fe2f07ae88ca78990f609d"
     }
    ]
   },
@@ -169479,7 +169551,7 @@
    "status": 200,
    "legacy_role": "Admin",
    "user_id": "18e2072c-c072-5aa6-9d53-a81d983b56a4",
-   "expected_tenant": "a83f0729-b8ac-4bb1-b31f-7c3804e314e0",
+   "expected_tenant": "0d39176f-eb93-4d62-beb3-7f5eb751d80e",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 7,
    "events": [
@@ -169488,7 +169560,7 @@
      "result": "success",
      "retention_class": "R1",
      "source_flow": "FLOW-023",
-     "tenant_id": "a83f0729-b8ac-4bb1-b31f-7c3804e314e0",
+     "tenant_id": "0d39176f-eb93-4d62-beb3-7f5eb751d80e",
      "actor_id": "18e2072c-c072-5aa6-9d53-a81d983b56a4",
      "actor_type": "human",
      "entity_type": "price_modifiers_config",
@@ -169513,7 +169585,7 @@
      "tool_or_endpoint": "PUT /api/price-modifiers/project/6bd62732-cb67-5522-8b76-c2efbe56ed29",
      "idempotency_key": "sec02f-off-admin-project",
      "sequence": 18,
-     "integrity_hash": "7e99f2e28e013274c01cd7c5a5f9bb46eff09e6eda7809253a19fe0d0f8db115"
+     "integrity_hash": "bb19260cc6477cf069765483f94b0388776aeaf9e5857f552a9bba997ae98913"
     }
    ]
   },
@@ -169524,7 +169596,7 @@
    "status": 403,
    "legacy_role": "Accountant",
    "user_id": "369712bd-f368-5d8d-bf43-0851f544db32",
-   "expected_tenant": "a83f0729-b8ac-4bb1-b31f-7c3804e314e0",
+   "expected_tenant": "0d39176f-eb93-4d62-beb3-7f5eb751d80e",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 8,
    "events": []
@@ -169536,7 +169608,7 @@
    "status": 200,
    "legacy_role": "Accountant",
    "user_id": "369712bd-f368-5d8d-bf43-0851f544db32",
-   "expected_tenant": "a83f0729-b8ac-4bb1-b31f-7c3804e314e0",
+   "expected_tenant": "0d39176f-eb93-4d62-beb3-7f5eb751d80e",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 9,
    "events": [
@@ -169545,7 +169617,7 @@
      "result": "success",
      "retention_class": "R1",
      "source_flow": "FLOW-023",
-     "tenant_id": "a83f0729-b8ac-4bb1-b31f-7c3804e314e0",
+     "tenant_id": "0d39176f-eb93-4d62-beb3-7f5eb751d80e",
      "actor_id": "369712bd-f368-5d8d-bf43-0851f544db32",
      "actor_type": "human",
      "entity_type": "price_modifiers_config",
@@ -169571,7 +169643,7 @@
      "tool_or_endpoint": "PUT /api/price-modifiers/project/6bd62732-cb67-5522-8b76-c2efbe56ed29",
      "idempotency_key": "sec02f-off-accountant-project",
      "sequence": 19,
-     "integrity_hash": "7c3414fcfdffe7c0f6268bb76faeb975372ba360f3a2a32bbc14a34b9ab9f6fd"
+     "integrity_hash": "afe6f51af1b4917338cfbf563080713d86210877219708528e6d8ebcf5c4fc09"
     }
    ]
   },
@@ -169582,7 +169654,7 @@
    "status": 403,
    "legacy_role": "Viewer",
    "user_id": "97e68a39-31af-5487-ab45-b21e80bceddc",
-   "expected_tenant": "a83f0729-b8ac-4bb1-b31f-7c3804e314e0",
+   "expected_tenant": "0d39176f-eb93-4d62-beb3-7f5eb751d80e",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 10,
    "events": []
@@ -169594,7 +169666,7 @@
    "status": 403,
    "legacy_role": "Viewer",
    "user_id": "97e68a39-31af-5487-ab45-b21e80bceddc",
-   "expected_tenant": "a83f0729-b8ac-4bb1-b31f-7c3804e314e0",
+   "expected_tenant": "0d39176f-eb93-4d62-beb3-7f5eb751d80e",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 11,
    "events": []
@@ -169606,7 +169678,7 @@
    "status": 200,
    "legacy_role": "Admin",
    "user_id": "18e2072c-c072-5aa6-9d53-a81d983b56a4",
-   "expected_tenant": "a83f0729-b8ac-4bb1-b31f-7c3804e314e0",
+   "expected_tenant": "0d39176f-eb93-4d62-beb3-7f5eb751d80e",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 12,
    "events": [
@@ -169615,13 +169687,13 @@
      "result": "success",
      "retention_class": "R1",
      "source_flow": "FLOW-023",
-     "tenant_id": "a83f0729-b8ac-4bb1-b31f-7c3804e314e0",
+     "tenant_id": "0d39176f-eb93-4d62-beb3-7f5eb751d80e",
      "actor_id": "18e2072c-c072-5aa6-9d53-a81d983b56a4",
      "actor_type": "human",
      "entity_type": "price_modifiers_config",
      "entity_id": "pm01probe-A-pm-org",
      "scope_type": "company",
-     "scope_id": "a83f0729-b8ac-4bb1-b31f-7c3804e314e0",
+     "scope_id": "0d39176f-eb93-4d62-beb3-7f5eb751d80e",
      "structured_diff": {
       "before": {
        "modifiers": {
@@ -169639,7 +169711,7 @@
      "tool_or_endpoint": "PUT /api/price-modifiers/org",
      "idempotency_key": "sec02f-shadow-admin-org",
      "sequence": 20,
-     "integrity_hash": "d9e5ce80a6aaa184ab129e2f11d77df6c081a7cdced4d4eda1bf1983232b3aa3"
+     "integrity_hash": "126a9fe3cf01dad60425e3c4b745886a0f4a4589f9e7551eb7ceecaa5cc37d19"
     }
    ]
   },
@@ -169650,7 +169722,7 @@
    "status": 200,
    "legacy_role": "Admin",
    "user_id": "18e2072c-c072-5aa6-9d53-a81d983b56a4",
-   "expected_tenant": "a83f0729-b8ac-4bb1-b31f-7c3804e314e0",
+   "expected_tenant": "0d39176f-eb93-4d62-beb3-7f5eb751d80e",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 13,
    "events": [
@@ -169659,7 +169731,7 @@
      "result": "success",
      "retention_class": "R1",
      "source_flow": "FLOW-023",
-     "tenant_id": "a83f0729-b8ac-4bb1-b31f-7c3804e314e0",
+     "tenant_id": "0d39176f-eb93-4d62-beb3-7f5eb751d80e",
      "actor_id": "18e2072c-c072-5aa6-9d53-a81d983b56a4",
      "actor_type": "human",
      "entity_type": "price_modifiers_config",
@@ -169685,7 +169757,7 @@
      "tool_or_endpoint": "PUT /api/price-modifiers/project/6bd62732-cb67-5522-8b76-c2efbe56ed29",
      "idempotency_key": "sec02f-shadow-admin-project",
      "sequence": 21,
-     "integrity_hash": "1c2ed2dc498d32dea782a53b9daf49a905182caedd6b3e1d756ccfe7366d31e2"
+     "integrity_hash": "c98865c7e66f8206721c384eb321927f15f6b6b261034d2ab4215d6b4b25e57c"
     }
    ]
   },
@@ -169696,7 +169768,7 @@
    "status": 403,
    "legacy_role": "Accountant",
    "user_id": "369712bd-f368-5d8d-bf43-0851f544db32",
-   "expected_tenant": "a83f0729-b8ac-4bb1-b31f-7c3804e314e0",
+   "expected_tenant": "0d39176f-eb93-4d62-beb3-7f5eb751d80e",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 14,
    "events": []
@@ -169708,7 +169780,7 @@
    "status": 200,
    "legacy_role": "Accountant",
    "user_id": "369712bd-f368-5d8d-bf43-0851f544db32",
-   "expected_tenant": "a83f0729-b8ac-4bb1-b31f-7c3804e314e0",
+   "expected_tenant": "0d39176f-eb93-4d62-beb3-7f5eb751d80e",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 15,
    "events": [
@@ -169717,7 +169789,7 @@
      "result": "success",
      "retention_class": "R1",
      "source_flow": "FLOW-023",
-     "tenant_id": "a83f0729-b8ac-4bb1-b31f-7c3804e314e0",
+     "tenant_id": "0d39176f-eb93-4d62-beb3-7f5eb751d80e",
      "actor_id": "369712bd-f368-5d8d-bf43-0851f544db32",
      "actor_type": "human",
      "entity_type": "price_modifiers_config",
@@ -169743,7 +169815,7 @@
      "tool_or_endpoint": "PUT /api/price-modifiers/project/6bd62732-cb67-5522-8b76-c2efbe56ed29",
      "idempotency_key": "sec02f-shadow-accountant-project",
      "sequence": 22,
-     "integrity_hash": "b41dc602e14fc6714a795885b18cb70b16db786d9869f98676b5e3e12ddc5df4"
+     "integrity_hash": "aa05c70e384ef2d3b58116f2855827efb30e2a3c8c71818c9fb4c96f89cea2aa"
     }
    ]
   },
@@ -169754,7 +169826,7 @@
    "status": 403,
    "legacy_role": "Viewer",
    "user_id": "97e68a39-31af-5487-ab45-b21e80bceddc",
-   "expected_tenant": "a83f0729-b8ac-4bb1-b31f-7c3804e314e0",
+   "expected_tenant": "0d39176f-eb93-4d62-beb3-7f5eb751d80e",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 16,
    "events": []
@@ -169766,7 +169838,7 @@
    "status": 403,
    "legacy_role": "Viewer",
    "user_id": "97e68a39-31af-5487-ab45-b21e80bceddc",
-   "expected_tenant": "a83f0729-b8ac-4bb1-b31f-7c3804e314e0",
+   "expected_tenant": "0d39176f-eb93-4d62-beb3-7f5eb751d80e",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 17,
    "events": []
@@ -169778,7 +169850,7 @@
    "status": 200,
    "legacy_role": "Admin",
    "user_id": "18e2072c-c072-5aa6-9d53-a81d983b56a4",
-   "expected_tenant": "a83f0729-b8ac-4bb1-b31f-7c3804e314e0",
+   "expected_tenant": "0d39176f-eb93-4d62-beb3-7f5eb751d80e",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 18,
    "events": [
@@ -169787,13 +169859,13 @@
      "result": "success",
      "retention_class": "R1",
      "source_flow": "FLOW-023",
-     "tenant_id": "a83f0729-b8ac-4bb1-b31f-7c3804e314e0",
+     "tenant_id": "0d39176f-eb93-4d62-beb3-7f5eb751d80e",
      "actor_id": "18e2072c-c072-5aa6-9d53-a81d983b56a4",
      "actor_type": "human",
      "entity_type": "price_modifiers_config",
      "entity_id": "pm01probe-A-pm-org",
      "scope_type": "company",
-     "scope_id": "a83f0729-b8ac-4bb1-b31f-7c3804e314e0",
+     "scope_id": "0d39176f-eb93-4d62-beb3-7f5eb751d80e",
      "structured_diff": {
       "before": {
        "modifiers": {
@@ -169811,7 +169883,7 @@
      "tool_or_endpoint": "PUT /api/price-modifiers/org",
      "idempotency_key": "sec02f-enforce-admin-org",
      "sequence": 23,
-     "integrity_hash": "6034bb1fafe5a8e34be972827e12d0d35a4a6d47d1d1c2b88d34e5738baf9b79"
+     "integrity_hash": "04accb592f47562a239878cec6f6b9c222a90dc741429e4daeaaa31d67045b88"
     }
    ]
   },
@@ -169822,7 +169894,7 @@
    "status": 200,
    "legacy_role": "Admin",
    "user_id": "18e2072c-c072-5aa6-9d53-a81d983b56a4",
-   "expected_tenant": "a83f0729-b8ac-4bb1-b31f-7c3804e314e0",
+   "expected_tenant": "0d39176f-eb93-4d62-beb3-7f5eb751d80e",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 19,
    "events": [
@@ -169831,7 +169903,7 @@
      "result": "success",
      "retention_class": "R1",
      "source_flow": "FLOW-023",
-     "tenant_id": "a83f0729-b8ac-4bb1-b31f-7c3804e314e0",
+     "tenant_id": "0d39176f-eb93-4d62-beb3-7f5eb751d80e",
      "actor_id": "18e2072c-c072-5aa6-9d53-a81d983b56a4",
      "actor_type": "human",
      "entity_type": "price_modifiers_config",
@@ -169857,7 +169929,7 @@
      "tool_or_endpoint": "PUT /api/price-modifiers/project/6bd62732-cb67-5522-8b76-c2efbe56ed29",
      "idempotency_key": "sec02f-enforce-admin-project",
      "sequence": 24,
-     "integrity_hash": "93c2221f06f6b0eddfc4e53ba77f173b317faa0230f24237b763304615b96c22"
+     "integrity_hash": "57cb2a9ace3731e90f2cb1950a142bd86586f6d9d370719aaa7dab90bb7a0eb8"
     }
    ]
   },
@@ -169868,7 +169940,7 @@
    "status": 403,
    "legacy_role": "Accountant",
    "user_id": "369712bd-f368-5d8d-bf43-0851f544db32",
-   "expected_tenant": "a83f0729-b8ac-4bb1-b31f-7c3804e314e0",
+   "expected_tenant": "0d39176f-eb93-4d62-beb3-7f5eb751d80e",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 20,
    "events": []
@@ -169880,7 +169952,7 @@
    "status": 200,
    "legacy_role": "Accountant",
    "user_id": "369712bd-f368-5d8d-bf43-0851f544db32",
-   "expected_tenant": "a83f0729-b8ac-4bb1-b31f-7c3804e314e0",
+   "expected_tenant": "0d39176f-eb93-4d62-beb3-7f5eb751d80e",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 21,
    "events": [
@@ -169889,7 +169961,7 @@
      "result": "success",
      "retention_class": "R1",
      "source_flow": "FLOW-023",
-     "tenant_id": "a83f0729-b8ac-4bb1-b31f-7c3804e314e0",
+     "tenant_id": "0d39176f-eb93-4d62-beb3-7f5eb751d80e",
      "actor_id": "369712bd-f368-5d8d-bf43-0851f544db32",
      "actor_type": "human",
      "entity_type": "price_modifiers_config",
@@ -169915,7 +169987,7 @@
      "tool_or_endpoint": "PUT /api/price-modifiers/project/6bd62732-cb67-5522-8b76-c2efbe56ed29",
      "idempotency_key": "sec02f-enforce-accountant-project",
      "sequence": 26,
-     "integrity_hash": "f32e2bcb9e916a228df767e11b25da55b76d7e5952981eb0f68d7c56d5467208"
+     "integrity_hash": "4b4fac7cfaa0834010624e8561c5655de118f5844e295a530362422970e49ad5"
     }
    ]
   },
@@ -169926,7 +169998,7 @@
    "status": 403,
    "legacy_role": "Viewer",
    "user_id": "97e68a39-31af-5487-ab45-b21e80bceddc",
-   "expected_tenant": "a83f0729-b8ac-4bb1-b31f-7c3804e314e0",
+   "expected_tenant": "0d39176f-eb93-4d62-beb3-7f5eb751d80e",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 22,
    "events": []
@@ -169938,7 +170010,7 @@
    "status": 403,
    "legacy_role": "Viewer",
    "user_id": "97e68a39-31af-5487-ab45-b21e80bceddc",
-   "expected_tenant": "a83f0729-b8ac-4bb1-b31f-7c3804e314e0",
+   "expected_tenant": "0d39176f-eb93-4d62-beb3-7f5eb751d80e",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 23,
    "events": []

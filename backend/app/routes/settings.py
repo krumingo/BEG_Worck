@@ -54,7 +54,10 @@ class PayrollWeekSettings(BaseModel):
 async def get_payroll_week(user: dict = Depends(get_current_user)):
     """Return current organization's payroll week first_day. Default: 6 (Saturday)."""
     org = await _tenant(user).own_organization({"_id": 0, "payroll_week": 1})
-    if not org:
+    # FIX-UI-01: an organization that never saved the setting projects to {} (falsy) —
+    # that is "not set" (→ the default below), not "not found". Only a missing
+    # organization document (None) is 404.
+    if org is None:
         raise HTTPException(status_code=404, detail="Organization not found")
 
     payroll_week = org.get("payroll_week") or {}

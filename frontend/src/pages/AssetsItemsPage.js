@@ -2,6 +2,9 @@ import { useState, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import API from "@/lib/api";
+import { useAuth } from "@/contexts/AuthContext";
+import { canManageAssets, canSubmitAssetIntake } from "@/lib/screenAccess";
+import useAssetIntakeRoles from "@/hooks/useAssetIntakeRoles";
 import DataTable from "@/components/DataTable";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -49,6 +52,11 @@ const EMPTY = {
 export default function AssetsItemsPage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  // FIX-PERM-02 (R98): create/edit/delete and the photo intake end in require_admin
+  // writes (assets_items.py); "Прием на партида" follows assets_intake_pending._can_submit.
+  const { user } = useAuth();
+  const canWrite = canManageAssets(user?.role);
+  const canIntake = canSubmitAssetIntake(user?.role, useAssetIntakeRoles(user?.role));
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [deleteItem, setDeleteItem] = useState(null);
@@ -236,15 +244,19 @@ export default function AssetsItemsPage() {
           <p className="text-sm text-muted-foreground">Обща номенклатура</p>
         </div>
         <div className="flex gap-2">
+          {canIntake && (
           <Button variant="outline" onClick={() => navigate("/assets/batch-intake")} data-testid="batch-intake-btn">
             <Camera className="w-4 h-4 mr-2" /> Прием на партида
           </Button>
+          )}
+          {canWrite && (<>
           <Button variant="outline" onClick={() => { setAiImage(null); setAiPlate(null); setAiOpen(true); }} data-testid="ai-intake-btn">
             <Camera className="w-4 h-4 mr-2" /> Със снимка
           </Button>
           <Button onClick={openCreate} data-testid="create-asset-item-btn">
             <Plus className="w-4 h-4 mr-2" /> Нов артикул
           </Button>
+          </>)}
         </div>
       </div>
 
@@ -253,7 +265,7 @@ export default function AssetsItemsPage() {
         fetchData={fetchData}
         refreshKey={refreshKey}
         exportFilename="asset-items.csv"
-        actions={(row) => (
+        actions={canWrite ? (row) => (
           <div className="flex items-center gap-1">
             <Button variant="ghost" size="icon" onClick={() => openEdit(row)} data-testid={`edit-${row.id}`}>
               <Pencil className="w-4 h-4" />
@@ -262,7 +274,7 @@ export default function AssetsItemsPage() {
               <Trash2 className="w-4 h-4 text-destructive" />
             </Button>
           </div>
-        )}
+        ) : undefined}
       />
 
       {/* Create / Edit */}

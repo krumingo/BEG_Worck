@@ -1,6 +1,7 @@
 import { useEffect, useState, useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import API from "@/lib/api";
+import { canManageUsers } from "@/lib/screenAccess";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -79,6 +80,8 @@ export default function UsersPage() {
   useEffect(() => { fetchUsers(); }, [fetchUsers]);
 
   const isAdmin = currentUser?.role === "Admin" || currentUser?.role === "Owner";
+  // FIX-PERM-02 (R98): create/edit/delete users — auth.create_user / update_user / delete_user.
+  const canManage = canManageUsers(currentUser?.role);
 
   const openCreate = () => {
     setEditing(null);
@@ -141,9 +144,11 @@ export default function UsersPage() {
           <h1 className="text-2xl font-bold text-foreground">{t("users.title")}</h1>
           <p className="text-sm text-muted-foreground mt-1">{users.length} {t("users.usersInOrg")}</p>
         </div>
+        {canManage && (
         <Button onClick={openCreate} data-testid="add-user-button">
           <Plus className="w-4 h-4 mr-2" /> {t("users.newUser")}
         </Button>
+        )}
       </div>
 
       <div className="rounded-xl border border-border bg-card overflow-hidden" data-testid="users-table">
@@ -178,6 +183,7 @@ export default function UsersPage() {
                   </Badge>
                 </TableCell>
                 <TableCell className="text-right">
+                  {canManage && (
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
                       <Button variant="ghost" size="sm" data-testid={`user-actions-${u.id}`}>
@@ -206,6 +212,7 @@ export default function UsersPage() {
                       </DropdownMenuItem>
                     </DropdownMenuContent>
                   </DropdownMenu>
+                  )}
                 </TableCell>
               </TableRow>
             ))}
