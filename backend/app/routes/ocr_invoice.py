@@ -11,7 +11,7 @@ import uuid
 from app.db import db
 from app.master_data.legacy_adapter import annotate_refs, require_tenant_identity
 from app.deps.auth import get_current_user
-from app.services.ocr_invoice import create_ocr_intake
+from app.services.ocr_invoice import create_ocr_intake, OCR_CURRENCIES
 from app.master_data.intake_hooks import observe_ocr_supplier
 from pathlib import Path
 from app.tenancy.data_access import TenantData
@@ -166,6 +166,17 @@ async def review_intake(intake_id: str, data: ReviewData, user: dict = Depends(g
 
     now = datetime.now(timezone.utc).isoformat()
     reviewed = {k: v for k, v in data.model_dump().items() if v is not None}
+    # FIX-SEC-06: the currency is picked by the reviewer from OCR_CURRENCIES; an empty one
+    # stays empty (the review can be saved, the approval is refused until it is picked).
+    cur = (reviewed.get("currency") or "").strip().upper()
+    if cur and cur not in OCR_CURRENCIES:
+        raise HTTPException(status_code=422, detail={
+            "error_code": "OCR_CURRENCY_INVALID",
+            "message": "Валутата трябва да е една от: %s" % ", ".join(OCR_CURRENCIES)})
+    if cur:
+        reviewed["currency"] = cur
+    else:
+        reviewed.pop("currency", None)
     await tenant.ocr_invoice_intake.update_one({"id": intake_id, "org_id": user["org_id"]}, {"$set": {
         "reviewed_data": reviewed,
         "status": "reviewed",
@@ -193,8 +204,14 @@ async def approve_intake(
     if doc["status"] != "reviewed":
         raise HTTPException(status_code=400, detail="Must be reviewed before approval")
 
-    now = datetime.now(timezone.utc).isoformat()
     reviewed = doc.get("reviewed_data") or doc.get("detected_data") or {}
+    # FIX-SEC-06 (CLAUDE §10): no expense without a currency a human confirmed at review.
+    currency = reviewed.get("currency")
+    if currency not in OCR_CURRENCIES:
+        raise HTTPException(status_code=422, detail={
+            "error_code": "OCR_CURRENCY_REQUIRED",
+            "message": "Изберете валутата на фактурата при прегледа преди одобрение."})
+    now = datetime.now(timezone.utc).isoformat()
 
     # Create pending expense from reviewed data
     expense = {
@@ -208,7 +225,7 @@ async def approve_intake(
         "media_url": "",
         "description": f"OCR: {reviewed.get('supplier_name', '')} #{reviewed.get('invoice_number', '')}",
         "amount": reviewed.get("total_amount") or 0,
-        "currency": reviewed.get("currency", "BGN"),
+        "currency": currency,
         "status": "pending_approval",
         "approved_by": None,
         "approved_at": None,

@@ -1110,7 +1110,7 @@ async def export_offer_pdf(
     elements.extend([lt, Spacer(1, 5*mm)])
     
     # Totals
-    curr = offer.get("currency", "BGN")
+    curr = offer.get("currency") or "EUR"  # FIX-SEC-06: offers are EUR
     sub = offer.get("subtotal", 0)
     vp = offer.get("vat_percent", 0)
     va = offer.get("vat_amount", 0)
@@ -1180,7 +1180,7 @@ async def export_offer_xlsx(
     ws['C4'] = "Статус:"
     ws['D4'] = STATUS_LABELS_BG.get(offer.get("status", ""), offer.get("status", ""))
     ws['E4'] = "Валута:"
-    ws['F4'] = offer.get("currency", "BGN")
+    ws['F4'] = offer.get("currency") or "EUR"  # FIX-SEC-06: offers are EUR
     
     # Column headers
     row = 6
@@ -1407,7 +1407,7 @@ async def import_offer_confirm(data: dict,
     
     offer_type = data.get("offer_type", "main")
     title = data.get("title", f"Импортирана оферта ({datetime.now().strftime('%d.%m.%Y')})")
-    currency = data.get("currency", "BGN")
+    currency = data.get("currency") or "EUR"  # FIX-SEC-06: offers are EUR (models.offers default)
     vat_percent = float(data.get("vat_percent", 20))
     
     now = datetime.now(timezone.utc).isoformat()

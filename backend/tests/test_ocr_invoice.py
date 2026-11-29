@@ -81,6 +81,7 @@ def test_review(auth_headers):
         "invoice_number": "F-12345",
         "total_amount": 1500,
         "vat_amount": 250,
+        "currency": "BGN",   # FIX-SEC-06: picked by the reviewer; approval needs it
     }, headers=auth_headers)
     assert r.status_code == 200
     assert r.json()["status"] == "reviewed"

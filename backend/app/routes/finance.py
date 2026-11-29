@@ -2277,7 +2277,7 @@ async def export_invoice_pdf(invoice_id: str, user: dict = Depends(require_m5)):
     meta_items.append(f"Дата: {invoice.get('issue_date', '')}")
     meta_items.append(f"Падеж: {invoice.get('due_date', '')}")
     meta_items.append(f"Статус: {STATUS_LABELS.get(invoice.get('status', ''), invoice.get('status', ''))}")
-    meta_items.append(f"Валута: {invoice.get('currency', 'BGN')}")
+    meta_items.append(f"Валута: {invoice.get('currency') or 'EUR'}")  # FIX-SEC-06
     if project_code:
         meta_items.append(f"Обект: {project_code} - {project_name}")
     elements.append(Paragraph(" | ".join(meta_items), style_small))
@@ -2337,7 +2337,7 @@ async def export_invoice_pdf(invoice_id: str, user: dict = Depends(require_m5)):
     total = invoice.get("total", 0)
     paid = invoice.get("paid_amount", 0)
     remaining = invoice.get("remaining_amount", total)
-    curr = invoice.get("currency", "BGN")
+    curr = invoice.get("currency") or "EUR"  # FIX-SEC-06: models.finance default
     
     totals_data = [
         ["", "", "", "", "Междинна сума:", f"{subtotal:.2f} {curr}"],

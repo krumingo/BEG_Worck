@@ -1354,7 +1354,7 @@ async def photo_invoice(
         "media_url": media["url"],
         "description": description,
         "amount": amount,
-        "currency": "BGN",
+        "currency": "EUR",   # FIX-SEC-06: amounts are entered in EUR (money() in the UI)
         "status": "pending_approval",
         "approved_by": None,
         "approved_at": None,

@@ -1764,7 +1764,7 @@ async def get_project_dashboard(project_id: str, user: dict = Depends(get_curren
             "project_code": project.get("code", ""),
             "issue_date": inv.get("issue_date"),
             "due_date": inv.get("due_date"),
-            "currency": inv.get("currency", "BGN"),
+            "currency": inv.get("currency") or "EUR",  # FIX-SEC-06: models.finance default
             "vat_percent": inv.get("vat_percent", 20),
             "subtotal": subtotal,
             "vat_amount": vat_amount,
