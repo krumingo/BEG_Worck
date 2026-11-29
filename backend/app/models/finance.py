@@ -119,6 +119,8 @@ class PaymentCreate(BaseModel):
     counterparty_name: Optional[str] = None
     reference: Optional[str] = None
     note: Optional[str] = None
+    # П2 step 2 (Р118): the approved second-person request this payment executes
+    approval_id: Optional[str] = None
 
     @field_validator("amount", mode="before")
     @classmethod

@@ -159,6 +159,11 @@ FINANCE_READS: List[FinanceRead] = [
        CANON_PROJECT + "; ACT-01 (FLOW-004 остатък)"),
     _E("GET", "/api/execution-packages", "finance.execution_package.read", R20_1, CANON_PROJECT),
     _E("GET", "/api/subcontractor-payments", "finance.subcontractor_payment.read", R20_1, CANON_SUBCONTRACT),
+    # П2 step 2 (Р118/Р119): the firm's payment limit and the approvals (amounts, payees)
+    _E("GET", "/api/settings/payment-approval-limit", "finance.payment_approval_limit.read", R20_1,
+       CANON_COMPANY + "; Р118"),
+    _E("GET", "/api/payment-approvals", "finance.payment_approval.read", R20_1,
+       CANON_COMPANY + "; Р118/Р119"),
     _E("GET", "/api/warehouse/value", "finance.warehouse_value.read", R20_1, CANON_WAREHOUSE),
     _E("GET", "/api/price-modifiers/org", "finance.org_price_modifier.read", R20_1, CANON_PRICING),
     _E("GET", "/api/pricing/material", "finance.material_price.read", R20_1, CANON_PRICING),

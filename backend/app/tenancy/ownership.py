@@ -103,7 +103,9 @@ ORG_KEYED: Dict[str, str] = {
               "pay_run_allocations", "payment_slips", "bonus_payments", "pending_expenses",
               "fixed_expenses", "overhead_categories", "overhead_costs", "overhead_assets",
               "overhead_snapshots", "overhead_transactions", "revenue_snapshots",
-              "overhead_period_locks"),
+              "overhead_period_locks",
+              # П2 step 2 (Р118/Р119): the second-person approvals of payments
+              "payment_approvals"),
     **_family(FAMILY_WAREHOUSE,
               "warehouses", "location_nodes", "warehouse_transactions", "warehouse_batches",
               "stock_thresholds", "deliveries",

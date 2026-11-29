@@ -273,6 +273,16 @@
    "finance.subcontractor_payment.read"
   ],
   [
+   "GET /api/settings/payment-approval-limit",
+   "R20-1",
+   "finance.payment_approval_limit.read"
+  ],
+  [
+   "GET /api/payment-approvals",
+   "R20-1",
+   "finance.payment_approval.read"
+  ],
+  [
    "GET /api/warehouse/value",
    "R20-1",
    "finance.warehouse_value.read"
@@ -960,7 +970,7 @@
  ],
  "mongo": "local replica set (oplog)",
  "outbound_http": "closed local port",
- "seconds": 373.7,
+ "seconds": 228.5,
  "rows": [
   {
    "mode": "off",
@@ -6007,6 +6017,198 @@
    "tenant": "A",
    "role": "owner",
    "legacy_role": "Owner",
+   "probe": "GET /api/settings/payment-approval-limit",
+   "rule": "R20-1",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "admin",
+   "legacy_role": "Admin",
+   "probe": "GET /api/settings/payment-approval-limit",
+   "rule": "R20-1",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "requester",
+   "legacy_role": "SiteManager",
+   "probe": "GET /api/settings/payment-approval-limit",
+   "rule": "R20-1",
+   "target": null,
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "technician",
+   "legacy_role": "Technician",
+   "probe": "GET /api/settings/payment-approval-limit",
+   "rule": "R20-1",
+   "target": null,
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "accountant",
+   "legacy_role": "Accountant",
+   "probe": "GET /api/settings/payment-approval-limit",
+   "rule": "R20-1",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "warehousekeeper",
+   "legacy_role": "Warehousekeeper",
+   "probe": "GET /api/settings/payment-approval-limit",
+   "rule": "R20-1",
+   "target": null,
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "driver",
+   "legacy_role": "Driver",
+   "probe": "GET /api/settings/payment-approval-limit",
+   "rule": "R20-1",
+   "target": null,
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "viewer",
+   "legacy_role": "Viewer",
+   "probe": "GET /api/settings/payment-approval-limit",
+   "rule": "R20-1",
+   "target": null,
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "owner",
+   "legacy_role": "Owner",
+   "probe": "GET /api/payment-approvals",
+   "rule": "R20-1",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "admin",
+   "legacy_role": "Admin",
+   "probe": "GET /api/payment-approvals",
+   "rule": "R20-1",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "requester",
+   "legacy_role": "SiteManager",
+   "probe": "GET /api/payment-approvals",
+   "rule": "R20-1",
+   "target": null,
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "technician",
+   "legacy_role": "Technician",
+   "probe": "GET /api/payment-approvals",
+   "rule": "R20-1",
+   "target": null,
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "accountant",
+   "legacy_role": "Accountant",
+   "probe": "GET /api/payment-approvals",
+   "rule": "R20-1",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "warehousekeeper",
+   "legacy_role": "Warehousekeeper",
+   "probe": "GET /api/payment-approvals",
+   "rule": "R20-1",
+   "target": null,
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "driver",
+   "legacy_role": "Driver",
+   "probe": "GET /api/payment-approvals",
+   "rule": "R20-1",
+   "target": null,
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "viewer",
+   "legacy_role": "Viewer",
+   "probe": "GET /api/payment-approvals",
+   "rule": "R20-1",
+   "target": null,
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "owner",
+   "legacy_role": "Owner",
    "probe": "GET /api/warehouse/value",
    "rule": "R20-1",
    "target": null,
@@ -16162,19 +16364,9 @@
    "probe": "GET /api/offers/{offer_id}",
    "rule": "R20-5M",
    "target": null,
-   "status": 200,
+   "status": 403,
    "written": [],
-   "foreign_ids": false,
-   "money_keys": [
-    "labor_unit_cost",
-    "line_total",
-    "material_unit_cost",
-    "subtotal",
-    "total",
-    "unit_price",
-    "vat_amount"
-   ],
-   "leaks_7777": true
+   "foreign_ids": false
   },
   {
    "mode": "off",
@@ -16278,11 +16470,9 @@
    "probe": "GET /api/offers/{offer_id}/versions",
    "rule": "R20-5M",
    "target": null,
-   "status": 200,
+   "status": 403,
    "written": [],
-   "foreign_ids": false,
-   "money_keys": [],
-   "leaks_7777": false
+   "foreign_ids": false
   },
   {
    "mode": "off",
@@ -16376,7 +16566,7 @@
    "probe": "GET /api/offers/{offer_id}/versions/{version_number}",
    "rule": "R20-5M",
    "target": null,
-   "status": 404,
+   "status": 403,
    "written": [],
    "foreign_ids": false
   },
@@ -20049,7 +20239,6 @@
    "target": null,
    "status": 200,
    "written": [
-    "op.audit_events",
     "op.smr_analyses"
    ],
    "foreign_ids": false
@@ -20064,7 +20253,6 @@
    "target": null,
    "status": 200,
    "written": [
-    "op.audit_events",
     "op.smr_analyses"
    ],
    "foreign_ids": false
@@ -20103,7 +20291,6 @@
    "target": null,
    "status": 200,
    "written": [
-    "op.audit_events",
     "op.smr_analyses"
    ],
    "foreign_ids": false
@@ -20256,7 +20443,6 @@
    "target": null,
    "status": 201,
    "written": [
-    "op.audit_events",
     "op.smr_analyses"
    ],
    "foreign_ids": false
@@ -20271,7 +20457,6 @@
    "target": null,
    "status": 201,
    "written": [
-    "op.audit_events",
     "op.smr_analyses"
    ],
    "foreign_ids": false
@@ -20310,7 +20495,6 @@
    "target": null,
    "status": 201,
    "written": [
-    "op.audit_events",
     "op.smr_analyses"
    ],
    "foreign_ids": false
@@ -32231,6 +32415,198 @@
    "tenant": "B",
    "role": "owner",
    "legacy_role": "Owner",
+   "probe": "GET /api/settings/payment-approval-limit",
+   "rule": "R20-1",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "admin",
+   "legacy_role": "Admin",
+   "probe": "GET /api/settings/payment-approval-limit",
+   "rule": "R20-1",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "requester",
+   "legacy_role": "SiteManager",
+   "probe": "GET /api/settings/payment-approval-limit",
+   "rule": "R20-1",
+   "target": null,
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "technician",
+   "legacy_role": "Technician",
+   "probe": "GET /api/settings/payment-approval-limit",
+   "rule": "R20-1",
+   "target": null,
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "accountant",
+   "legacy_role": "Accountant",
+   "probe": "GET /api/settings/payment-approval-limit",
+   "rule": "R20-1",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "warehousekeeper",
+   "legacy_role": "Warehousekeeper",
+   "probe": "GET /api/settings/payment-approval-limit",
+   "rule": "R20-1",
+   "target": null,
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "driver",
+   "legacy_role": "Driver",
+   "probe": "GET /api/settings/payment-approval-limit",
+   "rule": "R20-1",
+   "target": null,
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "viewer",
+   "legacy_role": "Viewer",
+   "probe": "GET /api/settings/payment-approval-limit",
+   "rule": "R20-1",
+   "target": null,
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "owner",
+   "legacy_role": "Owner",
+   "probe": "GET /api/payment-approvals",
+   "rule": "R20-1",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "admin",
+   "legacy_role": "Admin",
+   "probe": "GET /api/payment-approvals",
+   "rule": "R20-1",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "requester",
+   "legacy_role": "SiteManager",
+   "probe": "GET /api/payment-approvals",
+   "rule": "R20-1",
+   "target": null,
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "technician",
+   "legacy_role": "Technician",
+   "probe": "GET /api/payment-approvals",
+   "rule": "R20-1",
+   "target": null,
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "accountant",
+   "legacy_role": "Accountant",
+   "probe": "GET /api/payment-approvals",
+   "rule": "R20-1",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "warehousekeeper",
+   "legacy_role": "Warehousekeeper",
+   "probe": "GET /api/payment-approvals",
+   "rule": "R20-1",
+   "target": null,
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "driver",
+   "legacy_role": "Driver",
+   "probe": "GET /api/payment-approvals",
+   "rule": "R20-1",
+   "target": null,
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "viewer",
+   "legacy_role": "Viewer",
+   "probe": "GET /api/payment-approvals",
+   "rule": "R20-1",
+   "target": null,
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "owner",
+   "legacy_role": "Owner",
    "probe": "GET /api/warehouse/value",
    "rule": "R20-1",
    "target": null,
@@ -42386,19 +42762,9 @@
    "probe": "GET /api/offers/{offer_id}",
    "rule": "R20-5M",
    "target": null,
-   "status": 200,
+   "status": 403,
    "written": [],
-   "foreign_ids": false,
-   "money_keys": [
-    "labor_unit_cost",
-    "line_total",
-    "material_unit_cost",
-    "subtotal",
-    "total",
-    "unit_price",
-    "vat_amount"
-   ],
-   "leaks_7777": true
+   "foreign_ids": false
   },
   {
    "mode": "off",
@@ -42502,11 +42868,9 @@
    "probe": "GET /api/offers/{offer_id}/versions",
    "rule": "R20-5M",
    "target": null,
-   "status": 200,
+   "status": 403,
    "written": [],
-   "foreign_ids": false,
-   "money_keys": [],
-   "leaks_7777": false
+   "foreign_ids": false
   },
   {
    "mode": "off",
@@ -42600,7 +42964,7 @@
    "probe": "GET /api/offers/{offer_id}/versions/{version_number}",
    "rule": "R20-5M",
    "target": null,
-   "status": 404,
+   "status": 403,
    "written": [],
    "foreign_ids": false
   },
@@ -46273,7 +46637,6 @@
    "target": null,
    "status": 200,
    "written": [
-    "op.audit_events",
     "op.smr_analyses"
    ],
    "foreign_ids": false
@@ -46288,7 +46651,6 @@
    "target": null,
    "status": 200,
    "written": [
-    "op.audit_events",
     "op.smr_analyses"
    ],
    "foreign_ids": false
@@ -46327,7 +46689,6 @@
    "target": null,
    "status": 200,
    "written": [
-    "op.audit_events",
     "op.smr_analyses"
    ],
    "foreign_ids": false
@@ -46480,7 +46841,6 @@
    "target": null,
    "status": 201,
    "written": [
-    "op.audit_events",
     "op.smr_analyses"
    ],
    "foreign_ids": false
@@ -46495,7 +46855,6 @@
    "target": null,
    "status": 201,
    "written": [
-    "op.audit_events",
     "op.smr_analyses"
    ],
    "foreign_ids": false
@@ -46534,7 +46893,6 @@
    "target": null,
    "status": 201,
    "written": [
-    "op.audit_events",
     "op.smr_analyses"
    ],
    "foreign_ids": false
@@ -61901,6 +62259,198 @@
    "tenant": "A",
    "role": "owner",
    "legacy_role": "Owner",
+   "probe": "GET /api/settings/payment-approval-limit",
+   "rule": "R20-1",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "admin",
+   "legacy_role": "Admin",
+   "probe": "GET /api/settings/payment-approval-limit",
+   "rule": "R20-1",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "requester",
+   "legacy_role": "SiteManager",
+   "probe": "GET /api/settings/payment-approval-limit",
+   "rule": "R20-1",
+   "target": null,
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "technician",
+   "legacy_role": "Technician",
+   "probe": "GET /api/settings/payment-approval-limit",
+   "rule": "R20-1",
+   "target": null,
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "accountant",
+   "legacy_role": "Accountant",
+   "probe": "GET /api/settings/payment-approval-limit",
+   "rule": "R20-1",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "warehousekeeper",
+   "legacy_role": "Warehousekeeper",
+   "probe": "GET /api/settings/payment-approval-limit",
+   "rule": "R20-1",
+   "target": null,
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "driver",
+   "legacy_role": "Driver",
+   "probe": "GET /api/settings/payment-approval-limit",
+   "rule": "R20-1",
+   "target": null,
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "viewer",
+   "legacy_role": "Viewer",
+   "probe": "GET /api/settings/payment-approval-limit",
+   "rule": "R20-1",
+   "target": null,
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "owner",
+   "legacy_role": "Owner",
+   "probe": "GET /api/payment-approvals",
+   "rule": "R20-1",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "admin",
+   "legacy_role": "Admin",
+   "probe": "GET /api/payment-approvals",
+   "rule": "R20-1",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "requester",
+   "legacy_role": "SiteManager",
+   "probe": "GET /api/payment-approvals",
+   "rule": "R20-1",
+   "target": null,
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "technician",
+   "legacy_role": "Technician",
+   "probe": "GET /api/payment-approvals",
+   "rule": "R20-1",
+   "target": null,
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "accountant",
+   "legacy_role": "Accountant",
+   "probe": "GET /api/payment-approvals",
+   "rule": "R20-1",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "warehousekeeper",
+   "legacy_role": "Warehousekeeper",
+   "probe": "GET /api/payment-approvals",
+   "rule": "R20-1",
+   "target": null,
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "driver",
+   "legacy_role": "Driver",
+   "probe": "GET /api/payment-approvals",
+   "rule": "R20-1",
+   "target": null,
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "viewer",
+   "legacy_role": "Viewer",
+   "probe": "GET /api/payment-approvals",
+   "rule": "R20-1",
+   "target": null,
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "owner",
+   "legacy_role": "Owner",
    "probe": "GET /api/warehouse/value",
    "rule": "R20-1",
    "target": null,
@@ -72056,19 +72606,9 @@
    "probe": "GET /api/offers/{offer_id}",
    "rule": "R20-5M",
    "target": null,
-   "status": 200,
+   "status": 403,
    "written": [],
-   "foreign_ids": false,
-   "money_keys": [
-    "labor_unit_cost",
-    "line_total",
-    "material_unit_cost",
-    "subtotal",
-    "total",
-    "unit_price",
-    "vat_amount"
-   ],
-   "leaks_7777": true
+   "foreign_ids": false
   },
   {
    "mode": "shadow",
@@ -72172,11 +72712,9 @@
    "probe": "GET /api/offers/{offer_id}/versions",
    "rule": "R20-5M",
    "target": null,
-   "status": 200,
+   "status": 403,
    "written": [],
-   "foreign_ids": false,
-   "money_keys": [],
-   "leaks_7777": false
+   "foreign_ids": false
   },
   {
    "mode": "shadow",
@@ -72270,7 +72808,7 @@
    "probe": "GET /api/offers/{offer_id}/versions/{version_number}",
    "rule": "R20-5M",
    "target": null,
-   "status": 404,
+   "status": 403,
    "written": [],
    "foreign_ids": false
   },
@@ -75943,7 +76481,6 @@
    "target": null,
    "status": 200,
    "written": [
-    "op.audit_events",
     "op.smr_analyses"
    ],
    "foreign_ids": false
@@ -75958,7 +76495,6 @@
    "target": null,
    "status": 200,
    "written": [
-    "op.audit_events",
     "op.smr_analyses"
    ],
    "foreign_ids": false
@@ -75997,7 +76533,6 @@
    "target": null,
    "status": 200,
    "written": [
-    "op.audit_events",
     "op.smr_analyses"
    ],
    "foreign_ids": false
@@ -76150,7 +76685,6 @@
    "target": null,
    "status": 201,
    "written": [
-    "op.audit_events",
     "op.smr_analyses"
    ],
    "foreign_ids": false
@@ -76165,7 +76699,6 @@
    "target": null,
    "status": 201,
    "written": [
-    "op.audit_events",
     "op.smr_analyses"
    ],
    "foreign_ids": false
@@ -76204,7 +76737,6 @@
    "target": null,
    "status": 201,
    "written": [
-    "op.audit_events",
     "op.smr_analyses"
    ],
    "foreign_ids": false
@@ -88125,6 +88657,198 @@
    "tenant": "B",
    "role": "owner",
    "legacy_role": "Owner",
+   "probe": "GET /api/settings/payment-approval-limit",
+   "rule": "R20-1",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "admin",
+   "legacy_role": "Admin",
+   "probe": "GET /api/settings/payment-approval-limit",
+   "rule": "R20-1",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "requester",
+   "legacy_role": "SiteManager",
+   "probe": "GET /api/settings/payment-approval-limit",
+   "rule": "R20-1",
+   "target": null,
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "technician",
+   "legacy_role": "Technician",
+   "probe": "GET /api/settings/payment-approval-limit",
+   "rule": "R20-1",
+   "target": null,
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "accountant",
+   "legacy_role": "Accountant",
+   "probe": "GET /api/settings/payment-approval-limit",
+   "rule": "R20-1",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "warehousekeeper",
+   "legacy_role": "Warehousekeeper",
+   "probe": "GET /api/settings/payment-approval-limit",
+   "rule": "R20-1",
+   "target": null,
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "driver",
+   "legacy_role": "Driver",
+   "probe": "GET /api/settings/payment-approval-limit",
+   "rule": "R20-1",
+   "target": null,
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "viewer",
+   "legacy_role": "Viewer",
+   "probe": "GET /api/settings/payment-approval-limit",
+   "rule": "R20-1",
+   "target": null,
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "owner",
+   "legacy_role": "Owner",
+   "probe": "GET /api/payment-approvals",
+   "rule": "R20-1",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "admin",
+   "legacy_role": "Admin",
+   "probe": "GET /api/payment-approvals",
+   "rule": "R20-1",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "requester",
+   "legacy_role": "SiteManager",
+   "probe": "GET /api/payment-approvals",
+   "rule": "R20-1",
+   "target": null,
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "technician",
+   "legacy_role": "Technician",
+   "probe": "GET /api/payment-approvals",
+   "rule": "R20-1",
+   "target": null,
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "accountant",
+   "legacy_role": "Accountant",
+   "probe": "GET /api/payment-approvals",
+   "rule": "R20-1",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "warehousekeeper",
+   "legacy_role": "Warehousekeeper",
+   "probe": "GET /api/payment-approvals",
+   "rule": "R20-1",
+   "target": null,
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "driver",
+   "legacy_role": "Driver",
+   "probe": "GET /api/payment-approvals",
+   "rule": "R20-1",
+   "target": null,
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "viewer",
+   "legacy_role": "Viewer",
+   "probe": "GET /api/payment-approvals",
+   "rule": "R20-1",
+   "target": null,
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "owner",
+   "legacy_role": "Owner",
    "probe": "GET /api/warehouse/value",
    "rule": "R20-1",
    "target": null,
@@ -98280,19 +99004,9 @@
    "probe": "GET /api/offers/{offer_id}",
    "rule": "R20-5M",
    "target": null,
-   "status": 200,
+   "status": 403,
    "written": [],
-   "foreign_ids": false,
-   "money_keys": [
-    "labor_unit_cost",
-    "line_total",
-    "material_unit_cost",
-    "subtotal",
-    "total",
-    "unit_price",
-    "vat_amount"
-   ],
-   "leaks_7777": true
+   "foreign_ids": false
   },
   {
    "mode": "shadow",
@@ -98396,11 +99110,9 @@
    "probe": "GET /api/offers/{offer_id}/versions",
    "rule": "R20-5M",
    "target": null,
-   "status": 200,
+   "status": 403,
    "written": [],
-   "foreign_ids": false,
-   "money_keys": [],
-   "leaks_7777": false
+   "foreign_ids": false
   },
   {
    "mode": "shadow",
@@ -98494,7 +99206,7 @@
    "probe": "GET /api/offers/{offer_id}/versions/{version_number}",
    "rule": "R20-5M",
    "target": null,
-   "status": 404,
+   "status": 403,
    "written": [],
    "foreign_ids": false
   },
@@ -102167,7 +102879,6 @@
    "target": null,
    "status": 200,
    "written": [
-    "op.audit_events",
     "op.smr_analyses"
    ],
    "foreign_ids": false
@@ -102182,7 +102893,6 @@
    "target": null,
    "status": 200,
    "written": [
-    "op.audit_events",
     "op.smr_analyses"
    ],
    "foreign_ids": false
@@ -102221,7 +102931,6 @@
    "target": null,
    "status": 200,
    "written": [
-    "op.audit_events",
     "op.smr_analyses"
    ],
    "foreign_ids": false
@@ -102374,7 +103083,6 @@
    "target": null,
    "status": 201,
    "written": [
-    "op.audit_events",
     "op.smr_analyses"
    ],
    "foreign_ids": false
@@ -102389,7 +103097,6 @@
    "target": null,
    "status": 201,
    "written": [
-    "op.audit_events",
     "op.smr_analyses"
    ],
    "foreign_ids": false
@@ -102428,7 +103135,6 @@
    "target": null,
    "status": 201,
    "written": [
-    "op.audit_events",
     "op.smr_analyses"
    ],
    "foreign_ids": false
@@ -117805,6 +118511,198 @@
    "tenant": "A",
    "role": "owner",
    "legacy_role": "Owner",
+   "probe": "GET /api/settings/payment-approval-limit",
+   "rule": "R20-1",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "admin",
+   "legacy_role": "Admin",
+   "probe": "GET /api/settings/payment-approval-limit",
+   "rule": "R20-1",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "requester",
+   "legacy_role": "SiteManager",
+   "probe": "GET /api/settings/payment-approval-limit",
+   "rule": "R20-1",
+   "target": null,
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "technician",
+   "legacy_role": "Technician",
+   "probe": "GET /api/settings/payment-approval-limit",
+   "rule": "R20-1",
+   "target": null,
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "accountant",
+   "legacy_role": "Accountant",
+   "probe": "GET /api/settings/payment-approval-limit",
+   "rule": "R20-1",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "warehousekeeper",
+   "legacy_role": "Warehousekeeper",
+   "probe": "GET /api/settings/payment-approval-limit",
+   "rule": "R20-1",
+   "target": null,
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "driver",
+   "legacy_role": "Driver",
+   "probe": "GET /api/settings/payment-approval-limit",
+   "rule": "R20-1",
+   "target": null,
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "viewer",
+   "legacy_role": "Viewer",
+   "probe": "GET /api/settings/payment-approval-limit",
+   "rule": "R20-1",
+   "target": null,
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "owner",
+   "legacy_role": "Owner",
+   "probe": "GET /api/payment-approvals",
+   "rule": "R20-1",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "admin",
+   "legacy_role": "Admin",
+   "probe": "GET /api/payment-approvals",
+   "rule": "R20-1",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "requester",
+   "legacy_role": "SiteManager",
+   "probe": "GET /api/payment-approvals",
+   "rule": "R20-1",
+   "target": null,
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "technician",
+   "legacy_role": "Technician",
+   "probe": "GET /api/payment-approvals",
+   "rule": "R20-1",
+   "target": null,
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "accountant",
+   "legacy_role": "Accountant",
+   "probe": "GET /api/payment-approvals",
+   "rule": "R20-1",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "warehousekeeper",
+   "legacy_role": "Warehousekeeper",
+   "probe": "GET /api/payment-approvals",
+   "rule": "R20-1",
+   "target": null,
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "driver",
+   "legacy_role": "Driver",
+   "probe": "GET /api/payment-approvals",
+   "rule": "R20-1",
+   "target": null,
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "viewer",
+   "legacy_role": "Viewer",
+   "probe": "GET /api/payment-approvals",
+   "rule": "R20-1",
+   "target": null,
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "owner",
+   "legacy_role": "Owner",
    "probe": "GET /api/warehouse/value",
    "rule": "R20-1",
    "target": null,
@@ -127990,19 +128888,9 @@
    "probe": "GET /api/offers/{offer_id}",
    "rule": "R20-5M",
    "target": null,
-   "status": 200,
+   "status": 403,
    "written": [],
-   "foreign_ids": false,
-   "money_keys": [
-    "labor_unit_cost",
-    "line_total",
-    "material_unit_cost",
-    "subtotal",
-    "total",
-    "unit_price",
-    "vat_amount"
-   ],
-   "leaks_7777": true
+   "foreign_ids": false
   },
   {
    "mode": "enforce",
@@ -128106,11 +128994,9 @@
    "probe": "GET /api/offers/{offer_id}/versions",
    "rule": "R20-5M",
    "target": null,
-   "status": 200,
+   "status": 403,
    "written": [],
-   "foreign_ids": false,
-   "money_keys": [],
-   "leaks_7777": false
+   "foreign_ids": false
   },
   {
    "mode": "enforce",
@@ -128204,7 +129090,7 @@
    "probe": "GET /api/offers/{offer_id}/versions/{version_number}",
    "rule": "R20-5M",
    "target": null,
-   "status": 404,
+   "status": 403,
    "written": [],
    "foreign_ids": false
   },
@@ -131935,7 +132821,6 @@
    "target": null,
    "status": 200,
    "written": [
-    "op.audit_events",
     "op.smr_analyses"
    ],
    "foreign_ids": false
@@ -131950,7 +132835,6 @@
    "target": null,
    "status": 200,
    "written": [
-    "op.audit_events",
     "op.smr_analyses"
    ],
    "foreign_ids": false
@@ -131993,7 +132877,6 @@
    "target": null,
    "status": 200,
    "written": [
-    "op.audit_events",
     "op.smr_analyses"
    ],
    "foreign_ids": false
@@ -132162,7 +133045,6 @@
    "target": null,
    "status": 201,
    "written": [
-    "op.audit_events",
     "op.smr_analyses"
    ],
    "foreign_ids": false
@@ -132177,7 +133059,6 @@
    "target": null,
    "status": 201,
    "written": [
-    "op.audit_events",
     "op.smr_analyses"
    ],
    "foreign_ids": false
@@ -132220,7 +133101,6 @@
    "target": null,
    "status": 201,
    "written": [
-    "op.audit_events",
     "op.smr_analyses"
    ],
    "foreign_ids": false
@@ -144385,6 +145265,198 @@
    "tenant": "B",
    "role": "owner",
    "legacy_role": "Owner",
+   "probe": "GET /api/settings/payment-approval-limit",
+   "rule": "R20-1",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "admin",
+   "legacy_role": "Admin",
+   "probe": "GET /api/settings/payment-approval-limit",
+   "rule": "R20-1",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "requester",
+   "legacy_role": "SiteManager",
+   "probe": "GET /api/settings/payment-approval-limit",
+   "rule": "R20-1",
+   "target": null,
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "technician",
+   "legacy_role": "Technician",
+   "probe": "GET /api/settings/payment-approval-limit",
+   "rule": "R20-1",
+   "target": null,
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "accountant",
+   "legacy_role": "Accountant",
+   "probe": "GET /api/settings/payment-approval-limit",
+   "rule": "R20-1",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "warehousekeeper",
+   "legacy_role": "Warehousekeeper",
+   "probe": "GET /api/settings/payment-approval-limit",
+   "rule": "R20-1",
+   "target": null,
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "driver",
+   "legacy_role": "Driver",
+   "probe": "GET /api/settings/payment-approval-limit",
+   "rule": "R20-1",
+   "target": null,
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "viewer",
+   "legacy_role": "Viewer",
+   "probe": "GET /api/settings/payment-approval-limit",
+   "rule": "R20-1",
+   "target": null,
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "owner",
+   "legacy_role": "Owner",
+   "probe": "GET /api/payment-approvals",
+   "rule": "R20-1",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "admin",
+   "legacy_role": "Admin",
+   "probe": "GET /api/payment-approvals",
+   "rule": "R20-1",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "requester",
+   "legacy_role": "SiteManager",
+   "probe": "GET /api/payment-approvals",
+   "rule": "R20-1",
+   "target": null,
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "technician",
+   "legacy_role": "Technician",
+   "probe": "GET /api/payment-approvals",
+   "rule": "R20-1",
+   "target": null,
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "accountant",
+   "legacy_role": "Accountant",
+   "probe": "GET /api/payment-approvals",
+   "rule": "R20-1",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "warehousekeeper",
+   "legacy_role": "Warehousekeeper",
+   "probe": "GET /api/payment-approvals",
+   "rule": "R20-1",
+   "target": null,
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "driver",
+   "legacy_role": "Driver",
+   "probe": "GET /api/payment-approvals",
+   "rule": "R20-1",
+   "target": null,
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "viewer",
+   "legacy_role": "Viewer",
+   "probe": "GET /api/payment-approvals",
+   "rule": "R20-1",
+   "target": null,
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "owner",
+   "legacy_role": "Owner",
    "probe": "GET /api/warehouse/value",
    "rule": "R20-1",
    "target": null,
@@ -154570,19 +155642,9 @@
    "probe": "GET /api/offers/{offer_id}",
    "rule": "R20-5M",
    "target": null,
-   "status": 200,
+   "status": 403,
    "written": [],
-   "foreign_ids": false,
-   "money_keys": [
-    "labor_unit_cost",
-    "line_total",
-    "material_unit_cost",
-    "subtotal",
-    "total",
-    "unit_price",
-    "vat_amount"
-   ],
-   "leaks_7777": true
+   "foreign_ids": false
   },
   {
    "mode": "enforce",
@@ -154686,11 +155748,9 @@
    "probe": "GET /api/offers/{offer_id}/versions",
    "rule": "R20-5M",
    "target": null,
-   "status": 200,
+   "status": 403,
    "written": [],
-   "foreign_ids": false,
-   "money_keys": [],
-   "leaks_7777": false
+   "foreign_ids": false
   },
   {
    "mode": "enforce",
@@ -154784,7 +155844,7 @@
    "probe": "GET /api/offers/{offer_id}/versions/{version_number}",
    "rule": "R20-5M",
    "target": null,
-   "status": 404,
+   "status": 403,
    "written": [],
    "foreign_ids": false
   },
@@ -156706,7 +157766,7 @@
     "P1",
     "P2"
    ],
-   "leaks_7777": true,
+   "leaks_7777": false,
    "actual_keys": [
     "remaining",
     "total_labor_cost",
@@ -158515,7 +159575,6 @@
    "target": null,
    "status": 200,
    "written": [
-    "op.audit_events",
     "op.smr_analyses"
    ],
    "foreign_ids": false
@@ -158530,7 +159589,6 @@
    "target": null,
    "status": 200,
    "written": [
-    "op.audit_events",
     "op.smr_analyses"
    ],
    "foreign_ids": false
@@ -158573,7 +159631,6 @@
    "target": null,
    "status": 200,
    "written": [
-    "op.audit_events",
     "op.smr_analyses"
    ],
    "foreign_ids": false
@@ -158742,7 +159799,6 @@
    "target": null,
    "status": 201,
    "written": [
-    "op.audit_events",
     "op.smr_analyses"
    ],
    "foreign_ids": false
@@ -158757,7 +159813,6 @@
    "target": null,
    "status": 201,
    "written": [
-    "op.audit_events",
     "op.smr_analyses"
    ],
    "foreign_ids": false
@@ -158800,7 +159855,6 @@
    "target": null,
    "status": 201,
    "written": [
-    "op.audit_events",
     "op.smr_analyses"
    ],
    "foreign_ids": false
@@ -169545,7 +170599,7 @@
    "status": 200,
    "legacy_role": "Admin",
    "user_id": "18e2072c-c072-5aa6-9d53-a81d983b56a4",
-   "expected_tenant": "eda23120-a59d-4be3-b12c-308edd2093fb",
+   "expected_tenant": "adde05f3-c993-4a7f-b674-183f112c3ecc",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 6,
    "events": [
@@ -169554,13 +170608,13 @@
      "result": "success",
      "retention_class": "R1",
      "source_flow": "FLOW-023",
-     "tenant_id": "eda23120-a59d-4be3-b12c-308edd2093fb",
+     "tenant_id": "adde05f3-c993-4a7f-b674-183f112c3ecc",
      "actor_id": "18e2072c-c072-5aa6-9d53-a81d983b56a4",
      "actor_type": "human",
      "entity_type": "price_modifiers_config",
      "entity_id": "pm01probe-A-pm-org",
      "scope_type": "company",
-     "scope_id": "eda23120-a59d-4be3-b12c-308edd2093fb",
+     "scope_id": "adde05f3-c993-4a7f-b674-183f112c3ecc",
      "structured_diff": {
       "before": {
        "modifiers": {},
@@ -169576,7 +170630,7 @@
      "tool_or_endpoint": "PUT /api/price-modifiers/org",
      "idempotency_key": "sec02f-off-admin-org",
      "sequence": 17,
-     "integrity_hash": "da6a58f147f1b64ac86c3e3243228b36b291637fe5ad08e33331b48da4feb739"
+     "integrity_hash": "7cfbb609ba22b2a6c70ed078f73cc946ff673aa4314fade7e2625523d3900034"
     }
    ]
   },
@@ -169587,7 +170641,7 @@
    "status": 200,
    "legacy_role": "Admin",
    "user_id": "18e2072c-c072-5aa6-9d53-a81d983b56a4",
-   "expected_tenant": "eda23120-a59d-4be3-b12c-308edd2093fb",
+   "expected_tenant": "adde05f3-c993-4a7f-b674-183f112c3ecc",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 7,
    "events": [
@@ -169596,7 +170650,7 @@
      "result": "success",
      "retention_class": "R1",
      "source_flow": "FLOW-023",
-     "tenant_id": "eda23120-a59d-4be3-b12c-308edd2093fb",
+     "tenant_id": "adde05f3-c993-4a7f-b674-183f112c3ecc",
      "actor_id": "18e2072c-c072-5aa6-9d53-a81d983b56a4",
      "actor_type": "human",
      "entity_type": "price_modifiers_config",
@@ -169621,7 +170675,7 @@
      "tool_or_endpoint": "PUT /api/price-modifiers/project/6bd62732-cb67-5522-8b76-c2efbe56ed29",
      "idempotency_key": "sec02f-off-admin-project",
      "sequence": 18,
-     "integrity_hash": "a281634d47a0b20ae9afd7eb2ee39a01cec75dc84d52023e630377a9cf7ba115"
+     "integrity_hash": "4850ee141ad6c7098a384fb44cd2e66a3fbf39b0d151578a436621d3174b17b0"
     }
    ]
   },
@@ -169632,7 +170686,7 @@
    "status": 403,
    "legacy_role": "Accountant",
    "user_id": "369712bd-f368-5d8d-bf43-0851f544db32",
-   "expected_tenant": "eda23120-a59d-4be3-b12c-308edd2093fb",
+   "expected_tenant": "adde05f3-c993-4a7f-b674-183f112c3ecc",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 8,
    "events": []
@@ -169644,7 +170698,7 @@
    "status": 200,
    "legacy_role": "Accountant",
    "user_id": "369712bd-f368-5d8d-bf43-0851f544db32",
-   "expected_tenant": "eda23120-a59d-4be3-b12c-308edd2093fb",
+   "expected_tenant": "adde05f3-c993-4a7f-b674-183f112c3ecc",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 9,
    "events": [
@@ -169653,7 +170707,7 @@
      "result": "success",
      "retention_class": "R1",
      "source_flow": "FLOW-023",
-     "tenant_id": "eda23120-a59d-4be3-b12c-308edd2093fb",
+     "tenant_id": "adde05f3-c993-4a7f-b674-183f112c3ecc",
      "actor_id": "369712bd-f368-5d8d-bf43-0851f544db32",
      "actor_type": "human",
      "entity_type": "price_modifiers_config",
@@ -169679,7 +170733,7 @@
      "tool_or_endpoint": "PUT /api/price-modifiers/project/6bd62732-cb67-5522-8b76-c2efbe56ed29",
      "idempotency_key": "sec02f-off-accountant-project",
      "sequence": 19,
-     "integrity_hash": "4dd177dad4a601fded3b131e814128e6312ea6b3b81e0dacf942edc695d1bb85"
+     "integrity_hash": "b702c10cf64ac1790f7ec18928eaf55a47d8b1d7eb1bc44f1c787585274b3137"
     }
    ]
   },
@@ -169690,7 +170744,7 @@
    "status": 403,
    "legacy_role": "Viewer",
    "user_id": "97e68a39-31af-5487-ab45-b21e80bceddc",
-   "expected_tenant": "eda23120-a59d-4be3-b12c-308edd2093fb",
+   "expected_tenant": "adde05f3-c993-4a7f-b674-183f112c3ecc",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 10,
    "events": []
@@ -169702,7 +170756,7 @@
    "status": 403,
    "legacy_role": "Viewer",
    "user_id": "97e68a39-31af-5487-ab45-b21e80bceddc",
-   "expected_tenant": "eda23120-a59d-4be3-b12c-308edd2093fb",
+   "expected_tenant": "adde05f3-c993-4a7f-b674-183f112c3ecc",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 11,
    "events": []
@@ -169714,7 +170768,7 @@
    "status": 200,
    "legacy_role": "Admin",
    "user_id": "18e2072c-c072-5aa6-9d53-a81d983b56a4",
-   "expected_tenant": "eda23120-a59d-4be3-b12c-308edd2093fb",
+   "expected_tenant": "adde05f3-c993-4a7f-b674-183f112c3ecc",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 12,
    "events": [
@@ -169723,13 +170777,13 @@
      "result": "success",
      "retention_class": "R1",
      "source_flow": "FLOW-023",
-     "tenant_id": "eda23120-a59d-4be3-b12c-308edd2093fb",
+     "tenant_id": "adde05f3-c993-4a7f-b674-183f112c3ecc",
      "actor_id": "18e2072c-c072-5aa6-9d53-a81d983b56a4",
      "actor_type": "human",
      "entity_type": "price_modifiers_config",
      "entity_id": "pm01probe-A-pm-org",
      "scope_type": "company",
-     "scope_id": "eda23120-a59d-4be3-b12c-308edd2093fb",
+     "scope_id": "adde05f3-c993-4a7f-b674-183f112c3ecc",
      "structured_diff": {
       "before": {
        "modifiers": {
@@ -169747,7 +170801,7 @@
      "tool_or_endpoint": "PUT /api/price-modifiers/org",
      "idempotency_key": "sec02f-shadow-admin-org",
      "sequence": 20,
-     "integrity_hash": "a73b4c28abe2115ebd918d3f004d27f9a7a9e1009c992aa3ea472e288550078c"
+     "integrity_hash": "bb47c7c659c2e5d4f253bc91108ba7a3bc08432ea4f1bc7a5a6f3e38d71907fc"
     }
    ]
   },
@@ -169758,7 +170812,7 @@
    "status": 200,
    "legacy_role": "Admin",
    "user_id": "18e2072c-c072-5aa6-9d53-a81d983b56a4",
-   "expected_tenant": "eda23120-a59d-4be3-b12c-308edd2093fb",
+   "expected_tenant": "adde05f3-c993-4a7f-b674-183f112c3ecc",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 13,
    "events": [
@@ -169767,7 +170821,7 @@
      "result": "success",
      "retention_class": "R1",
      "source_flow": "FLOW-023",
-     "tenant_id": "eda23120-a59d-4be3-b12c-308edd2093fb",
+     "tenant_id": "adde05f3-c993-4a7f-b674-183f112c3ecc",
      "actor_id": "18e2072c-c072-5aa6-9d53-a81d983b56a4",
      "actor_type": "human",
      "entity_type": "price_modifiers_config",
@@ -169793,7 +170847,7 @@
      "tool_or_endpoint": "PUT /api/price-modifiers/project/6bd62732-cb67-5522-8b76-c2efbe56ed29",
      "idempotency_key": "sec02f-shadow-admin-project",
      "sequence": 21,
-     "integrity_hash": "7c395794f236cc66de5ab6571378dc10087942c978a2bfd02f18488cd809a685"
+     "integrity_hash": "4dc5cb658bd6c6fe44d917300ec9cabb9a3b461cc3cc94b1db1e38c6affbd380"
     }
    ]
   },
@@ -169804,7 +170858,7 @@
    "status": 403,
    "legacy_role": "Accountant",
    "user_id": "369712bd-f368-5d8d-bf43-0851f544db32",
-   "expected_tenant": "eda23120-a59d-4be3-b12c-308edd2093fb",
+   "expected_tenant": "adde05f3-c993-4a7f-b674-183f112c3ecc",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 14,
    "events": []
@@ -169816,7 +170870,7 @@
    "status": 200,
    "legacy_role": "Accountant",
    "user_id": "369712bd-f368-5d8d-bf43-0851f544db32",
-   "expected_tenant": "eda23120-a59d-4be3-b12c-308edd2093fb",
+   "expected_tenant": "adde05f3-c993-4a7f-b674-183f112c3ecc",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 15,
    "events": [
@@ -169825,7 +170879,7 @@
      "result": "success",
      "retention_class": "R1",
      "source_flow": "FLOW-023",
-     "tenant_id": "eda23120-a59d-4be3-b12c-308edd2093fb",
+     "tenant_id": "adde05f3-c993-4a7f-b674-183f112c3ecc",
      "actor_id": "369712bd-f368-5d8d-bf43-0851f544db32",
      "actor_type": "human",
      "entity_type": "price_modifiers_config",
@@ -169851,7 +170905,7 @@
      "tool_or_endpoint": "PUT /api/price-modifiers/project/6bd62732-cb67-5522-8b76-c2efbe56ed29",
      "idempotency_key": "sec02f-shadow-accountant-project",
      "sequence": 22,
-     "integrity_hash": "08fee9bd8d48ff6c1005c50013b593dd53eca500b403a9327cf05f849d6595f6"
+     "integrity_hash": "adce349d7b21b0c782745c029e00f8b246d8d6d48113ebee3bad7dca20d043cb"
     }
    ]
   },
@@ -169862,7 +170916,7 @@
    "status": 403,
    "legacy_role": "Viewer",
    "user_id": "97e68a39-31af-5487-ab45-b21e80bceddc",
-   "expected_tenant": "eda23120-a59d-4be3-b12c-308edd2093fb",
+   "expected_tenant": "adde05f3-c993-4a7f-b674-183f112c3ecc",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 16,
    "events": []
@@ -169874,7 +170928,7 @@
    "status": 403,
    "legacy_role": "Viewer",
    "user_id": "97e68a39-31af-5487-ab45-b21e80bceddc",
-   "expected_tenant": "eda23120-a59d-4be3-b12c-308edd2093fb",
+   "expected_tenant": "adde05f3-c993-4a7f-b674-183f112c3ecc",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 17,
    "events": []
@@ -169886,7 +170940,7 @@
    "status": 200,
    "legacy_role": "Admin",
    "user_id": "18e2072c-c072-5aa6-9d53-a81d983b56a4",
-   "expected_tenant": "eda23120-a59d-4be3-b12c-308edd2093fb",
+   "expected_tenant": "adde05f3-c993-4a7f-b674-183f112c3ecc",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 18,
    "events": [
@@ -169895,13 +170949,13 @@
      "result": "success",
      "retention_class": "R1",
      "source_flow": "FLOW-023",
-     "tenant_id": "eda23120-a59d-4be3-b12c-308edd2093fb",
+     "tenant_id": "adde05f3-c993-4a7f-b674-183f112c3ecc",
      "actor_id": "18e2072c-c072-5aa6-9d53-a81d983b56a4",
      "actor_type": "human",
      "entity_type": "price_modifiers_config",
      "entity_id": "pm01probe-A-pm-org",
      "scope_type": "company",
-     "scope_id": "eda23120-a59d-4be3-b12c-308edd2093fb",
+     "scope_id": "adde05f3-c993-4a7f-b674-183f112c3ecc",
      "structured_diff": {
       "before": {
        "modifiers": {
@@ -169919,7 +170973,7 @@
      "tool_or_endpoint": "PUT /api/price-modifiers/org",
      "idempotency_key": "sec02f-enforce-admin-org",
      "sequence": 23,
-     "integrity_hash": "565eae3894a87f4a2e6840638102b631956722876f233565a5750e3c6332153b"
+     "integrity_hash": "4fac7f97a99d685d4685e10437116808697270498896ff3a0f648049c4edd4a4"
     }
    ]
   },
@@ -169930,7 +170984,7 @@
    "status": 200,
    "legacy_role": "Admin",
    "user_id": "18e2072c-c072-5aa6-9d53-a81d983b56a4",
-   "expected_tenant": "eda23120-a59d-4be3-b12c-308edd2093fb",
+   "expected_tenant": "adde05f3-c993-4a7f-b674-183f112c3ecc",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 19,
    "events": [
@@ -169939,7 +170993,7 @@
      "result": "success",
      "retention_class": "R1",
      "source_flow": "FLOW-023",
-     "tenant_id": "eda23120-a59d-4be3-b12c-308edd2093fb",
+     "tenant_id": "adde05f3-c993-4a7f-b674-183f112c3ecc",
      "actor_id": "18e2072c-c072-5aa6-9d53-a81d983b56a4",
      "actor_type": "human",
      "entity_type": "price_modifiers_config",
@@ -169965,7 +171019,7 @@
      "tool_or_endpoint": "PUT /api/price-modifiers/project/6bd62732-cb67-5522-8b76-c2efbe56ed29",
      "idempotency_key": "sec02f-enforce-admin-project",
      "sequence": 24,
-     "integrity_hash": "acfdd278657495745a32e22ab7dba54bbdefe20e1fdda7adbed6014fe2965e67"
+     "integrity_hash": "4de952abbadaf465f6d455763ef3083687ace17b751ebce42caf30b013b048ee"
     }
    ]
   },
@@ -169976,7 +171030,7 @@
    "status": 403,
    "legacy_role": "Accountant",
    "user_id": "369712bd-f368-5d8d-bf43-0851f544db32",
-   "expected_tenant": "eda23120-a59d-4be3-b12c-308edd2093fb",
+   "expected_tenant": "adde05f3-c993-4a7f-b674-183f112c3ecc",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 20,
    "events": []
@@ -169988,7 +171042,7 @@
    "status": 200,
    "legacy_role": "Accountant",
    "user_id": "369712bd-f368-5d8d-bf43-0851f544db32",
-   "expected_tenant": "eda23120-a59d-4be3-b12c-308edd2093fb",
+   "expected_tenant": "adde05f3-c993-4a7f-b674-183f112c3ecc",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 21,
    "events": [
@@ -169997,7 +171051,7 @@
      "result": "success",
      "retention_class": "R1",
      "source_flow": "FLOW-023",
-     "tenant_id": "eda23120-a59d-4be3-b12c-308edd2093fb",
+     "tenant_id": "adde05f3-c993-4a7f-b674-183f112c3ecc",
      "actor_id": "369712bd-f368-5d8d-bf43-0851f544db32",
      "actor_type": "human",
      "entity_type": "price_modifiers_config",
@@ -170023,7 +171077,7 @@
      "tool_or_endpoint": "PUT /api/price-modifiers/project/6bd62732-cb67-5522-8b76-c2efbe56ed29",
      "idempotency_key": "sec02f-enforce-accountant-project",
      "sequence": 26,
-     "integrity_hash": "498cd712b5a275f7d1b2d734270b434298405d361144bc10037eed277f99ad24"
+     "integrity_hash": "03322d2433e8084ad21102f3a2f5a897365f7e9502b5556eafd5ebbc32c8479d"
     }
    ]
   },
@@ -170034,7 +171088,7 @@
    "status": 403,
    "legacy_role": "Viewer",
    "user_id": "97e68a39-31af-5487-ab45-b21e80bceddc",
-   "expected_tenant": "eda23120-a59d-4be3-b12c-308edd2093fb",
+   "expected_tenant": "adde05f3-c993-4a7f-b674-183f112c3ecc",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 22,
    "events": []
@@ -170046,7 +171100,7 @@
    "status": 403,
    "legacy_role": "Viewer",
    "user_id": "97e68a39-31af-5487-ab45-b21e80bceddc",
-   "expected_tenant": "eda23120-a59d-4be3-b12c-308edd2093fb",
+   "expected_tenant": "adde05f3-c993-4a7f-b674-183f112c3ecc",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 23,
    "events": []

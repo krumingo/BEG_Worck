@@ -1294,7 +1294,8 @@ async def pay_tranche(payment_id: str, data: PayTrancheRequest, user: dict = Dep
 #   * ``reversal_history[]`` — every decided request (approved / rejected), never removed;
 #   * ``payment_history[]`` — every reversed payment of the tranche (its ledger row id, the
 #     reversal row id, account, date, who paid / requested / approved, the reason).
-# The ledger side is THE PAY-01 reversal (finance.reverse_ledger_row): the Outflow is marked
+# The ledger side is THE Payment Core reversal (payment_core.reverse_payment with
+# owner_module="contract_payment", Р117): the Outflow is marked
 # ``reversed`` and kept, one ``reversal`` Inflow row is written — nothing is deleted.
 REVERSAL_PENDING, REVERSAL_APPROVING = "pending", "approving"
 
@@ -1447,7 +1448,9 @@ async def approve_tranche_reversal(payment_id: str, idx: int, data: TrancheRever
     Order: claim the request (pending → approving) → ledger reversal → tranche → audit. An
     interrupted approval resumes from "approving"; every step is idempotent (deterministic
     reversal row id, conditional writes, the audit once per key)."""
-    from app.routes.finance import payment_lock, repair_reversal_pair, reverse_ledger_row
+    # PR 2 (Р117): THE reversal of the Payment Core, by the owning module's name — one
+    # reversal mechanism for every flow (as the subcontractor module since П2 step 2).
+    from app.services import payment_core
     tenant = _tenant(user)
     org_id = user["org_id"]
     request_id = await _decision_prechecks(tenant, user, payment_id, idx, data)
@@ -1485,14 +1488,16 @@ async def approve_tranche_reversal(payment_id: str, idx: int, data: TrancheRever
             reason = req.get("reason") or ""
 
             # 2. the ledger: THE PAY-01 reversal of the tranche's Outflow (kept, not deleted)
-            async with payment_lock(tenant, ledger_id):
-                done = await reverse_ledger_row(tenant, user, ledger_id, reason, mw.key)
+            ctx = payment_core.PaymentContext(user=user, db=db, tenant=tenant)
+            async with payment_core.payment_lock(tenant, ledger_id):
+                done = await payment_core.reverse_payment(ctx, ledger_id, reason, mw.key,
+                                                          owner_module="contract_payment")
                 original = await tenant.finance_payments.get(ledger_id, {"_id": 0})
                 if done is None:
                     if not original or original.get("status") != "reversed":
                         raise _reversal_error(409, "TRANCHE_LEDGER_PAYMENT_NOT_ACTIVE",
                                               "Плащането на транша не е активно в регистъра")
-                    await repair_reversal_pair(tenant, user, original, mw.key)  # interrupted
+                    await payment_core.repair_reversal(ctx, original, mw.key)  # interrupted
             reversal_id = original.get("reversed_by_payment_id")
 
             # 3. the tranche: pending again, its payment into the history (after the ledger)

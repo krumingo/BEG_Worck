@@ -734,8 +734,10 @@ def test_the_subcontractor_payment_writes_the_ledger_or_nothing():
     src = (inspect.getsource(subcontractors.create_subcontractor_payment)
            + inspect.getsource(subcontractors._write_subcontractor_payment))
     assert src.index("PAYMENT_LEDGER_ACCOUNT_REQUIRED") < src.index("_write_subcontractor_payment(")
-    assert src.index("finance_payments.insert_one") < src.index("subcontractor_payments.insert_one")
-    assert src.count(".insert_one(") == 2
+    # П2 step 2: the ledger row is written by the Payment Core (``record_payment``), first
+    assert src.index("payment_core.record_payment(") < src.index("subcontractor_payments.insert_one")
+    assert "finance_payments.insert_one" not in src
+    assert src.count(".insert_one(") == 1 and src.count("payment_core.record_payment(") == 1
     assert "if account_id:" not in src
 
 
