@@ -2,6 +2,8 @@ import React, { useEffect, useState, useCallback } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import API from "@/lib/api";
+import { useAuth } from "@/contexts/AuthContext";
+import { canCreateProjects, canManageAssets } from "@/lib/screenAccess";
 import { apiErrorText, idempotencyHeaders, newIdempotencyKey } from "@/lib/idempotency";
 import { LIFECYCLE_ENDPOINT, changeProjectStatus, deleteProject } from "@/lib/projectLifecycle";
 import { formatCurrency, formatDate } from "@/lib/i18nUtils";
@@ -108,6 +110,7 @@ const suggestNextProjectCode = (projects) => {
 export default function ProjectsListPage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const { user } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const [projects, setProjects] = useState([]);
   const [users, setUsers] = useState([]);
@@ -251,7 +254,8 @@ export default function ProjectsListPage() {
       } else {
         const res = await API.post("/projects", payload);
         try {
-          if (res?.data?.id) await API.post("/assets/qr/generate", { entity_type: "project", entity_id: res.data.id });
+          // FIX-PERM-02 (R98): QR generate is require_admin (assets_qr.py) — only those roles ask.
+          if (res?.data?.id && canManageAssets(user?.role)) await API.post("/assets/qr/generate", { entity_type: "project", entity_id: res.data.id });
         } catch (e) { /* QR must never block project creation */ }
       }
       setDialogOpen(false);
@@ -281,9 +285,11 @@ export default function ProjectsListPage() {
           <h1 className="text-2xl font-bold text-foreground">{t("projects.title")}</h1>
           <p className="text-sm text-muted-foreground mt-1">{t("projects.projectsCount", { count: projects.length })}</p>
         </div>
+        {canCreateProjects(user?.role) && (  /* FIX-PERM-02: projects.create_project */
         <Button onClick={openCreate} data-testid="create-project-button">
           <Plus className="w-4 h-4 mr-2" /> {t("projects.newProject")}
         </Button>
+        )}
       </div>
 
       {/* Filters */}

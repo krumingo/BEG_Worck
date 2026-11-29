@@ -2065,7 +2065,10 @@
     "reject": "Reject",
     "reviewed": "Review saved",
     "approved": "Invoice approved",
-    "rejected": "Invoice rejected"
+    "rejected": "Invoice rejected",
+    "pickCurrency": "— pick a currency —",
+    "currencyMissing": "The currency was not recognised. Pick it and save the review.",
+    "currencyRequired": "Pick the currency and save the review before approving."
   },
   "personnel": {
     "todayTitle": "Personnel Today",

@@ -70,7 +70,7 @@ def parse_invoice_fields(raw_text: str) -> dict:
     text = raw_text or ""
     fields = {
         "supplier_name": None, "invoice_number": None, "invoice_date": None,
-        "due_date": None, "currency": "BGN", "total_amount": None,
+        "due_date": None, "currency": None, "total_amount": None,
         "vat_amount": None, "subtotal_amount": None, "items": [],
     }
 
@@ -130,11 +130,35 @@ def parse_invoice_fields(raw_text: str) -> dict:
             fields["supplier_name"] = line[:100]
             break
 
-    # Currency
-    if "eur" in text.lower() or "€" in text:
-        fields["currency"] = "EUR"
+    # Currency (FIX-SEC-06, CLAUDE §10): only what the text shows; never a default.
+    fields["currency"] = detect_currency(text)
 
     return fields
+
+
+# FIX-SEC-06: currencies an OCR intake can be confirmed in (the review screen offers these).
+OCR_CURRENCIES = ("BGN", "EUR")
+CURRENCY_MISSING_WARNING = "Валутата не е разпозната във фактурата — изберете я при прегледа."
+_BGN_MARK = re.compile(r"(?<![a-zа-я])(?:лв|лева|bgn)(?![a-zа-я])", re.IGNORECASE)
+
+
+def detect_currency(text: str) -> "str | None":
+    """The currency the invoice text shows, or None when it shows none (or both).
+
+    EUR is detected as before ("eur" / "€"); BGN only from "лв" / "лева" / "BGN" in the text
+    (before FIX-SEC-06 BGN was the silent default). A text that shows both (dual display) is
+    ambiguous: the first amount could be either, so a human picks the currency at review.
+    """
+    low = (text or "").lower()
+    eur = "eur" in low or "€" in low
+    bgn = bool(_BGN_MARK.search(low))
+    if eur and bgn:
+        return None
+    if eur:
+        return "EUR"
+    if bgn:
+        return "BGN"
+    return None
 
 
 # ── Intake management ────────────────────────────────────────────────
@@ -155,6 +179,9 @@ async def create_ocr_intake(org_id: str, media_id: str, created_by: str,
     # Parse fields
     detected = parse_invoice_fields(raw_text)
     detected["raw_text"] = raw_text[:5000]
+    if not detected.get("currency"):
+        # FIX-SEC-06: no currency (or both) in the text -> left empty for the human review.
+        warnings.append(CURRENCY_MISSING_WARNING)
 
     doc = {
         "id": str(uuid.uuid4()),

@@ -1,7 +1,7 @@
 """
 Routes - HR / Payroll (M4) Endpoints.
 """
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from typing import Optional
 from datetime import datetime, timezone
 import uuid
@@ -12,6 +12,10 @@ from app.tenancy.data_access import TenantData
 from app.services.legacy_payslips import legacy_payslips, legacy_payslip_one
 from app.deps.auth import get_current_user
 from app.permissions.money_write import require_finance_read
+from app.permissions.people_read import (
+    people_view, VIEW_NO_MONEY, employee_row_no_money, dashboard_no_money, calendar_no_money,
+)
+from app.permissions.money_input import MoneyWrite  # FIX-ADV-01
 from app.deps.modules import require_m4
 from app.utils.audit import log_audit
 from app.master_data.legacy_adapter import advance_master_person
@@ -35,9 +39,12 @@ def payroll_permission(user: dict) -> bool:
 # ── Employee Profiles ──────────────────────────────────────────────
 
 @router.get("/employees")
-async def list_employees(user: dict = Depends(require_m4)):
+async def list_employees(request: Request, user: dict = Depends(require_m4)):
     tenant = _tenant(user)
-    if not payroll_permission(user):
+    # FIX-PERM-01 (Р98): finance roles — as before; SiteManager — people without money
+    # (app/permissions/people_read.py); every other role 403.
+    view = await people_view(request, user)
+    if view is None:
         raise HTTPException(status_code=403, detail="Insufficient permissions")
     
     users = await tenant.users.find(
@@ -60,6 +67,8 @@ async def list_employees(user: dict = Depends(require_m4)):
             "profile": prof,
             "has_profile": prof is not None,
         })
+    if view == VIEW_NO_MONEY:
+        return [employee_row_no_money(r) for r in result]
     return result
 
 
@@ -234,8 +243,26 @@ async def list_advances(
     return advances
 
 
+ADVANCE_CREATE_ACTION = "hr.advance.create"   # FIX-ADV-01: the Idempotency-Key namespace
+
+
 @router.post("/advances", status_code=201)
-async def create_advance(data: AdvanceLoanCreate, request: Request, user: dict = Depends(require_m4)):
+async def create_advance(
+    data: AdvanceLoanCreate,
+    request: Request,
+    user: dict = Depends(require_m4),
+    idempotency_key: Optional[str] = Header(default=None, alias="Idempotency-Key"),
+):
+    """FIX-ADV-01 (CLAUDE.md §14, §2.5 / FLOW-006): the advance/loan and its ONE Outflow row
+    in ``finance_payments`` are written through ``MoneyWrite`` (the SUB-ADV-01 pattern).
+
+    Same ``Idempotency-Key`` + same body -> the same advance and the same single payment,
+    the same 201 body (replay); same key + different body -> 409 ``IDEMPOTENCY_CONFLICT``;
+    different keys -> separate advances. No key -> 428 ``IDEMPOTENCY_KEY_REQUIRED``, nothing
+    written (R29, Krum 06.11.2026: a money write without a key is refused) — with or without
+    ``account_id``, as for the subcontractor advance (the key is checked by
+    ``MoneyWrite.begin``, after validation and the reads, before any write).
+    """
     if not payroll_permission(user):
         raise HTTPException(status_code=403, detail="Insufficient permissions")
 
@@ -271,85 +298,214 @@ async def create_advance(data: AdvanceLoanCreate, request: Request, user: dict =
     issued = data.issued_date or now[:10]
     type_label = "Заем" if is_loan else "Аванс"
 
-    # Cash movement — money leaves Каса/Банка (the missing register entry)
-    payment_id = None
+    account = None
     if data.account_id:
         account = await tenant.financial_accounts.get(data.account_id)
         if not account:
             raise HTTPException(status_code=404, detail="Сметката не е намерена")
-        acc_type = (account.get("type") or "").lower()
-        method = "Cash" if acc_type in ("cash", "каса") else "BankTransfer"
-        payment_id = str(uuid.uuid4())
-        await tenant.finance_payments.insert_one({
-            "id": payment_id, "org_id": org, "direction": "Outflow", "amount": data.amount,
-            "currency": data.currency, "date": issued, "method": method,
-            "account_id": data.account_id, "counterparty_name": recipient_name,
-            "reference": "", "note": f"{type_label} · {recipient_name}",
-            "category": type_label,
+
+    # FIX-ADV-01: after validation and the reads, right before the writes — the canonical
+    # idempotency registry; no key -> 428 (R29), nothing written.
+    mw = await MoneyWrite.begin(user, ADVANCE_CREATE_ACTION, idempotency_key, data.model_dump())
+    if mw.replay_id:
+        return await tenant.advances.find_one({"id": mw.replay_id}, {"_id": 0})
+
+    advance_id = mw.new_id("advance")
+    payment_id = mw.new_id("finance_payment") if account else None
+    async with mw:
+        # Cash movement — money leaves Каса/Банка (the missing register entry)
+        if account:
+            acc_type = (account.get("type") or "").lower()
+            method = "Cash" if acc_type in ("cash", "каса") else "BankTransfer"
+            async with mw.insert_once():
+                await tenant.finance_payments.insert_one(mw.unique({
+                    "id": payment_id, "org_id": org, "direction": "Outflow", "amount": data.amount,
+                    "currency": data.currency, "date": issued, "method": method,
+                    "account_id": data.account_id, "counterparty_name": recipient_name,
+                    "reference": "", "note": f"{type_label} · {recipient_name}",
+                    "category": type_label,
+                    "user_id": data.user_id,
+                    "created_at": now, "updated_at": now,
+                }))
+
+        advance = {
+            "id": advance_id,
+            "org_id": org,
             "user_id": data.user_id,
-            "created_at": now, "updated_at": now,
-        })
+            "guest_name": data.guest_name if not data.user_id else None,
+            "recipient_name": recipient_name,
+            "type": data.type,
+            "amount": data.amount,
+            "remaining_amount": data.amount,
+            "currency": data.currency,
+            "account_id": data.account_id,
+            "project_id": data.project_id,
+            "installment_amount": data.installment_amount,
+            "installment_period": data.installment_period,
+            "payment_id": payment_id,
+            "issued_date": issued,
+            "note": data.note,
+            "status": "Open",
+            "created_at": now,
+            "updated_at": now,
+        }
+        if master_person:
+            advance["master_person_id"] = master_person["master_person_id"]
+        async with mw.insert_once():
+            await tenant.advances.insert_one(mw.unique(advance))
 
-    advance = {
-        "id": str(uuid.uuid4()),
-        "org_id": org,
-        "user_id": data.user_id,
-        "guest_name": data.guest_name if not data.user_id else None,
-        "recipient_name": recipient_name,
-        "type": data.type,
-        "amount": data.amount,
-        "remaining_amount": data.amount,
-        "currency": data.currency,
-        "account_id": data.account_id,
-        "project_id": data.project_id,
-        "installment_amount": data.installment_amount,
-        "installment_period": data.installment_period,
-        "payment_id": payment_id,
-        "issued_date": issued,
-        "note": data.note,
-        "status": "Open",
-        "created_at": now,
-        "updated_at": now,
-    }
-    if master_person:
-        advance["master_person_id"] = master_person["master_person_id"]
-    await tenant.advances.insert_one(advance)
-
-    await log_audit(org, user["id"], user["email"], "advance_created", "advance", advance["id"],
-                    {"recipient": recipient_name, "type": data.type, "amount": data.amount})
+        await mw.step("audit", lambda: log_audit(
+            org, user["id"], user["email"], "advance_created", "advance", advance["id"],
+            {"recipient": recipient_name, "type": data.type, "amount": data.amount},
+            entry_id=mw.new_id("audit_advance_created")))       # exactly one row per key
+        # AUDIT-2 PR1-2 (CLAUDE.md §2.8/§14, FLOW-040): + the canonical AuditEvent, once per key.
+        await mw.step("audit_event", lambda: _advance_audit_event(
+            mw, user, "hr.advance.created", advance, {"after": {
+                "type": data.type, "amount": data.amount, "remaining_amount": data.amount,
+                "currency": data.currency, "account_id": data.account_id,
+                "payment_id": payment_id, "status": "Open"}}))
+        mw.result_id = advance["id"]
 
     return {k: v for k, v in advance.items() if k != "_id"}
 
 
+ADVANCE_DEDUCTION_ACTION = "hr.advance.apply_deduction"   # FIX-ADV-02: key namespace
+ADVANCE_REPAY_ACTION = "hr.advance.repay"                   # FIX-ADV-02: key namespace
+
+
+async def _advance_audit_event(mw, user: dict, action: str, advance: dict, diff: dict) -> None:
+    """AUDIT-2 PR1 (CLAUDE.md §2.8/§14, FLOW-040, FLOW-028): the canonical W0-04 AuditEvent
+    of an advance money write. Its ``event_id`` is derived from the Idempotency-Key, so a
+    retry — even one that resumes after the event was appended but before the step was
+    marked done — never appends a second event. Scope = the advance's project, if any."""
+    from app.audit.envelope import ACTOR_HUMAN, RETENTION_R1_CRITICAL_BUSINESS, build_event
+    from app.audit.store import AUDIT_COLLECTION, record_event
+    event_id = "ae_" + mw.new_id("audit_event")
+    if await db[AUDIT_COLLECTION].find_one(
+            {"tenant_id": user["org_id"], "event_id": event_id}, {"_id": 1}):
+        return
+    project_id = advance.get("project_id") or None
+    event = build_event(
+        tenant_id=user["org_id"], actor_type=ACTOR_HUMAN, actor_id=user["id"],
+        action=action, source_flow="FLOW-028", retention_class=RETENTION_R1_CRITICAL_BUSINESS,
+        entity_type="advance", entity_id=advance["id"],
+        scope_type="project" if project_id else None, scope_id=project_id,
+        structured_diff=diff, effective_role_assignments=[user.get("role") or ""],
+        idempotency_key=mw.key, source_channel="api")
+    event["event_id"] = event_id
+    await record_event(db, event)
+
+
+class _AdvanceChanged(Exception):
+    """The advance changed between the read and the conditional update (a concurrent write)."""
+
+
+async def _reduce_advance_once(tenant, advance_id: str, org_id: str,
+                               entry_field: str, entry_id: str, compute) -> dict:
+    """FIX-ADV-02: reduce ``remaining_amount`` of one advance at most once per key.
+
+    The entry (a repayment / a deduction) carries the key-derived ``entry_id``; the update is
+    conditional on the ``remaining_amount`` just read and on that entry not being there yet,
+    so a retry (or a resumed FAILED attempt) never decrements twice and two concurrent writes
+    under different keys can never both apply to the same balance (the loser gets 409 and the
+    same request may be repeated). ``compute(advance)`` validates the fresh advance and returns
+    ``(entry, new_remaining)``. Returns the entry as stored.
+    """
+    advance = await tenant.advances.find_one({"id": advance_id, "org_id": org_id}, {"_id": 0})
+    if not advance:
+        raise HTTPException(status_code=404, detail="Advance not found")
+    done = next((e for e in advance.get(entry_field) or [] if e.get("id") == entry_id), None)
+    if done:
+        return done                                   # this key already reduced the balance
+    entry, new_remaining = compute(advance)
+    res = await tenant.advances.update_one(
+        {"id": advance_id, "org_id": org_id, "status": {"$ne": "Closed"},
+         "remaining_amount": advance.get("remaining_amount"),
+         entry_field + ".id": {"$ne": entry_id}},
+        {"$set": {"remaining_amount": new_remaining,
+                  "status": "Closed" if new_remaining <= 0 else "Open",
+                  "updated_at": entry["at"]},
+         "$push": {entry_field: entry}})
+    if res.modified_count != 1:
+        again = await tenant.advances.find_one({"id": advance_id, "org_id": org_id}, {"_id": 0})
+        done = next((e for e in (again or {}).get(entry_field) or []
+                     if e.get("id") == entry_id), None)
+        if done:
+            return done                               # a concurrent attempt of this key
+        raise _AdvanceChanged()
+    return entry
+
+
+def _advance_changed() -> HTTPException:
+    return HTTPException(status_code=409, detail={
+        "error_code": "ADVANCE_CHANGED",
+        "message": "Остатъкът се промени междувременно; опитайте отново"})
+
+
 @router.post("/advances/{advance_id}/apply-deduction")
-async def apply_advance_deduction(advance_id: str, amount: float, user: dict = Depends(require_m4)):
+async def apply_advance_deduction(
+    advance_id: str, amount: float, user: dict = Depends(require_m4),
+    idempotency_key: Optional[str] = Header(default=None, alias="Idempotency-Key"),
+):
+    """FIX-ADV-02 (R29, Krum 06.11.2026): reduces the balance of an advance — a money write.
+    No ``Idempotency-Key`` -> 428, nothing written; same key -> replay (the balance is reduced
+    once); same key + different amount -> 409 ``IDEMPOTENCY_CONFLICT``."""
     tenant = _tenant(user)
     if not payroll_permission(user):
         raise HTTPException(status_code=403, detail="Insufficient permissions")
-    
-    advance = await tenant.advances.find_one({"id": advance_id, "org_id": user["org_id"]})
+    org_id = user["org_id"]
+
+    advance = await tenant.advances.find_one({"id": advance_id, "org_id": org_id})
     if not advance:
         raise HTTPException(status_code=404, detail="Advance not found")
-    if advance["status"] == "Closed":
-        raise HTTPException(status_code=400, detail="Advance already closed")
-    if amount > advance["remaining_amount"]:
-        raise HTTPException(status_code=400, detail="Amount exceeds remaining balance")
-    
-    new_remaining = round(advance["remaining_amount"] - amount, 2)
-    new_status = "Closed" if new_remaining <= 0 else "Open"
-    
-    await tenant.advances.update_one({"id": advance_id}, {"$set": {
-        "remaining_amount": new_remaining,
-        "status": new_status,
-        "updated_at": datetime.now(timezone.utc).isoformat(),
-    }})
-    
+
+    mw = await MoneyWrite.begin(user, ADVANCE_DEDUCTION_ACTION, idempotency_key,
+                                {"advance_id": advance_id, "amount": amount})
+    if mw.replay_id:
+        return await tenant.advances.find_one({"id": mw.replay_id}, {"_id": 0})
+
+    def compute(adv: dict):
+        if adv["status"] == "Closed":
+            raise HTTPException(status_code=400, detail="Advance already closed")
+        if amount > adv["remaining_amount"]:
+            raise HTTPException(status_code=400, detail="Amount exceeds remaining balance")
+        new_remaining = round(adv["remaining_amount"] - amount, 2)
+        now = datetime.now(timezone.utc).isoformat()
+        balance.update(before=adv["remaining_amount"], after=new_remaining)
+        return ({"id": mw.new_id("deduction"), "amount": amount, "date": now[:10],
+                 "at": now}, new_remaining)
+
+    balance: dict = {"before": None, "after": None}   # None: reduced by an earlier attempt
+    async with mw:
+        try:
+            entry = await _reduce_advance_once(tenant, advance_id, org_id, "manual_deductions",
+                                               mw.new_id("deduction"), compute)
+        except _AdvanceChanged:
+            raise _advance_changed()
+        # AUDIT-2 PR1-1 (CLAUDE.md §2.8/§14, FLOW-040): one canonical AuditEvent per key.
+        await mw.step("audit_event", lambda: _advance_audit_event(
+            mw, user, "hr.advance.deduction_applied", advance, {
+                "remaining_amount": {"before": balance["before"], "after": balance["after"]},
+                "applied_amount": entry["amount"], "deduction_id": entry["id"]}))
+        mw.result_id = advance_id
+
     return await tenant.advances.find_one({"id": advance_id}, {"_id": 0})
 
 
 @router.post("/advances/{advance_id}/repay")
-async def repay_advance(advance_id: str, amount: float, account_id: str = None, user: dict = Depends(require_m4)):
-    """Repay a loan with money: records a cash INFLOW and reduces the balance."""
+async def repay_advance(
+    advance_id: str, amount: float, account_id: str = None, user: dict = Depends(require_m4),
+    idempotency_key: Optional[str] = Header(default=None, alias="Idempotency-Key"),
+):
+    """Repay a loan with money: records a cash INFLOW and reduces the balance.
+
+    FIX-ADV-02 (R29, Krum 06.11.2026; CLAUDE.md §14, §2.5 / FLOW-006): a money write through
+    ``MoneyWrite``. No ``Idempotency-Key`` -> 428 ``IDEMPOTENCY_KEY_REQUIRED``, nothing written;
+    same key + same amount/account -> replay: ONE repayment entry, ``remaining_amount``
+    reduced once, ONE ``finance_payments`` Inflow row; same key + different body -> 409.
+    The balance never goes below 0 (an amount above the remaining balance is capped at it,
+    as before; a closed advance -> 400).
+    """
     tenant = _tenant(user)
     if not payroll_permission(user):
         raise HTTPException(status_code=403, detail="Insufficient permissions")
@@ -357,34 +513,65 @@ async def repay_advance(advance_id: str, amount: float, account_id: str = None, 
     advance = await tenant.advances.find_one({"id": advance_id, "org_id": org_id})
     if not advance:
         raise HTTPException(status_code=404, detail="Advance not found")
-    if advance.get("status") == "Closed":
-        raise HTTPException(status_code=400, detail="Already closed")
-    rem = round(advance.get("remaining_amount") or 0, 2)
-    amt = round(amount, 2)
-    if amt <= 0:
+    amt_req = round(amount, 2)
+    if amt_req <= 0:
         raise HTTPException(status_code=400, detail="Amount must be positive")
-    if amt > rem:
-        amt = rem
-    now = datetime.now(timezone.utc).isoformat()
-    new_remaining = round(rem - amt, 2)
-    if new_remaining < 0:
-        new_remaining = 0
-    acc_id = account_id or advance.get("account_id")
-    label = advance.get("recipient_name") or advance.get("guest_name") or "Заем"
-    await tenant.finance_payments.insert_one({
-        "id": str(uuid.uuid4()), "org_id": org_id, "direction": "Inflow",
-        "amount": amt, "currency": advance.get("currency", "EUR"), "date": now[:10],
-        "method": "Cash", "account_id": acc_id, "counterparty_name": label,
-        "reference": "", "note": f"Връщане на заем · {label}", "category": "Връщане заем",
-        "user_id": advance.get("user_id"),
-        "created_at": now, "updated_at": now,
-    })
-    await tenant.advances.update_one({"id": advance_id, "org_id": org_id}, {
-        "$set": {"remaining_amount": new_remaining,
-                 "status": "Closed" if new_remaining <= 0 else "Open",
-                 "updated_at": now},
-        "$push": {"repayments": {"amount": amt, "date": now[:10], "account_id": acc_id, "at": now}},
-    })
+
+    # FIX-ADV-02: after validation and the reads, right before the writes; the state checks
+    # (closed / remaining) run on a fresh read inside, so a retry of a repayment that closed
+    # the advance is a replay, not a 400.
+    mw = await MoneyWrite.begin(user, ADVANCE_REPAY_ACTION, idempotency_key,
+                                {"advance_id": advance_id, "amount": amount,
+                                 "account_id": account_id})
+    if mw.replay_id:
+        return await tenant.advances.find_one({"id": mw.replay_id}, {"_id": 0})
+
+    repayment_id = mw.new_id("repayment")
+    payment_id = mw.new_id("finance_payment")
+
+    def compute(adv: dict):
+        if adv.get("status") == "Closed":
+            raise HTTPException(status_code=400, detail="Already closed")
+        rem = round(adv.get("remaining_amount") or 0, 2)
+        amt = amt_req if amt_req <= rem else rem
+        new_remaining = round(rem - amt, 2)
+        if new_remaining < 0:
+            new_remaining = 0
+        now = datetime.now(timezone.utc).isoformat()
+        balance.update(before=rem, after=new_remaining)
+        return ({"amount": amt, "date": now[:10],
+                 "account_id": account_id or adv.get("account_id"), "at": now,
+                 "id": repayment_id, "payment_id": payment_id}, new_remaining)
+
+    balance: dict = {"before": None, "after": None}   # None: reduced by an earlier attempt
+    async with mw:
+        try:
+            entry = await _reduce_advance_once(tenant, advance_id, org_id, "repayments",
+                                               repayment_id, compute)
+        except _AdvanceChanged:
+            raise _advance_changed()
+        # The Inflow row of exactly this repayment (its amount as stored), once per key.
+        label = advance.get("recipient_name") or advance.get("guest_name") or "Заем"
+        async with mw.insert_once():
+            await tenant.finance_payments.insert_one(mw.unique({
+                "id": payment_id, "org_id": org_id, "direction": "Inflow",
+                "amount": entry["amount"], "currency": advance.get("currency", "EUR"),
+                "date": entry["date"],
+                "method": "Cash", "account_id": entry["account_id"], "counterparty_name": label,
+                "reference": "", "note": f"Връщане на заем · {label}", "category": "Връщане заем",
+                "user_id": advance.get("user_id"),
+                "created_at": entry["at"], "updated_at": entry["at"],
+            }))
+        # AUDIT-2 PR1-1 (CLAUDE.md §2.8/§14, FLOW-040): one canonical AuditEvent per key;
+        # applied_amount is the amount after the cap at the remaining balance.
+        await mw.step("audit_event", lambda: _advance_audit_event(
+            mw, user, "hr.advance.repaid", advance, {
+                "remaining_amount": {"before": balance["before"], "after": balance["after"]},
+                "requested_amount": amt_req, "applied_amount": entry["amount"],
+                "repayment_id": entry["id"], "payment_id": entry["payment_id"],
+                "account_id": entry["account_id"]}))
+        mw.result_id = advance_id
+
     return await tenant.advances.find_one({"id": advance_id}, {"_id": 0})
 
 
@@ -460,11 +647,13 @@ async def get_payslip(payslip_id: str, user: dict = Depends(require_m4)):
 # ── Employee Dashboard / Detail ────────────────────────────────────
 
 @router.get("/employees/{user_id}/dashboard")
-async def get_employee_dashboard(user_id: str, user: dict = Depends(require_m4)):
+async def get_employee_dashboard(user_id: str, request: Request, user: dict = Depends(require_m4)):
     """Comprehensive employee detail with attendance, projects, hours"""
     tenant = _tenant(user)
     org_id = user["org_id"]
-    if user["id"] != user_id and not payroll_permission(user):
+    # FIX-PERM-01 (Р98): own record / finance roles — as before; SiteManager — no money.
+    view = await people_view(request, user, subject_id=user_id)
+    if view is None:
         raise HTTPException(status_code=403, detail="Insufficient permissions")
     
     target = await tenant.users.find_one({"id": user_id, "org_id": org_id},
@@ -590,6 +779,15 @@ async def get_employee_dashboard(user_id: str, user: dict = Depends(require_m4))
     combined_hours = month_hours + daily_hours
     combined_days = month_att + daily_days
     
+    if view == VIEW_NO_MONEY:                  # Р98: no payslips are even read
+        return dashboard_no_money({
+            "employee": target, "profile": profile, "attendance": attendance,
+            "project_history": project_history,
+            "hours_summary": {"current_month_days": combined_days,
+                              "current_month_hours": round(combined_hours, 1),
+                              "total_projects": len(project_history)},
+        })
+
     # Recent payslips — from v3 (period already included by the adapter)
     payslips_raw = await legacy_payslips(org_id, employee_id=user_id, limit=5)
     
@@ -620,11 +818,14 @@ async def get_employee_dashboard(user_id: str, user: dict = Depends(require_m4))
 
 
 @router.get("/employees/{user_id}/calendar")
-async def get_employee_calendar(user_id: str, month: str = None, user: dict = Depends(require_m4)):
+async def get_employee_calendar(user_id: str, request: Request, month: str = None,
+                                user: dict = Depends(require_m4)):
     """Get calendar data for employee (attendance + work reports by day)"""
     tenant = _tenant(user)
     org_id = user["org_id"]
-    if user["id"] != user_id and not payroll_permission(user):
+    # FIX-PERM-01 (Р98): own record / finance roles — as before; SiteManager — no pay status.
+    view = await people_view(request, user, subject_id=user_id)
+    if view is None:
         raise HTTPException(status_code=403, detail="Insufficient permissions")
     
     if not month:
@@ -770,12 +971,13 @@ async def get_employee_calendar(user_id: str, month: str = None, user: dict = De
             elif day_st == "ABSENT_UNEXCUSED":
                 days[d]["attendance"] = {"status": "Absent", "project_code": ""}
 
-    return {
+    result = {
         "month": month,
         "days": sorted(days.values(), key=lambda x: x["date"]),
         "total_present": sum(1 for d in days.values() if d.get("attendance") and d["attendance"].get("status") == "Present"),
         "total_hours": round(sum(d["total_hours"] for d in days.values()), 1),
     }
+    return calendar_no_money(result) if view == VIEW_NO_MONEY else result
 
 
 # ═══════════════════════════════════════════════════════════════════
@@ -852,6 +1054,20 @@ async def create_contract_payment(data: ContractPaymentCreate, user: dict = Depe
         "created_by": user["id"],
     }
     await tenant.contract_payments.insert_one(doc)
+    # FIX-AUD-02 (CLAUDE.md §2.8/§14, FLOW-040): one canonical AuditEvent after the write.
+    # The contract is a payroll obligation (FLOW-028), R1; no worker name in the diff.
+    from app.audit.envelope import ACTOR_HUMAN, RETENTION_R1_CRITICAL_BUSINESS, build_event
+    from app.audit.store import record_event
+    await record_event(db, build_event(
+        tenant_id=user["org_id"], actor_type=ACTOR_HUMAN, actor_id=user["id"],
+        action="contract_payment.created", source_flow="FLOW-028",
+        retention_class=RETENTION_R1_CRITICAL_BUSINESS, entity_type="contract_payment",
+        entity_id=doc["id"], scope_type="project" if doc["site_id"] else None,
+        scope_id=doc["site_id"], effective_role_assignments=[user.get("role") or ""],
+        source_channel="api", structured_diff={"after": {
+            "worker_id": doc["worker_id"], "contract_type": doc["contract_type"],
+            "total_amount": doc["total_amount"], "activity_budget_id": doc["activity_budget_id"],
+            "tranche_count": len(tranches), "status": doc["status"]}}))
     return {k: v for k, v in doc.items() if k != "_id"}
 
 

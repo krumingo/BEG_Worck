@@ -25,6 +25,8 @@ The promises under test:
 
 Run:  pytest tests/test_w0_03e_legacy_routes.py -v --noconftest
 """
+import uuid
+
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -117,7 +119,15 @@ def landmines(monkeypatch):
         return boom
     monkeypatch.setattr(la, "context_for", mine("tenant context"))
     monkeypatch.setattr(la, "count_usage", mine("usage count"))
-    monkeypatch.setattr("app.audit.store.record_event", mine("audit store"))
+    # FIX-AUD-02: in off the route's OWN canonical AuditEvent of its legacy delete is
+    # expected (CLAUDE.md §14); only a Master Data event would mean Master Data was touched.
+    md_boom = mine("audit store")
+
+    async def record_event(db, event, session=None):
+        if str(event.get("action", "")).startswith("master_data."):
+            return await md_boom(db, event, session=session)
+        return event
+    monkeypatch.setattr("app.audit.store.record_event", record_event)
     monkeypatch.setattr("app.tenancy.registry.get_tenant", mine("tenant registry"))
     return touched
 
@@ -334,8 +344,16 @@ async def _migrated_world():
     return db
 
 
+def post_advance(monkeypatch, db, body, user=ADMIN):
+    """FIX-ADV-01 / R29: POST /api/advances is a money write — it needs an Idempotency-Key,
+    and its key registry (``MoneyWrite``) lives in the same test database."""
+    monkeypatch.setattr("app.permissions.money_input.db", db)
+    return client_for(monkeypatch, hr, db, user).post(
+        "/api/advances", json=body, headers={"Idempotency-Key": "adv-" + uuid.uuid4().hex})
+
+
 def _advance(monkeypatch, db, body):
-    return client_for(monkeypatch, hr, db, ADMIN).post("/api/advances", json=body)
+    return post_advance(monkeypatch, db, body)
 
 
 def test_enforce_refuses_a_new_advance_without_a_master_person(monkeypatch):

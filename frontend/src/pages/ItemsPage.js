@@ -1,5 +1,7 @@
 import { useState, useCallback, useEffect } from "react";
 import { useTranslation } from "react-i18next";
+import { useAuth } from "@/contexts/AuthContext";
+import { canWriteItems, canDeleteItems } from "@/lib/screenAccess";
 import API from "@/lib/api";
 import DataTable from "@/components/DataTable";
 import { Button } from "@/components/ui/button";
@@ -37,6 +39,10 @@ import { Plus, Pencil, Trash2, Package } from "lucide-react";
 import { toast } from "sonner";
 
 export default function ItemsPage() {
+  // FIX-PERM-02 (R98): items.create_item / update_item / delete_item.
+  const { user: sessionUser } = useAuth();
+  const canWrite = canWriteItems(sessionUser?.role);
+  const canDelete = canDeleteItems(sessionUser?.role);
   const { t } = useTranslation();
   const [modalOpen, setModalOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -160,10 +166,12 @@ export default function ItemsPage() {
             <p className="text-sm text-muted-foreground">{t("data.itemsDesc")}</p>
           </div>
         </div>
+        {canWrite && (
         <Button onClick={handleCreate} data-testid="create-item-btn">
           <Plus className="w-4 h-4 mr-2" />
           {t("common.create")}
         </Button>
+        )}
       </div>
 
       {/* Data Table */}
@@ -174,12 +182,16 @@ export default function ItemsPage() {
         exportFilename="items.csv"
         actions={(row) => (
           <div className="flex items-center gap-1">
+            {canWrite && (
             <Button variant="ghost" size="icon" onClick={() => handleEdit(row)}>
               <Pencil className="w-4 h-4" />
             </Button>
+            )}
+            {canDelete && (
             <Button variant="ghost" size="icon" onClick={() => handleDelete(row)}>
               <Trash2 className="w-4 h-4 text-destructive" />
             </Button>
+            )}
           </div>
         )}
       />

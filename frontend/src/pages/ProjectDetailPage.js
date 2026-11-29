@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { useActiveProject } from "@/contexts/ProjectContext";
 import { useAuth } from "@/contexts/AuthContext";
 import { canReadFinance, canReadBudgetView } from "@/lib/financeAccess";
+import { canCreateProjects, canWriteClients } from "@/lib/screenAccess";
 import API from "@/lib/api";
 import AssetQrBlock from "@/components/AssetQrBlock";
 import ProjectReopenButton from "@/components/ProjectReopenButton";
@@ -83,6 +84,11 @@ export default function ProjectDetailPage() {
   const { user } = useAuth();
   const seesFinance = canReadFinance(user?.role);
   const seesBudget = canReadBudgetView(user?.role);
+  // FIX-PERM-04 (screen = server): sub-object / group creation is Admin/Owner (R111,
+  // projects.wrap_in_group / add_subproject_to_group); creating a client and linking it is
+  // the office (R112 clients.create_company_client / create_person_client, R22 client-link).
+  const mayCreateObjects = canCreateProjects(user?.role);
+  const mayPickClient = canWriteClients(user?.role);
 
   const { setActiveProject } = useActiveProject();
   const [loading, setLoading] = useState(true);
@@ -259,7 +265,7 @@ export default function ProjectDetailPage() {
         </div>
 
         {/* Sub-project actions */}
-        {!parent_project && !project.is_group && (sub_projects?.length || 0) === 0 && (
+        {mayCreateObjects && !parent_project && !project.is_group && (sub_projects?.length || 0) === 0 && (
           <Button
             variant="outline"
             size="sm"
@@ -271,7 +277,7 @@ export default function ProjectDetailPage() {
           </Button>
         )}
 
-        {(project.is_group || (sub_projects?.length || 0) > 0) && !parent_project && (
+        {mayCreateObjects && (project.is_group || (sub_projects?.length || 0) > 0) && !parent_project && (
           <Button
             variant="outline"
             size="sm"
@@ -339,7 +345,7 @@ export default function ProjectDetailPage() {
                 </div>
                 <div className="flex items-center gap-1">
                   {client.owner_data && <Button variant="ghost" size="sm" onClick={() => setShowClientModal(true)} className="text-gray-400 hover:text-white"><Eye className="w-4 h-4" /></Button>}
-                  <Button variant="ghost" size="sm" onClick={() => setShowClientPicker(true)} className="text-yellow-400 hover:text-yellow-300"><UserPlus className="w-4 h-4" /></Button>
+                  {mayPickClient && <Button variant="ghost" size="sm" onClick={() => setShowClientPicker(true)} className="text-yellow-400 hover:text-yellow-300" data-testid="btn-pick-client"><UserPlus className="w-4 h-4" /></Button>}
                 </div>
               </div>
               {client.owner_data ? (
@@ -348,7 +354,7 @@ export default function ProjectDetailPage() {
                   <p className="text-white font-medium">{client.owner_data.name || `${client.owner_data.first_name || ""} ${client.owner_data.last_name || ""}`}</p>
                   {client.owner_data.phone && <p className="text-gray-400 text-xs flex items-center gap-1"><Phone className="w-3 h-3" />{client.owner_data.phone}</p>}
                 </div>
-              ) : <p className="text-gray-500 text-sm">Няма избран клиент<Button variant="ghost" size="sm" onClick={() => setShowClientPicker(true)} className="text-yellow-400 ml-2">Избери клиент</Button></p>}
+              ) : <p className="text-gray-500 text-sm">Няма избран клиент{mayPickClient && <Button variant="ghost" size="sm" onClick={() => setShowClientPicker(true)} className="text-yellow-400 ml-2">Избери клиент</Button>}</p>}
             </div>
 
             {/* Card: Прогрес */}

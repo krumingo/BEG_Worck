@@ -207,7 +207,9 @@ def expected(key: str, legacy_role: str, target: Optional[str]) -> Dict[str, Any
             return success                                  # unchanged owner: old rule
         return deny
     if rule == "project_create_plain":
-        return success if legacy_role in OWNER_ADMIN | {"SiteManager"} else deny
+        # FIX-PERM-03 (R111, Krum): only Admin/Owner create an object; the SiteManager no
+        # longer does (projects.create_project, tests/test_fix_perm_03_r20_r111.py).
+        return success if legacy_role in OWNER_ADMIN else deny
     raise AssertionError(rule)
 
 
@@ -569,7 +571,8 @@ def test_the_rule_table_itself():
     assert expected("project_put_owner", "SiteManager", "P1")["status"] == 403
     assert expected("project_put_same_owner", "SiteManager", "P1")["status"] == 200
     assert expected("project_create_owner", "SiteManager", None)["status"] == 403
-    assert expected("project_create_plain", "SiteManager", None)["status"] == 201
+    assert expected("project_create_plain", "SiteManager", None)["status"] == 403   # R111
+    assert expected("project_create_plain", "Admin", None)["status"] == 201
 
 
 def test_the_committed_evidence_satisfies_the_package():

@@ -23,6 +23,23 @@ def _tenant(user: dict) -> TenantData:
 router = APIRouter()
 
 
+# ── AuditEvent (FIX-AUD-02) ────────────────────────────────────────
+# CLAUDE.md §2.8 / §14 and FLOW-040: an organization setting change records one canonical
+# W0-04 AuditEvent (hash-chained ``audit_events``) through ``record_event``, written only
+# AFTER the write — a refused or invalid request leaves no event. Payroll settings belong
+# to FLOW-028 and who-may-act settings to FLOW-002; both are R1 (payroll / permissions).
+async def _audit(user: dict, action: str, flow: str, before, after) -> None:
+    from app.audit.envelope import ACTOR_HUMAN, RETENTION_R1_CRITICAL_BUSINESS, build_event
+    from app.audit.store import record_event
+    await record_event(db, build_event(
+        tenant_id=user["org_id"], actor_type=ACTOR_HUMAN, actor_id=user["id"],
+        action=action, source_flow=flow, retention_class=RETENTION_R1_CRITICAL_BUSINESS,
+        entity_type="organization", entity_id=user["org_id"],
+        scope_type="company", scope_id=user["org_id"],
+        structured_diff={"before": before, "after": after},
+        effective_role_assignments=[user.get("role") or ""], source_channel="api"))
+
+
 class PayrollWeekSettings(BaseModel):
     """
     first_day: 0=Sunday, 1=Monday, 2=Tuesday, ..., 6=Saturday
@@ -37,7 +54,10 @@ class PayrollWeekSettings(BaseModel):
 async def get_payroll_week(user: dict = Depends(get_current_user)):
     """Return current organization's payroll week first_day. Default: 6 (Saturday)."""
     org = await _tenant(user).own_organization({"_id": 0, "payroll_week": 1})
-    if not org:
+    # FIX-UI-01: an organization that never saved the setting projects to {} (falsy) —
+    # that is "not set" (→ the default below), not "not found". Only a missing
+    # organization document (None) is 404.
+    if org is None:
         raise HTTPException(status_code=404, detail="Organization not found")
 
     payroll_week = org.get("payroll_week") or {}
@@ -60,6 +80,7 @@ async def update_payroll_week(
     if user["role"] not in ["Admin", "Owner"]:
         raise HTTPException(status_code=403, detail="Only Admin/Owner can change payroll week")
 
+    before = await _tenant(user).own_organization({"_id": 0, "payroll_week": 1}) or {}
     payroll_week = {
         "first_day": data.first_day,
         "updated_at": datetime.now(timezone.utc).isoformat(),
@@ -71,6 +92,9 @@ async def update_payroll_week(
 
     if result.matched_count == 0:
         raise HTTPException(status_code=404, detail="Organization not found")
+    await _audit(user, "settings.payroll_week.updated", "FLOW-028",
+                 {"first_day": (before.get("payroll_week") or {}).get("first_day", 6)},
+                 {"first_day": data.first_day})
 
     return {
         "first_day": payroll_week["first_day"],
@@ -95,9 +119,15 @@ async def get_asset_intake_roles(user: dict = Depends(get_current_user)):
 async def update_asset_intake_roles(data: AssetIntakeRoles, user: dict = Depends(get_current_user)):
     if user["role"] not in ["Admin", "Owner"]:
         raise HTTPException(status_code=403, detail="Only Admin/Owner can change this")
+    before = await _tenant(user).own_organization({"_id": 0, "asset_intake_roles": 1}) or {}
     await _tenant(user).update_own_organization(
         {"$set": {"asset_intake_roles": {"technician": data.technician,
                                           "site_manager": data.site_manager}}})
+    old = before.get("asset_intake_roles") or {}
+    await _audit(user, "settings.asset_intake_roles.updated", "FLOW-002",
+                 {"technician": bool(old.get("technician")),
+                  "site_manager": bool(old.get("site_manager"))},
+                 {"technician": data.technician, "site_manager": data.site_manager})
     return {"technician": data.technician, "site_manager": data.site_manager}
 
 
@@ -116,8 +146,11 @@ async def get_workers_see_pay(user: dict = Depends(get_current_user)):
 async def update_workers_see_pay(data: WorkersSeePay, user: dict = Depends(get_current_user)):
     if user["role"] not in ["Admin", "Owner"]:
         raise HTTPException(status_code=403, detail="Only Admin/Owner can change this")
+    before = await _tenant(user).own_organization({"_id": 0, "workers_see_pay": 1}) or {}
     await _tenant(user).update_own_organization(
         {"$set": {"workers_see_pay": data.enabled}})
+    await _audit(user, "settings.workers_see_pay.updated", "FLOW-028",
+                 {"enabled": bool(before.get("workers_see_pay"))}, {"enabled": data.enabled})
     return {"enabled": data.enabled}
 
 

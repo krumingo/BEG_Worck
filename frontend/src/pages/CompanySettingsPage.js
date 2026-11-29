@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { useAuth } from "@/contexts/AuthContext";
 import API from "@/lib/api";
+import { canEditCompanySettings, canReadFinanceSettings } from "@/lib/screenAccess";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -51,6 +52,10 @@ export default function CompanySettingsPage() {
     }
     API.get("/subscription").then((r) => setSub(r.data)).catch(() => {});
     
+    // FIX-PERM-02 (R98): invoice settings (finance.get_settings) and worker hourly
+    // rates (require_finance_read) are finance reads — other roles do not ask.
+    if (!canReadFinanceSettings(user?.role)) return;
+
     // Load invoice settings
     API.get("/finance/invoice-settings").then((r) => {
       setInvoiceSettings(r.data);
@@ -69,7 +74,10 @@ export default function CompanySettingsPage() {
       setWorkerRates(r.data.rates || {});
       setRatesSource(r.data.source || "demo");
     }).catch(() => {});
-  }, [org]);
+  }, [org, user?.role]);
+
+  // FIX-PERM-02 (R98): PUT /organization is require_admin (auth.update_organization).
+  const canEditOrg = canEditCompanySettings(user?.role);
 
   const handleSave = async () => {
     setSaving(true);
@@ -183,6 +191,7 @@ export default function CompanySettingsPage() {
                 onChange={(e) => setForm({ ...form, name: e.target.value })}
                 className="bg-background"
                 data-testid="org-name-input"
+                disabled={!canEditOrg}
               />
             </div>
             <div className="space-y-2">
@@ -192,6 +201,7 @@ export default function CompanySettingsPage() {
                 onChange={(e) => setForm({ ...form, email: e.target.value })}
                 className="bg-background"
                 data-testid="org-email-input"
+                disabled={!canEditOrg}
               />
             </div>
           </div>
@@ -203,6 +213,7 @@ export default function CompanySettingsPage() {
                 onChange={(e) => setForm({ ...form, phone: e.target.value })}
                 className="bg-background"
                 data-testid="org-phone-input"
+                disabled={!canEditOrg}
               />
             </div>
             <div className="space-y-2">
@@ -212,13 +223,16 @@ export default function CompanySettingsPage() {
                 onChange={(e) => setForm({ ...form, address: e.target.value })}
                 className="bg-background"
                 data-testid="org-address-input"
+                disabled={!canEditOrg}
               />
             </div>
           </div>
+          {canEditOrg && (
           <Button onClick={handleSave} disabled={saving} data-testid="org-save-button">
             {saving ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Save className="w-4 h-4 mr-2" />}
             {saved ? t("settings.savedSuccessfully") : t("common.saveChanges")}
           </Button>
+          )}
         </div>
       </div>
 
@@ -242,6 +256,7 @@ export default function CompanySettingsPage() {
               onChange={(e) => setForm({ ...form, attendance_start: e.target.value })}
               className="bg-background"
               data-testid="attendance-start-input"
+              disabled={!canEditOrg}
             />
           </div>
           <div className="space-y-2">
@@ -252,6 +267,7 @@ export default function CompanySettingsPage() {
               onChange={(e) => setForm({ ...form, attendance_end: e.target.value })}
               className="bg-background"
               data-testid="attendance-end-input"
+              disabled={!canEditOrg}
             />
           </div>
         </div>

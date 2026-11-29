@@ -11,6 +11,7 @@ from app.db import db
 from app.deps.auth import get_current_user
 from app.deps.modules import require_m2
 from app.tenancy.data_access import TenantData
+from app.services.ai_proposal import CALIBRATION_PRICE_BASIS, PRICE_CURRENCY
 
 
 def _tenant(user: dict) -> TenantData:
@@ -24,6 +25,13 @@ router = APIRouter(tags=["AI Calibration"])
 MIN_SAMPLES_FOR_SUGGESTION = 5
 MIN_SAMPLES_FOR_CALIBRATION = 10
 OUTLIER_THRESHOLD_PERCENT = 200  # Ignore edits > 200% delta
+
+# FIX-SEC-05: every event and approved calibration written from now on carries
+# price_basis = CALIBRATION_PRICE_BASIS (EUR AI prices). Older rows (no price_basis) were
+# measured against BGN-scale AI prices; they stay in the database untouched but are excluded
+# wherever a factor is counted, suggested or applied. The overview statistics still count
+# all events (they are read-only analytics and apply nothing).
+CURRENT_BASIS = {"price_basis": CALIBRATION_PRICE_BASIS}
 
 
 # ── Notification Trigger ───────────────────────────────────────────
@@ -39,6 +47,7 @@ async def check_and_notify_calibration_ready(org_id: str, activity_type: str, ac
             "normalized_activity_subtype": activity_subtype,
             "city": city,
             "small_qty_flag": small_qty,
+            **CURRENT_BASIS,                      # FIX-SEC-05: legacy BGN-basis events don't count
         }
         count = await tenant.ai_calibration_events.count_documents(match)
         
@@ -49,7 +58,7 @@ async def check_and_notify_calibration_ready(org_id: str, activity_type: str, ac
         existing_cal = await tenant.ai_calibrations.find_one({
             "org_id": org_id, "activity_type": activity_type,
             "activity_subtype": activity_subtype, "city": city,
-            "small_qty": small_qty, "status": "approved",
+            "small_qty": small_qty, "status": "approved", **CURRENT_BASIS,
         })
         if existing_cal:
             return  # Already approved, no need to notify
@@ -152,6 +161,9 @@ async def record_ai_edit(data: dict, user: dict = Depends(require_m2)):
         "unit": data.get("unit"),
         "qty": float(data.get("qty", 0)),
         "small_qty_flag": bool(data.get("small_qty_flag", False)),
+        # FIX-SEC-05: the AI prices this event compares against are EUR (FIX-SEC-04).
+        "currency": PRICE_CURRENCY,
+        **CURRENT_BASIS,
     }
     
     await tenant.ai_calibration_events.insert_one(event)
@@ -235,7 +247,7 @@ async def get_calibration_categories(
         raise HTTPException(status_code=403, detail="Admin only")
     
     org_id = user["org_id"]
-    match = {"org_id": org_id}
+    match = {"org_id": org_id, **CURRENT_BASIS}   # FIX-SEC-05: the suggested factor is EUR-only
     if city:
         match["city"] = city
     if source_type:
@@ -264,7 +276,8 @@ async def get_calibration_categories(
     
     # Load approved calibrations
     approved_cals = {}
-    cals = await tenant.ai_calibrations.find({"org_id": org_id, "status": "approved"}, {"_id": 0}).to_list(100)
+    cals = await tenant.ai_calibrations.find(
+        {"org_id": org_id, "status": "approved", **CURRENT_BASIS}, {"_id": 0}).to_list(100)
     for c in cals:
         key = f"{c.get('activity_type')}|{c.get('activity_subtype')}|{c.get('city')}|{c.get('small_qty')}"
         approved_cals[key] = c
@@ -344,9 +357,13 @@ async def approve_calibration(data: dict, user: dict = Depends(require_m2)):
         "sample_count": int(data.get("sample_count", 0)),
         "avg_delta": float(data.get("avg_delta", 0)),
         "created_at": now,
+        "currency": PRICE_CURRENCY,
+        **CURRENT_BASIS,
     }
     
-    # Upsert - replace existing calibration for same key
+    # Upsert - replace existing calibration for same key ON THE SAME PRICE BASIS.
+    # FIX-SEC-05: the basis is part of the key, so approving a new (EUR) factor never
+    # overwrites a legacy (BGN-basis) calibration — that row stays as it was, unapplied.
     await tenant.ai_calibrations.update_one(
         {
             "org_id": user["org_id"],
@@ -354,6 +371,7 @@ async def approve_calibration(data: dict, user: dict = Depends(require_m2)):
             "activity_subtype": cal["activity_subtype"],
             "city": cal["city"],
             "small_qty": cal["small_qty"],
+            **CURRENT_BASIS,
         },
         {"$set": cal},
         upsert=True,
@@ -393,13 +411,18 @@ async def list_approved_calibrations(user: dict = Depends(require_m2)):
         {"org_id": user["org_id"], "status": "approved"},
         {"_id": 0}
     ).sort("approved_at", -1).to_list(100)
+    for c in cals:   # FIX-SEC-05: a legacy (BGN-basis) calibration is listed but never applied
+        c["applied"] = c.get("price_basis") == CALIBRATION_PRICE_BASIS
     return cals
 
 
 # ── Get Calibration Factor for AI Proposal ─────────────────────────
 
 async def get_calibration_factor(org_id: str, activity_type: str, activity_subtype: str, city: str = None, small_qty: bool = False) -> dict:
-    """Look up approved calibration factor for a specific category"""
+    """Look up approved calibration factor for a specific category.
+
+    FIX-SEC-05: only calibrations on the current (EUR) price basis are applied; a legacy
+    calibration learned against BGN-scale AI prices is ignored (it is kept, not deleted)."""
     tenant = TenantData.for_resolved_org(db, org_id)
     # Try exact match first
     cal = await tenant.ai_calibrations.find_one({
@@ -409,6 +432,7 @@ async def get_calibration_factor(org_id: str, activity_type: str, activity_subty
         "city": city,
         "small_qty": small_qty,
         "status": "approved",
+        **CURRENT_BASIS,
     }, {"_id": 0})
     
     if cal:
@@ -422,6 +446,7 @@ async def get_calibration_factor(org_id: str, activity_type: str, activity_subty
         "city": None,
         "small_qty": small_qty,
         "status": "approved",
+        **CURRENT_BASIS,
     }, {"_id": 0})
     
     if cal:

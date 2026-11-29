@@ -43,6 +43,15 @@ async def can_access_project(user: dict, project_id: str) -> bool:
     return await is_project_member(_tenant(user), user, project_id)
 
 
+async def can_read_project(user: dict, project_id: str) -> bool:
+    """FIX-PERM-03 (R20): ``deps.auth.can_read_project`` — READ only. The Accountant reads
+    every project of the caller's own tenant (the project must exist there); everyone else
+    as :func:`can_access_project`."""
+    if user["role"] == "Accountant":
+        return await _tenant(user).projects.get(project_id, {"_id": 0, "id": 1}) is not None
+    return await can_access_project(user, project_id)
+
+
 async def can_manage_project(user: dict, project_id: str) -> bool:
     """``deps.auth.can_manage_project`` semantics, tenant-bound like :func:`can_access_project`."""
     if user["role"] in ["Admin", "Owner"]:
@@ -412,7 +421,9 @@ async def list_offers(
     query = {}
     
     if project_id:
-        if not await can_access_project(user, project_id):
+        # FIX-PERM-04 (R20): + the Accountant (every project of his own tenant), as the
+        # list without project_id; read only.
+        if not await can_read_project(user, project_id):
             raise HTTPException(status_code=403, detail="Access denied to project")
         query["project_id"] = project_id
     elif user["role"] not in ["Admin", "Owner", "Accountant"]:
@@ -447,7 +458,7 @@ async def get_offer(offer_id: str, user: dict = Depends(require_m2)):
     offer = await _tenant(user).offers.get(offer_id, {"_id": 0})
     if not offer:
         raise HTTPException(status_code=404, detail="Offer not found")
-    if not await can_access_project(user, offer["project_id"]):
+    if not await can_read_project(user, offer["project_id"]):   # FIX-PERM-03 (R20): + Accountant, read only
         raise HTTPException(status_code=403, detail="Access denied")
     
     # Enrich
@@ -929,6 +940,27 @@ async def delete_offer(offer_id: str,
 
 # ── Activity Catalog CRUD ──────────────────────────────────────────
 
+# FIX-AUD-02 — CLAUDE.md §2.8 / §14, FLOW-040: every catalog write records one canonical
+# W0-04 AuditEvent (hash-chained ``audit_events``) through ``record_event``, written only
+# AFTER the business write, so a refused or invalid request leaves no event. The catalog
+# holds the SMR activities and default unit costs of the offer lines (FLOW-003); R2.
+ACTIVITY_AUDIT_FIELDS = ("code", "name", "default_unit", "default_material_unit_cost",
+                         "default_labor_unit_cost", "default_labor_hours_per_unit", "active")
+
+
+async def _activity_audit(user: dict, action: str, item: dict, diff: dict) -> None:
+    from app.audit.envelope import ACTOR_HUMAN, RETENTION_R2_PROJECT_OPERATIONAL, build_event
+    from app.audit.store import record_event
+    await record_event(db, build_event(
+        tenant_id=user["org_id"], actor_type=ACTOR_HUMAN, actor_id=user["id"],
+        action=action, source_flow="FLOW-003", retention_class=RETENTION_R2_PROJECT_OPERATIONAL,
+        entity_type="activity_catalog", entity_id=item["id"],
+        scope_type="project" if item.get("project_id") else None,   # AUDIT-2 PR1-3
+        scope_id=item.get("project_id") or None,
+        structured_diff=diff, effective_role_assignments=[user.get("role") or ""],
+        source_channel="api"))
+
+
 @router.get("/activity-catalog")
 async def list_activity_catalog(
     user: dict = Depends(require_m2),
@@ -937,7 +969,7 @@ async def list_activity_catalog(
 ):
     query = {}
     if project_id:
-        if not await can_access_project(user, project_id):
+        if not await can_read_project(user, project_id):   # FIX-PERM-03 (R20): + Accountant, read only
             raise HTTPException(status_code=403, detail="Access denied")
         query["project_id"] = project_id
     if active_only:
@@ -975,6 +1007,8 @@ async def create_activity(data: ActivityCatalogCreate, user: dict = Depends(requ
         "updated_at": now,
     }
     await tenant.activity_catalog.insert_one(item)
+    await _activity_audit(user, "activity_catalog.created", item,
+                          {"after": {k: item.get(k) for k in ACTIVITY_AUDIT_FIELDS}})
     return {k: v for k, v in item.items() if k != "_id"}
 
 
@@ -991,6 +1025,9 @@ async def update_activity(item_id: str, data: ActivityCatalogUpdate, user: dict 
     update["updated_at"] = datetime.now(timezone.utc).isoformat()
     
     await tenant.activity_catalog.update_one({"id": item_id, "org_id": user["org_id"]}, {"$set": update})
+    changed = [k for k in update if k != "updated_at"]
+    await _activity_audit(user, "activity_catalog.updated", item, {
+        "before": {k: item.get(k) for k in changed}, "after": {k: update[k] for k in changed}})
     return await tenant.activity_catalog.find_one({"id": item_id, "org_id": user["org_id"]}, {"_id": 0})
 
 
@@ -1004,6 +1041,8 @@ async def delete_activity(item_id: str, user: dict = Depends(require_m2)):
         raise HTTPException(status_code=403, detail="Insufficient permissions")
     
     await tenant.activity_catalog.delete_one({"id": item_id, "org_id": user["org_id"]})
+    await _activity_audit(user, "activity_catalog.deleted", item,
+                          {"before": {k: item.get(k) for k in ACTIVITY_AUDIT_FIELDS}})
     return {"ok": True}
 
 
@@ -1110,7 +1149,7 @@ async def export_offer_pdf(
     elements.extend([lt, Spacer(1, 5*mm)])
     
     # Totals
-    curr = offer.get("currency", "BGN")
+    curr = offer.get("currency") or "EUR"  # FIX-SEC-06: offers are EUR
     sub = offer.get("subtotal", 0)
     vp = offer.get("vat_percent", 0)
     va = offer.get("vat_amount", 0)
@@ -1180,7 +1219,7 @@ async def export_offer_xlsx(
     ws['C4'] = "Статус:"
     ws['D4'] = STATUS_LABELS_BG.get(offer.get("status", ""), offer.get("status", ""))
     ws['E4'] = "Валута:"
-    ws['F4'] = offer.get("currency", "BGN")
+    ws['F4'] = offer.get("currency") or "EUR"  # FIX-SEC-06: offers are EUR
     
     # Column headers
     row = 6
@@ -1407,7 +1446,7 @@ async def import_offer_confirm(data: dict,
     
     offer_type = data.get("offer_type", "main")
     title = data.get("title", f"Импортирана оферта ({datetime.now().strftime('%d.%m.%Y')})")
-    currency = data.get("currency", "BGN")
+    currency = data.get("currency") or "EUR"  # FIX-SEC-06: offers are EUR (models.offers default)
     vat_percent = float(data.get("vat_percent", 20))
     
     now = datetime.now(timezone.utc).isoformat()

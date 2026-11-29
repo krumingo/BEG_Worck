@@ -1,0 +1,92 @@
+{
+  "_comment": "FIX-PERM-02 (R98): copy of the server rules for the screens below. The backend decides; this only hides what the server refuses. backend/tests/test_fix_perm_02_screen_access.py fails when a list drifts from the backend function named in 'backend'.",
+  "asset_intake": {
+    "backend": "app.routes.assets_intake_pending._can_submit",
+    "always": ["Admin", "Owner"],
+    "by_setting": {
+      "SiteManager": "site_manager",
+      "Technician": "technician",
+      "Worker": "technician",
+      "Warehousekeeper": "technician"
+    }
+  },
+  "rules": {
+    "asset_admin": {
+      "backend": "app.deps.auth.require_admin (assets intake review, POST /assets/items, POST /assets/units, POST /assets/qr/generate)",
+      "roles": ["Admin", "Owner"]
+    },
+    "pay_run_generate": {
+      "backend": "app.routes.pay_runs.generate_pay_run (GET /pay-runs/generate, the preview; FIX-PERM-03 R20: + Accountant, read only)",
+      "roles": ["Admin", "Owner", "Accountant"]
+    },
+    "pay_run_create": {
+      "backend": "app.routes.pay_runs.create_pay_run / update_pay_run (POST /pay-runs, PATCH /pay-runs/{id})",
+      "roles": ["Admin", "Owner"]
+    },
+    "ai_calibration": {
+      "backend": "app.routes.ai_calibration.get_calibration_overview / get_calibration_categories",
+      "roles": ["Admin", "Owner"]
+    },
+    "historical_offers": {
+      "backend": "app.routes.historical_offers.get_historical_analytics / historical_import_confirm",
+      "roles": ["Admin", "Owner"]
+    },
+    "site_manager_screens": {
+      "backend": "app.routes.attendance.get_site_attendance_today / get_project_day_reports",
+      "roles": ["Admin", "Owner", "SiteManager"]
+    },
+    "project_manage": {
+      "backend": "app.deps.auth.can_manage_project (SiteManager: only his projects; offer versions, project team)",
+      "roles": ["Admin", "Owner", "SiteManager"]
+    },
+    "project_read_all": {
+      "backend": "app.deps.auth.can_read_project (company-wide READ: GET /projects/{id}, /projects/{id}/team, offer versions; FIX-PERM-03 R20). Other roles read through membership.",
+      "roles": ["Admin", "Owner", "Accountant"]
+    },
+    "project_create": {
+      "backend": "app.routes.projects.create_project / create_sub_project / wrap_in_group / add_subproject_to_group (FIX-PERM-03/04 R111: Admin/Owner only)",
+      "roles": ["Admin", "Owner"]
+    },
+    "user_manage": {
+      "backend": "app.routes.auth.create_user (legacy_check) / update_user / delete_user",
+      "roles": ["Admin", "Owner"]
+    },
+    "company_settings_write": {
+      "backend": "app.routes.auth.update_organization (require_admin) / app.routes.settings.update_payroll_week",
+      "roles": ["Admin", "Owner"]
+    },
+    "warehouse_write": {
+      "backend": "app.routes.warehouses.warehouse_permission",
+      "roles": ["Admin", "Owner", "SiteManager", "Warehousekeeper"]
+    },
+    "item_write": {
+      "backend": "app.routes.items.create_item / update_item",
+      "roles": ["Admin", "Owner", "Accountant", "Warehousekeeper"]
+    },
+    "item_delete": {
+      "backend": "app.routes.items.delete_item",
+      "roles": ["Admin", "Owner"]
+    },
+    "client_write": {
+      "backend": "app.routes.clients.finance_permission / app.routes.counterparties.finance_permission (R112; FIX-PERM-04: + POST /clients/find-or-create, /clients/company, /clients/person; app.routes.projects.create_person / create_company)",
+      "roles": ["Admin", "Owner", "Accountant"]
+    },
+    "offer_write": {
+      "backend": "app.permissions.money_write.FINANCE_WRITE_ROLES via require_money_write (R67: POST /offers/{id}/versions, /offers/{id}/versions/{n}/restore)",
+      "roles": ["Admin", "Owner", "Accountant"]
+    },
+    "finance_read": {
+      "backend": "app.permissions.money_write.FINANCE_WRITE_ROLES via require_finance_read (sales history, sales margins, worker hourly rates) and app.routes.finance.get_settings (invoice settings)",
+      "roles": ["Admin", "Owner", "Accountant"]
+    }
+  },
+  "nav_paths": {
+    "/assets/batch-intake": "asset_intake",
+    "/assets/intake-review": "asset_admin",
+    "/ai-calibration": "ai_calibration",
+    "/historical-offers": "historical_offers",
+    "/site-attendance": "site_manager_screens",
+    "/review-reports": "site_manager_screens",
+    "/sales": "finance_read"
+  }
+}

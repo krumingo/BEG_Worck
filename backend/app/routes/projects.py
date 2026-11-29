@@ -20,7 +20,7 @@ from app.services.paid_labor import paid_labor_for_projects_v3
 from app.services.payment_state import active_allocations
 from app.deps.auth import (
     get_current_user, require_admin,
-    can_access_project, can_manage_project, get_user_project_ids,
+    can_access_project, can_read_project, can_manage_project, get_user_project_ids,
 )
 from app.deps.modules import enforce_limit
 from app.permissions.money_write import (check_money_write, require_finance_read, strip_money_for_non_finance)
@@ -184,7 +184,8 @@ async def list_projects(
 async def create_project(data: ProjectCreate, request: Request,
                          user: dict = Depends(get_current_user)):
     tenant = _tenant(user)
-    if user["role"] not in ["Admin", "Owner", "SiteManager"]:
+    # FIX-PERM-03 (R111, Krum): only Admin or Owner create an object (project).
+    if user["role"] not in ["Admin", "Owner"]:
         raise HTTPException(status_code=403, detail="Insufficient permissions to create projects")
     if data.owner_type or data.owner_id:
         # SEC-01-C01 (R14): the paying client of a project is a money write — the same
@@ -265,7 +266,7 @@ async def get_project(project_id: str, user: dict = Depends(get_current_user)):
     project = await tenant.projects.find_one({"id": project_id, "org_id": user["org_id"]}, {"_id": 0})
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
-    if not await can_access_project(user, project_id):
+    if not await can_read_project(user, project_id):   # FIX-PERM-03 (R20): + Accountant, read only
         raise HTTPException(status_code=403, detail="Access denied")
     if project.get("default_site_manager_id"):
         mgr = await tenant.users.find_one({"id": project["default_site_manager_id"], "org_id": user["org_id"]},
@@ -742,7 +743,7 @@ async def list_project_team(project_id: str, user: dict = Depends(get_current_us
     project = await tenant.projects.find_one({"id": project_id, "org_id": user["org_id"]})
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
-    if not await can_access_project(user, project_id):
+    if not await can_read_project(user, project_id):   # FIX-PERM-03 (R20): + Accountant, read only
         raise HTTPException(status_code=403, detail="Access denied")
     members = await project_team.project_rows(_team(user), [project_id], {"_id": 0}, limit=100)
     for m in members:
@@ -974,6 +975,9 @@ async def list_persons(user: dict = Depends(get_current_user), q: Optional[str] 
 async def create_person(data: PersonCreate, user: dict = Depends(get_current_user)):
     """Create a new person"""
     tenant = _tenant(user)
+    # FIX-PERM-04 (R112, Krum): a person (a client of an object) is created only by Admin, Owner and the Accountant.
+    if user["role"] not in ["Admin", "Owner", "Accountant"]:
+        raise HTTPException(status_code=403, detail="Insufficient permissions")
     org_id = user["org_id"]
     phone = normalize_phone(data.phone)
     if not phone:
@@ -1020,15 +1024,57 @@ async def get_person(person_id: str, user: dict = Depends(get_current_user)):
     return person
 
 
+# ── BAZA-09 (R112): clients of an object are kept only by the office ──────────
+# R112 (Krum, 28.11.2026): clients / counterparties are created only by Admin, Owner and
+# the Accountant; the same rule applies to CHANGING them (name, VAT number, address, ...
+# land on the invoice: invoice-context, import-client-invoice). The same role list as
+# ``finance_permission`` (clients.py / counterparties.py / finance.py). Refused BEFORE the
+# record is read, so the answer does not depend on whether the id exists. Every change
+# records one canonical AuditEvent (W0-04 ``record_event`` + ``build_event``) with the
+# before/after of the fields that actually changed — written only after the update, so a
+# refused or no-op request leaves no event. The update stays inside the route handler, so the
+# A1 tenant-access guard still sees it. FLOW-010 (clients/contacts), R1 (the data is
+# copied onto invoices).
+CLIENT_WRITE_ROLES = ("Admin", "Owner", "Accountant")
+
+
+def _require_client_write(user: dict) -> None:
+    if user.get("role") not in CLIENT_WRITE_ROLES:
+        raise HTTPException(status_code=403, detail="Insufficient permissions")
+
+
+def _changed_fields(record: dict, update: dict) -> dict:
+    """The fields of ``update`` whose value differs from the stored record."""
+    return {k: v for k, v in update.items() if v != record.get(k)}
+
+
+async def _record_client_change(user: dict, entity_type: str, collection: str, record: dict,
+                                changed: dict) -> None:
+    from app.audit.envelope import ACTOR_HUMAN, RETENTION_R1_CRITICAL_BUSINESS, build_event
+    from app.audit.store import record_event
+    await record_event(db, build_event(
+        tenant_id=user["org_id"], actor_type=ACTOR_HUMAN, actor_id=user["id"],
+        action=entity_type + ".updated", source_flow="FLOW-010",
+        retention_class=RETENTION_R1_CRITICAL_BUSINESS,
+        entity_type=entity_type, entity_id=record["id"],
+        structured_diff={"before": {k: record.get(k) for k in changed}, "after": dict(changed)},
+        effective_role_assignments=[user.get("role") or ""], source_channel="api",
+        tool_or_endpoint="PUT /%s/{id}" % collection))
+
+
 @router.put("/persons/{person_id}")
 async def update_person(person_id: str, data: PersonUpdate, user: dict = Depends(get_current_user)):
-    """Update person"""
+    """Update person (BAZA-09 / R112: Admin, Owner, Accountant only)"""
+    _require_client_write(user)
     person = await _tenant(user).persons.get(person_id)
     if not person:
         raise HTTPException(status_code=404, detail="Person not found")
     update = {k: v.strip() if isinstance(v, str) else v for k, v in data.model_dump().items() if v is not None}
-    update["updated_at"] = datetime.now(timezone.utc).isoformat()
-    await _tenant(user).persons.update_one({"id": person_id}, {"$set": update})
+    changed = _changed_fields(person, update)
+    if changed:
+        await _tenant(user).persons.update_one(
+            {"id": person_id}, {"$set": {**changed, "updated_at": datetime.now(timezone.utc).isoformat()}})
+        await _record_client_change(user, "person", "persons", person, changed)
     return await _tenant(user).persons.get(person_id, {"_id": 0})
 
 
@@ -1091,6 +1137,9 @@ async def list_companies(user: dict = Depends(get_current_user), q: Optional[str
 async def create_company(data: CompanyCreate, user: dict = Depends(get_current_user)):
     """Create a new company"""
     tenant = _tenant(user)
+    # FIX-PERM-04 (R112, Krum): a company (a client of an object) is created only by Admin, Owner and the Accountant.
+    if user["role"] not in ["Admin", "Owner", "Accountant"]:
+        raise HTTPException(status_code=403, detail="Insufficient permissions")
     org_id = user["org_id"]
     eik = normalize_eik(data.eik)
     if not eik:
@@ -1142,7 +1191,8 @@ async def get_company(company_id: str, user: dict = Depends(get_current_user)):
 
 @router.put("/companies/{company_id}")
 async def update_company(company_id: str, data: CompanyUpdate, user: dict = Depends(get_current_user)):
-    """Update company"""
+    """Update company (BAZA-09 / R112: Admin, Owner, Accountant only)"""
+    _require_client_write(user)
     company = await _tenant(user).companies.get(company_id)
     if not company:
         raise HTTPException(status_code=404, detail="Company not found")
@@ -1155,8 +1205,11 @@ async def update_company(company_id: str, data: CompanyUpdate, user: dict = Depe
                 update[k] = v.strip()
             else:
                 update[k] = v
-    update["updated_at"] = datetime.now(timezone.utc).isoformat()
-    await _tenant(user).companies.update_one({"id": company_id}, {"$set": update})
+    changed = _changed_fields(company, update)
+    if changed:
+        await _tenant(user).companies.update_one(
+            {"id": company_id}, {"$set": {**changed, "updated_at": datetime.now(timezone.utc).isoformat()}})
+        await _record_client_change(user, "company", "companies", company, changed)
     return await _tenant(user).companies.get(company_id, {"_id": 0})
 
 
@@ -1718,7 +1771,7 @@ async def get_project_dashboard(project_id: str, user: dict = Depends(get_curren
             "project_code": project.get("code", ""),
             "issue_date": inv.get("issue_date"),
             "due_date": inv.get("due_date"),
-            "currency": inv.get("currency", "BGN"),
+            "currency": inv.get("currency") or "EUR",  # FIX-SEC-06: models.finance default
             "vat_percent": inv.get("vat_percent", 20),
             "subtotal": subtotal,
             "vat_amount": vat_amount,
@@ -1887,7 +1940,8 @@ async def create_sub_project(project_id: str, data: CreateSubProjectRequest, use
     Subsequent calls: new child В, Г, Д...
     """
     tenant = _tenant(user)
-    if user["role"] not in ["Admin", "Owner", "SiteManager"]:
+    # FIX-PERM-04 (R111, Krum): only Admin or Owner create an object (also a sub-object / group).
+    if user["role"] not in ["Admin", "Owner"]:
         raise HTTPException(status_code=403, detail="Insufficient permissions")
 
     org_id = user["org_id"]
@@ -2133,7 +2187,8 @@ async def wrap_in_group(project_id: str, data: WrapInGroupRequest, user: dict = 
     Creates: new empty group (parent) + reassigns existing project as child + new empty sub-project.
     """
     tenant = _tenant(user)
-    if user["role"] not in ["Admin", "Owner", "SiteManager"]:
+    # FIX-PERM-04 (R111, Krum): only Admin or Owner create an object (also a sub-object / group).
+    if user["role"] not in ["Admin", "Owner"]:
         raise HTTPException(status_code=403, detail="Insufficient permissions")
 
     org_id = user["org_id"]
@@ -2241,7 +2296,8 @@ async def add_subproject_to_group(group_id: str, data: AddSubProjectRequest, use
     Add a new empty sub-project to an existing group (parent project).
     """
     tenant = _tenant(user)
-    if user["role"] not in ["Admin", "Owner", "SiteManager"]:
+    # FIX-PERM-04 (R111, Krum): only Admin or Owner create an object (also a sub-object / group).
+    if user["role"] not in ["Admin", "Owner"]:
         raise HTTPException(status_code=403, detail="Insufficient permissions")
 
     org_id = user["org_id"]

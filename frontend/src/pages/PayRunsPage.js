@@ -1,6 +1,8 @@
 import { useState, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import API from "@/lib/api";
+import { useAuth } from "@/contexts/AuthContext";
+import { canPreviewPayRun, canCreatePayRun, canEditCompanySettings } from "@/lib/screenAccess";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -78,7 +80,14 @@ function computePayrollWeek(firstDay = 6, today = new Date()) {
 
 export default function PayRunsPage() {
   const navigate = useNavigate();
-  const [tab, setTab] = useState("generate");
+  // FIX-PERM-02 (R98): "Ново разплащане" reads GET /pay-runs/generate
+  // (pay_runs.generate_pay_run) — roles without it start on "Месечен".
+  // FIX-PERM-03 (R20): the Accountant READS that preview; "Чернова" / "Потвърди плащане"
+  // (POST /pay-runs, pay_runs.create_pay_run) stay Admin/Owner.
+  const { user } = useAuth();
+  const mayGenerate = canPreviewPayRun(user?.role);
+  const mayCreate = canCreatePayRun(user?.role);
+  const [tab, setTab] = useState(() => (canPreviewPayRun(user?.role) ? "generate" : "monthly"));
 
   // P0-2A: payroll week setting (loaded from /settings/payroll-week, default Saturday=6)
   const [payrollWeekFirstDay, setPayrollWeekFirstDay] = useState(6);
@@ -255,7 +264,8 @@ export default function PayRunsPage() {
     finally { setLoadingMonth(false); }
   }, [monthYear]);
 
-  useEffect(() => { if (tab === "generate") loadPreview(); }, [tab, loadPreview]);
+  useEffect(() => { if (tab === "generate" && mayGenerate) loadPreview(); }, [tab, loadPreview, mayGenerate]);
+  useEffect(() => { if (tab === "generate" && !mayGenerate) setTab("monthly"); }, [tab, mayGenerate]);
   useEffect(() => { if (tab === "history") loadRuns(); }, [tab, loadRuns]);
   useEffect(() => { if (tab === "slips") loadSlips(); }, [tab, loadSlips]);
   useEffect(() => { if (tab === "weeks") loadWeeks(); }, [tab, loadWeeks]);
@@ -531,7 +541,7 @@ export default function PayRunsPage() {
   })();
 
   const handleSaveDraft = async () => {
-    if (!preview) return;
+    if (!preview || !mayCreate) return;
     setCreating(true);
     try {
       await API.post("/pay-runs", { run_type: "weekly", period_start: periodStart, period_end: periodEnd, rows: buildRows(), status: "draft" });
@@ -542,7 +552,7 @@ export default function PayRunsPage() {
   };
 
   const handleCreate = async () => {
-    if (!preview) return;
+    if (!preview || !mayCreate) return;
     setCreating(true);
     try {
       const res = await API.post("/pay-runs", { run_type: "weekly", period_start: periodStart, period_end: periodEnd, rows: buildRows(), status: "confirmed" });
@@ -658,7 +668,7 @@ export default function PayRunsPage() {
           { id: "weeks", icon: Calendar, label: "Седмици" },
           { id: "history", icon: FileText, label: "История" },
           { id: "slips", icon: Receipt, label: "Фишове" },
-        ].map(t => (
+        ].filter(t => t.id !== "generate" || mayGenerate).map(t => (
           <button key={t.id} onClick={() => setTab(t.id)} className={`flex items-center gap-1.5 px-4 py-2.5 text-sm font-medium border-b-2 transition-colors ${tab === t.id ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground"}`} data-testid={`tab-${t.id}`}>
             <t.icon className="w-3.5 h-3.5" />{t.label}
           </button>
@@ -680,7 +690,7 @@ export default function PayRunsPage() {
             {/* P0-2A: Payroll week first-day setting, per organization. */}
             <div className="ml-auto flex items-center gap-2 mt-4 px-3 py-1.5 rounded-md bg-amber-500/10 border border-amber-500/20">
               <label className="text-[11px] text-amber-400 whitespace-nowrap">Седмица започва от:</label>
-              <Select value={String(payrollWeekFirstDay)} onValueChange={updatePayrollWeekFirstDay}>
+              <Select value={String(payrollWeekFirstDay)} onValueChange={updatePayrollWeekFirstDay} disabled={!canEditCompanySettings(user?.role)}>{/* FIX-PERM-02: settings.update_payroll_week */}
                 <SelectTrigger className="h-7 w-[120px] text-xs border-amber-500/30 bg-transparent">
                   <SelectValue />
                 </SelectTrigger>
@@ -1086,11 +1096,13 @@ export default function PayRunsPage() {
                 <div className="flex gap-2">
                   {step === "grid" && <Button variant="outline" onClick={() => setStep("adjustments")} disabled={totalSelectedPay === 0} className="gap-1.5">Напред →</Button>}
                   {step === "adjustments" && <Button variant="outline" onClick={initPaymentStep} disabled={totalSelectedPay === 0} className="gap-1.5">Напред → Плащане</Button>}
+                  {mayCreate && (  /* FIX-PERM-03: POST /pay-runs is Admin/Owner */
                   <Button variant="outline" onClick={handleSaveDraft} disabled={creating || totalSelectedPay === 0} className="gap-1.5" data-testid="save-draft-btn">
                     {creating ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileText className="w-4 h-4" />}
                     Чернова
                   </Button>
-                  {step === "payment" && (
+                  )}
+                  {step === "payment" && mayCreate && (
                     <Button onClick={handleCreate} disabled={creating || payTotals.count === 0} className="gap-1.5 bg-emerald-600 hover:bg-emerald-700" data-testid="create-payrun-btn">
                       {creating ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
                       Потвърди плащане ({payTotals.paid.toFixed(0)} €)

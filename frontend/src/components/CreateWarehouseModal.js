@@ -1,5 +1,7 @@
 import { useState, useEffect } from "react";
 import API from "@/lib/api";
+import { useAuth } from "@/contexts/AuthContext";
+import { canManageAssets } from "@/lib/screenAccess";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -38,6 +40,7 @@ export default function CreateWarehouseModal({
   onOpenChange,
   onCreated,
 }) {
+  const { user } = useAuth();
   const [code, setCode] = useState("");
   const [name, setName] = useState("");
   const [type, setType] = useState("central");
@@ -120,7 +123,8 @@ export default function CreateWarehouseModal({
 
       // Auto-generate a unique QR for this warehouse (Assets module) — non-blocking
       try {
-        if (res?.data?.id) await API.post("/assets/qr/generate", { entity_type: "warehouse", entity_id: res.data.id });
+        // FIX-PERM-02 (R98): QR generate is require_admin (assets_qr.py) — only those roles ask.
+        if (res?.data?.id && canManageAssets(user?.role)) await API.post("/assets/qr/generate", { entity_type: "warehouse", entity_id: res.data.id });
       } catch (e) { /* QR must never block warehouse creation */ }
       
       // Call onCreated with the new warehouse

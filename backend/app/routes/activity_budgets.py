@@ -320,7 +320,9 @@ def _tenant(user: dict) -> TenantData:
 
 # ── Helpers ─────────────────────────────────────────────────────────
 
-DEFAULT_DAILY_WAGE = 200  # BGN fallback
+# FIX-SEC-05: the fallback daily wage is EUR (200 BGN / 1.95583 = 102.26 EUR), defined once
+# in services/budget_formula.py; it was a second literal "200  # BGN fallback" here.
+from app.services.budget_formula import DEFAULT_DAILY_WAGE  # noqa: E402  (102.26 EUR)
 
 async def compute_avg_daily_wage(org_id: str, project_id: str) -> float:
     """Compute average daily wage from project team's employee profiles."""
@@ -723,7 +725,7 @@ async def get_activities_overview(project_id: str, user: dict = Depends(get_curr
         planned_mh = b.get("planned_man_hours")
         if planned_mh is None:
             coeff = b.get("coefficient", 1.0) or 1.0
-            wage = b.get("avg_daily_wage_at_calc") or 200
+            wage = b.get("avg_daily_wage_at_calc") or DEFAULT_DAILY_WAGE  # FIX-SEC-05: EUR
             r = calculate_budget_formula_sync(lb, coeff, wage)
             planned_mh = r["planned_man_hours"]
 

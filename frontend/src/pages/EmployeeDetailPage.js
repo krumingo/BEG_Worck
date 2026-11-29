@@ -3,6 +3,7 @@ import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
 import API from "@/lib/api";
 import { canReadFinance } from "@/lib/financeAccess";
+import { canManageProjects, canReadAllProjects } from "@/lib/screenAccess";
 import AssetQrBlock from "@/components/AssetQrBlock";
 import { formatDate, formatCurrency } from "@/lib/i18nUtils";
 import { Button } from "@/components/ui/button";
@@ -143,7 +144,14 @@ export default function EmployeeDetailPage() {
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
+  // FIX-PERM-02 (R98): "Зачислени обекти" adds/removes project team members —
+  // can_manage_project (Admin/Owner; SiteManager on his projects).
+  // FIX-PERM-03 (R20): the Accountant READS every project team (can_read_project) and
+  // sees the block read-only — no "Добави" / "Премахни".
+  const mayAssignSites = canManageProjects(user?.role);
+  const maySeeSites = mayAssignSites || canReadAllProjects(user?.role);
   const loadAssignedSites = useCallback(async () => {
+    if (!maySeeSites) return;
     try {
       const pr = await API.get("/projects");
       const projects = pr.data || [];
@@ -157,7 +165,7 @@ export default function EmployeeDetailPage() {
       }));
       setAssignedSites(results.filter(Boolean));
     } catch { /* ignore */ }
-  }, [userId]);
+  }, [userId, maySeeSites]);
 
   useEffect(() => { loadAssignedSites(); }, [loadAssignedSites]);
 
@@ -500,11 +508,12 @@ export default function EmployeeDetailPage() {
         <div className="flex items-center gap-6 p-3 rounded-lg bg-muted/20 border border-border mb-6 text-sm flex-wrap" data-testid="pay-info-bar">
           {prof?.position && <div><span className="text-muted-foreground">Длъжност:</span> <span className="text-foreground font-medium">{prof.position}</span></div>}
           {emp.phone && <div><span className="text-muted-foreground">Тел:</span> <span className="text-foreground">{emp.phone}</span></div>}
-          {prof && <div><span className="text-muted-foreground">Тип:</span> <span className="font-medium">{PAY_TYPES.find(p => p.value === prof.pay_type)?.label || prof.pay_type}</span></div>}
-          {prof?.pay_type === "Monthly" && prof?.monthly_salary > 0 && <div><span className="text-muted-foreground">Месечна:</span> <span className="font-mono">{prof.monthly_salary} €</span></div>}
-          {displayDailyRate > 0 && prof?.pay_type === "Monthly" && <div><span className="text-muted-foreground">Дневна:</span> <span className="font-mono">{displayDailyRate} €</span></div>}
-          {displayHourlyRate > 0 && prof?.pay_type === "Monthly" && <div><span className="text-muted-foreground">Часова:</span> <span className="font-mono">{displayHourlyRate} €/ч</span></div>}
-          {prof?.pay_type === "Akord" && <div><span className="text-muted-foreground">Акорд:</span> <span className="text-foreground">{prof.akord_note || "Договорено по задача"}</span></div>}
+          {/* FIX-PERM-01 (Р98): pay type and rates only for the finance roles */}
+          {prof && seesFinance && <div><span className="text-muted-foreground">Тип:</span> <span className="font-medium">{PAY_TYPES.find(p => p.value === prof.pay_type)?.label || prof.pay_type}</span></div>}
+          {seesFinance && prof?.pay_type === "Monthly" && prof?.monthly_salary > 0 && <div><span className="text-muted-foreground">Месечна:</span> <span className="font-mono">{prof.monthly_salary} €</span></div>}
+          {seesFinance && displayDailyRate > 0 && prof?.pay_type === "Monthly" && <div><span className="text-muted-foreground">Дневна:</span> <span className="font-mono">{displayDailyRate} €</span></div>}
+          {seesFinance && displayHourlyRate > 0 && prof?.pay_type === "Monthly" && <div><span className="text-muted-foreground">Часова:</span> <span className="font-mono">{displayHourlyRate} €/ч</span></div>}
+          {seesFinance && prof?.pay_type === "Akord" && <div><span className="text-muted-foreground">Акорд:</span> <span className="text-foreground">{prof.akord_note || "Договорено по задача"}</span></div>}
           <Badge variant="outline" className={prof?.active !== false ? "bg-emerald-500/20 text-emerald-400" : "bg-red-500/20 text-red-400"}>
             {prof?.active !== false ? "Активен" : "Неактивен"}
           </Badge>
@@ -667,6 +676,7 @@ export default function EmployeeDetailPage() {
         {/* Projects Tab */}
         {/* Projects Tab — derived from dossier reports for period consistency */}
         <TabsContent value="projects">
+          {maySeeSites && (
           <div className="rounded-xl border border-border bg-card p-4 mb-4" data-testid="assigned-sites">
             <div className="flex items-center gap-2 mb-1"><MapPin className="w-4 h-4 text-primary" /><h3 className="font-semibold text-sm">Зачислени обекти</h3></div>
             <p className="text-xs text-muted-foreground mb-3">Служителят вижда в Портал Техник само тези обекти.</p>
@@ -675,10 +685,11 @@ export default function EmployeeDetailPage() {
               <div key={s.member_id} className="flex items-center gap-2 border border-border rounded-lg px-3 py-2 mb-2">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
                 <span className="flex-1 text-sm truncate">{s.project_name}{s.code ? <span className="text-xs text-muted-foreground"> · {s.code}</span> : null}</span>
-                <Button type="button" variant="outline" size="sm" className="h-7 text-xs" disabled={sitesBusy} onClick={() => removeSite(s)}>Премахни</Button>
+                {mayAssignSites && <Button type="button" variant="outline" size="sm" className="h-7 text-xs" disabled={sitesBusy} onClick={() => removeSite(s)}>Премахни</Button>}
               </div>
             ))}
-            <div className="flex gap-2 mt-2">
+            {mayAssignSites && (
+            <div className="flex gap-2 mt-2" data-testid="assigned-sites-add">
               <Select value={pickProject} onValueChange={setPickProject}>
                 <SelectTrigger className="bg-background h-9 text-sm flex-1"><SelectValue placeholder="Избери обект…" /></SelectTrigger>
                 <SelectContent>
@@ -689,7 +700,9 @@ export default function EmployeeDetailPage() {
               </Select>
               <Button type="button" disabled={!pickProject || sitesBusy} onClick={addSite} className="h-9">Добави</Button>
             </div>
+            )}
           </div>
+          )}
           <div className="rounded-xl border border-border bg-card overflow-hidden" data-testid="projects-table">
             {(() => {
               const lines = dossier?.reports?.lines || [];
@@ -854,14 +867,15 @@ export default function EmployeeDetailPage() {
 
         {/* ═══ DOSSIER: Payroll Weeks Tab ═══ */}
         {/* ═══ DOSSIER: Payroll Weeks Tab — real pay runs data ═══ */}
-        <TabsContent value="payroll-weeks">
+        {/* FIX-PERM-01 (Р98): the money tabs are not even mounted for the Technical Manager */}
+        {seesFinance && <TabsContent value="payroll-weeks">
           <EmployeePayrollWeeks userId={userId} periodFrom={periodFrom} periodTo={periodTo} onViewSlip={(slipId) => {
             API.get(`/payment-slips/${slipId}`).then(r => setPayslipOpen({ slip: r.data })).catch(() => {});
           }} />
-        </TabsContent>
+        </TabsContent>}
 
         {/* ═══ DOSSIER: Advances Tab ═══ */}
-        <TabsContent value="advances">
+        {seesFinance && <TabsContent value="advances">
           <div className="rounded-xl border border-border bg-card overflow-hidden" data-testid="dossier-advances-tab">
             {(() => {
               const all = dossier?.advances || [];
@@ -906,12 +920,12 @@ export default function EmployeeDetailPage() {
               );
             })()}
           </div>
-        </TabsContent>
+        </TabsContent>}
 
         {/* Фишове Tab — real payment slips */}
-        <TabsContent value="payroll">
+        {seesFinance && <TabsContent value="payroll">
           <EmployeeSlips userId={userId} periodFrom={periodFrom} periodTo={periodTo} />
-        </TabsContent>
+        </TabsContent>}
 
         <TabsContent value="assets">
           <EmployeeAssetsTab userId={userId} />

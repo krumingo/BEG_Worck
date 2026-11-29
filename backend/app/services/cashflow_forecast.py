@@ -207,6 +207,6 @@ def _build_headline(warning, inc, out, overdue, lowest_day, neg_days, period) ->
         return "Леко напрежение в cash flow. Наблюдавайте."
     if warning == "risk":
         if overdue > 0:
-            return f"Просрочени вземания {round(overdue)}лв повишават риска. {neg_days} дни с отрицателен баланс."
+            return f"Просрочени вземания {round(overdue)} € повишават риска. {neg_days} дни с отрицателен баланс."
         return f"{neg_days} дни с отрицателен баланс в следващите {period} дни."
-    return f"Критично: {neg_days} дни с недостиг. Просрочени вземания: {round(overdue)}лв."
+    return f"Критично: {neg_days} дни с недостиг. Просрочени вземания: {round(overdue)} €."

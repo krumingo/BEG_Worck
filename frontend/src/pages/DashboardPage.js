@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useAuth } from "@/contexts/AuthContext";
+import { canOpenSiteManagerScreens } from "@/lib/screenAccess";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import API from "@/lib/api";
@@ -110,7 +111,7 @@ export default function DashboardPage() {
 
   const statCards = [
     { labelKey: "dashboard.activeProjects", value: stats.active_projects, icon: PlayCircle, color: "text-emerald-400", onClick: () => navigate("/projects") },
-    { labelKey: "dashboard.todayCheckedIn", value: stats.today_present, icon: CalendarCheck, color: "text-primary", onClick: () => navigate("/site-attendance") },
+    { labelKey: "dashboard.todayCheckedIn", value: stats.today_present, icon: CalendarCheck, color: "text-primary", onClick: canOpenSiteManagerScreens(user?.role) ? () => navigate("/site-attendance") : undefined },  // FIX-PERM-02: attendance.get_site_attendance_today
     { labelKey: "dashboard.completed", value: stats.completed_projects, icon: CheckCircle2, color: "text-blue-400", onClick: () => navigate("/projects") },
     { labelKey: "dashboard.totalUsers", value: stats.users_count, icon: Users, color: "text-violet-400", onClick: () => navigate("/users") },
   ];

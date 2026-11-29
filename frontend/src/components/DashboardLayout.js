@@ -6,6 +6,8 @@ import { useTranslation } from "react-i18next";
 import { canReadMasterData } from "@/lib/masterDataAccess";
 import { canReadFinance } from "@/lib/financeAccess";
 import { canOpenCanonicalWarehouse } from "@/lib/warehouseCanonicalAccess";
+import { canSeeNavPath } from "@/lib/screenAccess";
+import useAssetIntakeRoles from "@/hooks/useAssetIntakeRoles";
 import {
   LayoutDashboard, Users, Building2, Blocks, ScrollText, LogOut, KeyRound,
   ChevronRight, ChevronDown, HardHat, FolderKanban, CalendarCheck,
@@ -247,8 +249,15 @@ export default function DashboardLayout({ children }) {
   const isProfileRoute = location.pathname === "/profile";
   const isPlatformAdmin = user?.is_platform_admin === true;
   const isAdmin = ["Admin", "Owner", "SiteManager", "Accountant"].includes(user?.role);
+  // FIX-PERM-02 (R98): "Заскладяване" follows the server rule
+  // (assets_intake_pending._can_submit), which for some roles depends on the
+  // company setting — load it only for those roles.
+  const intakeRoles = useAssetIntakeRoles(user?.role);
+  const navAllowed = (item) => canSeeNavPath(item.to, user?.role, { intakeRoles });
+  const visibleMobileTabs = mobileTabs.filter(navAllowed);
+
   const workerNav = [
-    ...WORKER_NAV,
+    ...WORKER_NAV.filter(navAllowed),
     ...(canReadMasterData(user?.role) ? [MASTER_DATA_NAV_ITEM] : []),
     ...(canOpenCanonicalWarehouse(user?.role) ? [CANONICAL_WAREHOUSE_NAV_ITEM] : []),
   ];
@@ -261,12 +270,13 @@ export default function DashboardLayout({ children }) {
   const getGroups = () => {
     return NAV_GROUPS.filter(g => seesFinance || !g.finance).map(g => {
       const children = g.children ? g.children.filter(c => (seesFinance || !c.finance)
-        && (!c.ownerAdminOnly || ["Owner", "Admin"].includes(user?.role))) : g.children;
+        && (!c.ownerAdminOnly || ["Owner", "Admin"].includes(user?.role))
+        && navAllowed(c)) : g.children;  // FIX-PERM-02: lib/screenAccess.js
       if (g.id === "settings" && isPlatformAdmin) {
         return { ...g, children: [...(children || []), ...PLATFORM_ADMIN_CHILDREN] };
       }
       return children === g.children ? g : { ...g, children };
-    });
+    }).filter(g => !g.children || g.children.length > 0);
   };
 
   const renderNavItem = (item, inGroup = false) => (
@@ -447,7 +457,7 @@ export default function DashboardLayout({ children }) {
 
       {/* MOBILE BOTTOM TABS */}
       <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 h-16 bg-card border-t border-border flex items-center justify-around px-2" data-testid="mobile-bottom-tabs">
-        {mobileTabs.map((tab) => {
+        {visibleMobileTabs.map((tab) => {
           const isActive = tab.to === "/profile" ? isProfileRoute : isTabActive(tab.to);
           if (tab.to === "/profile") {
             return (

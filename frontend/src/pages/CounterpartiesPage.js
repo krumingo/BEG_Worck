@@ -1,5 +1,7 @@
 import { useState, useCallback } from "react";
 import { useTranslation } from "react-i18next";
+import { useAuth } from "@/contexts/AuthContext";
+import { canWriteClients } from "@/lib/screenAccess";
 import API from "@/lib/api";
 import DataTable from "@/components/DataTable";
 import { Button } from "@/components/ui/button";
@@ -40,6 +42,9 @@ import { toast } from "sonner";
 const COUNTERPARTY_TYPES = ["supplier", "client", "both", "person"];
 
 export default function CounterpartiesPage() {
+  // FIX-PERM-02 (R98): create/edit/delete/link are counterparties.finance_permission.
+  const { user: sessionUser } = useAuth();
+  const canWrite = canWriteClients(sessionUser?.role);
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [modalOpen, setModalOpen] = useState(false);
@@ -196,10 +201,12 @@ export default function CounterpartiesPage() {
             <p className="text-sm text-muted-foreground">{t("data.counterpartiesDesc")}</p>
           </div>
         </div>
+        {canWrite && (
         <Button onClick={handleCreate} data-testid="create-counterparty-btn">
           <Plus className="w-4 h-4 mr-2" />
           {t("common.create")}
         </Button>
+        )}
       </div>
 
       {/* Data Table */}
@@ -210,7 +217,7 @@ export default function CounterpartiesPage() {
         exportFilename="counterparties.csv"
         actions={(row) => (
           <div className="flex items-center gap-1">
-            {(row.type === "person" || row.type === "client") && !row.client_id && row.phone && (
+            {canWrite && (row.type === "person" || row.type === "client") && !row.client_id && row.phone && (
               <Button 
                 variant="ghost" 
                 size="icon" 
@@ -230,12 +237,14 @@ export default function CounterpartiesPage() {
             >
               <BarChart3 className="w-4 h-4 text-primary" />
             </Button>
+            {canWrite && (<>
             <Button variant="ghost" size="icon" onClick={() => handleEdit(row)}>
               <Pencil className="w-4 h-4" />
             </Button>
             <Button variant="ghost" size="icon" onClick={() => handleDelete(row)}>
               <Trash2 className="w-4 h-4 text-destructive" />
             </Button>
+            </>)}
           </div>
         )}
       />

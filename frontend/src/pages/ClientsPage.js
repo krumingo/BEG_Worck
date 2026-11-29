@@ -26,10 +26,15 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { useAuth } from "@/contexts/AuthContext";
+import { canWriteClients } from "@/lib/screenAccess";
 import API from "@/lib/api";
 import { toast } from "sonner";
 
 export default function ClientsPage() {
+  // FIX-PERM-02 (R98): create/edit/delete are clients.finance_permission.
+  const { user: sessionUser } = useAuth();
+  const canWrite = canWriteClients(sessionUser?.role);
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [modalOpen, setModalOpen] = useState(false);
@@ -208,10 +213,12 @@ export default function ClientsPage() {
             </p>
           </div>
         </div>
+        {canWrite && (
         <Button onClick={handleCreate} data-testid="create-client-btn">
           <Plus className="w-4 h-4 mr-2" />
           {t("common.create")}
         </Button>
+        )}
       </div>
 
       <DataTable
@@ -230,6 +237,7 @@ export default function ClientsPage() {
             >
               <BarChart3 className="w-4 h-4 text-primary" />
             </Button>
+            {canWrite && (<>
             <Button variant="ghost" size="icon" onClick={() => handleEdit(row)}>
               <Pencil className="w-4 h-4" />
             </Button>
@@ -240,6 +248,7 @@ export default function ClientsPage() {
             >
               <Trash2 className="w-4 h-4 text-destructive" />
             </Button>
+            </>)}
           </div>
         )}
       />

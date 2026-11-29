@@ -11,12 +11,38 @@ from datetime import datetime, timezone, timedelta
 from statistics import median
 
 from app.db import db
-from app.services.ai_proposal import ACTIVITY_KNOWLEDGE, SYNONYMS
+from app.services.ai_proposal import (ACTIVITY_KNOWLEDGE, SYNONYMS, BGN_PER_EUR,
+                                      CALIBRATION_PRICE_BASIS, PRICE_CURRENCY,
+                                      SOURCE_CURRENCY, bgn_to_eur)
 from app.tenancy.data_access import TenantData
 
 logger = logging.getLogger(__name__)
 
-# ── Material Price Knowledge Base (BGN per unit) ───────────────────
+# ── Currency (FIX-SEC-05) ──────────────────────────────────────────
+# Offers, missing SMR and the PricingPanel are in EUR (the screens print "€"), but the price
+# tables below (MATERIAL_PRICES_BGN, ONLINE_CATALOG) and ACTIVITY_KNOWLEDGE are BGN. Each
+# BGN number is converted ONCE, at the point it is read from its table — inside each agent
+# (and _estimate_from_knowledge) — with the same rate as the AI proposal
+# (ai_proposal.BGN_PER_EUR, 1 EUR = 1.95583 BGN; no second rate). The median, the cache and
+# every caller work on EUR and never convert again. The tables stay BGN on purpose: changing
+# them to EUR WITHOUT removing bgn_to_eur here would convert twice (a test guards it).
+# A cached material_prices document written before this fix has no "price_basis" and holds
+# BGN numbers: it is treated as stale (re-fetched, then overwritten by the EUR document) and
+# is not listed in the catalog / history. Nothing is deleted.
+MATERIAL_PRICE_BASIS = "eur-sec05"
+
+
+def _currency_fields() -> dict:
+    return {"currency": PRICE_CURRENCY, "source_currency": SOURCE_CURRENCY,
+            "bgn_per_eur": BGN_PER_EUR}
+
+
+def is_eur_price_doc(doc: dict) -> bool:
+    """A material_prices document written after FIX-SEC-05 (EUR). Older ones are BGN."""
+    return bool(doc) and doc.get("price_basis") == MATERIAL_PRICE_BASIS \
+        and doc.get("currency") == PRICE_CURRENCY
+
+# ── Material Price Knowledge Base (BGN per unit — converted on read, FIX-SEC-05) ──
 # Realistic Bulgarian market prices for common construction materials
 MATERIAL_PRICES_BGN = {
     # Бои и грундове
@@ -53,7 +79,7 @@ MATERIAL_PRICES_BGN = {
     "кръстчета за фуги": {"unit": "бр", "price": 0.02, "category": "Консумативи", "stores": {"Практикер": 0.03, "Mr.Bricolage": 0.02, "Баумакс": 0.02}},
 }
 
-# Online catalog prices (slightly different from retail)
+# Online catalog prices (slightly different from retail) — also BGN, converted on read
 ONLINE_CATALOG = {
     "латекс интериорен": {"Зора Строй": 4.19, "СтройМаркет БГ": 4.39, "Строймат.бг": 4.09},
     "грунд": {"Зора Строй": 3.59, "СтройМаркет БГ": 3.79, "Строймат.бг": 3.49},
@@ -90,14 +116,14 @@ async def fetch_price_agent_1(material_name: str) -> dict:
     if known and known.get("stores"):
         stores = known["stores"]
         store_name = random.choice(list(stores.keys()))
-        base_price = stores[store_name]
+        base_price = bgn_to_eur(stores[store_name])          # FIX-SEC-05: BGN -> EUR, once
         variance = random.uniform(-0.03, 0.05)
         price = round(base_price * (1 + variance), 2)
         return {
             "agent_id": 1,
             "source_name": store_name,
             "price": price,
-            "currency": "BGN",
+            **_currency_fields(),
             "url": f"https://{store_name.lower().replace(' ', '').replace('.', '')}.bg/search?q={material_name.replace(' ', '+')}",
             "confidence": round(random.uniform(0.80, 0.92), 2),
             "fetched_at": datetime.now(timezone.utc).isoformat(),
@@ -111,7 +137,7 @@ async def fetch_price_agent_1(material_name: str) -> dict:
             "agent_id": 1,
             "source_name": "Практикер (оценка)",
             "price": max(price, 0.01),
-            "currency": "BGN",
+            **_currency_fields(),
             "url": None,
             "confidence": round(random.uniform(0.45, 0.65), 2),
             "fetched_at": datetime.now(timezone.utc).isoformat(),
@@ -132,14 +158,14 @@ async def fetch_price_agent_2(material_name: str) -> dict:
                 break
     if catalogs:
         source = random.choice(list(catalogs.keys()))
-        base_price = catalogs[source]
+        base_price = bgn_to_eur(catalogs[source])            # FIX-SEC-05: BGN -> EUR, once
         variance = random.uniform(-0.04, 0.06)
         price = round(base_price * (1 + variance), 2)
         return {
             "agent_id": 2,
             "source_name": source,
             "price": price,
-            "currency": "BGN",
+            **_currency_fields(),
             "url": f"https://{source.lower().replace(' ', '')}.bg/{norm.replace(' ', '-')}",
             "confidence": round(random.uniform(0.70, 0.85), 2),
             "fetched_at": datetime.now(timezone.utc).isoformat(),
@@ -152,7 +178,7 @@ async def fetch_price_agent_2(material_name: str) -> dict:
             "agent_id": 2,
             "source_name": "Зора Строй (оценка)",
             "price": max(price, 0.01),
-            "currency": "BGN",
+            **_currency_fields(),
             "url": None,
             "confidence": round(random.uniform(0.40, 0.60), 2),
             "fetched_at": datetime.now(timezone.utc).isoformat(),
@@ -168,7 +194,9 @@ async def fetch_price_agent_3(material_name: str, org_id: str) -> dict:
     norm = _normalize_name(material_name)
     now_iso = datetime.now(timezone.utc).isoformat()
 
-    # 1. Search historical_offer_rows for material references
+    # 1. Search historical_offer_rows for material references.
+    # FIX-SEC-05 (debt, not changed): historical_offer_rows carry no currency, so these numbers
+    # are used as they were imported (not converted) — see the SEC-05 report.
     hist_prices = []
     pipeline = [
         {"$match": {"org_id": org_id}},
@@ -184,13 +212,16 @@ async def fetch_price_agent_3(material_name: str, org_id: str) -> dict:
         if norm in raw or norm in sub:
             hist_prices.append(r["material_price_per_unit"])
 
-    # 2. Search ACTIVITY_KNOWLEDGE
+    # 2. Search ACTIVITY_KNOWLEDGE (already EUR: _estimate_from_knowledge converts once)
     knowledge_price = _estimate_from_knowledge(material_name)
 
     # 3. Search calibration events
     cal_prices = []
     cal_events = await tenant.ai_calibration_events.find(
-        {"org_id": org_id, "was_manually_edited": True},
+        # FIX-SEC-05: only events recorded on the EUR price basis; older events hold prices
+        # measured against the BGN-scale AI numbers and are ignored (not deleted).
+        {"org_id": org_id, "was_manually_edited": True,
+         "price_basis": CALIBRATION_PRICE_BASIS},
         {"_id": 0, "original_material_price": 1, "final_material_price": 1, "activity_subtype": 1},
     ).to_list(100)
     for ev in cal_events:
@@ -223,7 +254,7 @@ async def fetch_price_agent_3(material_name: str, org_id: str) -> dict:
         "agent_id": 3,
         "source_name": f"Вътрешна база: {', '.join(source_parts)}",
         "price": med,
-        "currency": "BGN",
+        **_currency_fields(),
         "url": None,
         "confidence": round(conf, 2),
         "fetched_at": now_iso,
@@ -232,7 +263,9 @@ async def fetch_price_agent_3(material_name: str, org_id: str) -> dict:
 
 
 def _estimate_from_knowledge(material_name: str) -> float:
-    """Estimate material unit price from ACTIVITY_KNOWLEDGE."""
+    """Estimate material unit price from ACTIVITY_KNOWLEDGE, in EUR.
+
+    ACTIVITY_KNOWLEDGE is BGN; the estimate is converted ONCE, here (FIX-SEC-05)."""
     norm = _normalize_name(material_name)
     for act_key, act_data in ACTIVITY_KNOWLEDGE.items():
         for cat in ["primary", "secondary", "consumables"]:
@@ -242,7 +275,7 @@ def _estimate_from_knowledge(material_name: str) -> float:
                     qpu = mat.get("qty_per_unit", 1)
                     mat_price_total = act_data.get("material_price", 10)
                     if qpu > 0:
-                        return round(mat_price_total / max(qpu, 0.1) * 0.3, 2)
+                        return bgn_to_eur(mat_price_total / max(qpu, 0.1) * 0.3)
     return None
 
 
@@ -262,7 +295,8 @@ async def get_material_price(material_name: str, org_id: str, force_refresh: boo
             {"org_id": org_id, "material_name_normalized": norm},
             {"_id": 0},
         )
-        if cached:
+        # FIX-SEC-05: a cache document from before the fix holds BGN numbers -> stale.
+        if cached and is_eur_price_doc(cached):
             cached_until = cached.get("cached_until", "")
             try:
                 exp = datetime.fromisoformat(cached_until.replace("Z", "+00:00"))
@@ -297,6 +331,7 @@ async def get_material_price(material_name: str, org_id: str, force_refresh: boo
             "confidence": 0,
             "from_cache": False,
             "error": "No pricing data available",
+            **_currency_fields(),
         }
 
     med = round(median(prices), 2)
@@ -326,6 +361,8 @@ async def get_material_price(material_name: str, org_id: str, force_refresh: boo
         "cached_until": (now + timedelta(days=CACHE_TTL_DAYS)).isoformat(),
         "last_refreshed_at": now.isoformat(),
         "from_cache": False,
+        **_currency_fields(),
+        "price_basis": MATERIAL_PRICE_BASIS,
     }
 
     # Upsert cache

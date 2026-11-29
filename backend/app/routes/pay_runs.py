@@ -464,8 +464,10 @@ async def generate_pay_run(
     review_mode: bool = False,  # P0-2A: when True, include paid/batched reports for visual calendar
 ):
     tenant = _tenant(user)
-    if user["role"] not in ["Admin", "Owner"]:
-        raise HTTPException(status_code=403, detail="Only Admin/Owner")
+    # FIX-PERM-03 (R20): the Accountant READS the preview; POST /pay-runs (create) and
+    # every pay-run write stay Admin/Owner (create_pay_run checks before calling this).
+    if user["role"] not in ["Admin", "Owner", "Accountant"]:
+        raise HTTPException(status_code=403, detail="Only Admin/Owner/Accountant")
     org_id = user["org_id"]
 
     if not period_start or not period_end:
