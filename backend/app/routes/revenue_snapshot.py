@@ -299,12 +299,11 @@ async def get_cash_vs_earned(
     collected = _rec["received_net"]
     collected_cash = _rec["received_gross"]
 
-    # Costs paid (outflows)
-    sub_payments = await tenant.subcontractor_payments.find(
-        {"org_id": org_id, "project_id": project_id, "status": "completed"},
-        {"_id": 0, "amount": 1}
-    ).to_list(200)
-    costs_paid = sum(p.get("amount", 0) for p in sub_payments)
+    # Costs paid (outflows) — PR 3: the ONE subcontractor cash-out reader, so a
+    # partly reversed advance (PR 2, Р131) counts its ``kept_amount`` here too, as in
+    # /financial-results (1000 given, 600 back → 400 paid; a full reversal → 0).
+    from app.services.subcontract_cost import subcontractor_cash_out
+    costs_paid = await subcontractor_cash_out(tenant, org_id, project_id)
 
     collected_vs_earned = round(collected - earned, 2) if earned > 0 else None
     collected_vs_billed = round(collected - billed, 2) if billed > 0 else None

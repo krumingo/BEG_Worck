@@ -660,6 +660,15 @@ async def _check_line_link(tenant, receipt: dict, line_id: str, movement_id: str
                                          {"_id": 0, "status": 1}, session=session)
     if inv and inv.get("status") == "Cancelled":
         raise _refuse(422, "INVOICE_CANCELLED", "Фактурата е анулирана")
+    # PR 3 (Р99 + Р130): only an officially entered supplier invoice is cost
+    # (FIX-MAT-02). A line of a Draft (or missing) invoice is no price from a
+    # document yet — linking it would close the signal at 0 €. The signal stays
+    # open until the invoice is entered officially.
+    from app.services.official_invoice import is_officially_entered
+    if not is_officially_entered(inv):
+        raise _refuse(422, "INVOICE_NOT_OFFICIAL",
+                      "Фактурата още не е въведена официално (чернова)",
+                      invoice_status=(inv or {}).get("status"))
     pid = receipt.get("project_id")
     allocated, known = _mine(line, pid)
     if allocated <= 0:
