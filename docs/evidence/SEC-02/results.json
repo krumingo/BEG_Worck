@@ -970,7 +970,7 @@
  ],
  "mongo": "local replica set (oplog)",
  "outbound_http": "closed local port",
- "seconds": 206.8,
+ "seconds": 337.8,
  "rows": [
   {
    "mode": "off",
@@ -15373,6 +15373,7 @@
     "purchased_value",
     "returned_cost",
     "returned_value",
+    "subcontract_invoice_cost",
     "total_cost",
     "total_value",
     "unallocated_cost",
@@ -15411,6 +15412,7 @@
     "purchased_value",
     "returned_cost",
     "returned_value",
+    "subcontract_invoice_cost",
     "total_cost",
     "total_value",
     "unallocated_cost",
@@ -15477,6 +15479,7 @@
     "purchased_value",
     "returned_cost",
     "returned_value",
+    "subcontract_invoice_cost",
     "total_cost",
     "total_value",
     "unallocated_cost",
@@ -15557,6 +15560,7 @@
     "purchased_value",
     "returned_cost",
     "returned_value",
+    "subcontract_invoice_cost",
     "total_cost",
     "total_value",
     "unallocated_cost",
@@ -15595,6 +15599,7 @@
     "purchased_value",
     "returned_cost",
     "returned_value",
+    "subcontract_invoice_cost",
     "total_cost",
     "total_value",
     "unallocated_cost",
@@ -15661,6 +15666,7 @@
     "purchased_value",
     "returned_cost",
     "returned_value",
+    "subcontract_invoice_cost",
     "total_cost",
     "total_value",
     "unallocated_cost",
@@ -41789,6 +41795,7 @@
     "purchased_value",
     "returned_cost",
     "returned_value",
+    "subcontract_invoice_cost",
     "total_cost",
     "total_value",
     "unallocated_cost",
@@ -41827,6 +41834,7 @@
     "purchased_value",
     "returned_cost",
     "returned_value",
+    "subcontract_invoice_cost",
     "total_cost",
     "total_value",
     "unallocated_cost",
@@ -41893,6 +41901,7 @@
     "purchased_value",
     "returned_cost",
     "returned_value",
+    "subcontract_invoice_cost",
     "total_cost",
     "total_value",
     "unallocated_cost",
@@ -41973,6 +41982,7 @@
     "purchased_value",
     "returned_cost",
     "returned_value",
+    "subcontract_invoice_cost",
     "total_cost",
     "total_value",
     "unallocated_cost",
@@ -42011,6 +42021,7 @@
     "purchased_value",
     "returned_cost",
     "returned_value",
+    "subcontract_invoice_cost",
     "total_cost",
     "total_value",
     "unallocated_cost",
@@ -42077,6 +42088,7 @@
     "purchased_value",
     "returned_cost",
     "returned_value",
+    "subcontract_invoice_cost",
     "total_cost",
     "total_value",
     "unallocated_cost",
@@ -71651,6 +71663,7 @@
     "purchased_value",
     "returned_cost",
     "returned_value",
+    "subcontract_invoice_cost",
     "total_cost",
     "total_value",
     "unallocated_cost",
@@ -71689,6 +71702,7 @@
     "purchased_value",
     "returned_cost",
     "returned_value",
+    "subcontract_invoice_cost",
     "total_cost",
     "total_value",
     "unallocated_cost",
@@ -71755,6 +71769,7 @@
     "purchased_value",
     "returned_cost",
     "returned_value",
+    "subcontract_invoice_cost",
     "total_cost",
     "total_value",
     "unallocated_cost",
@@ -71835,6 +71850,7 @@
     "purchased_value",
     "returned_cost",
     "returned_value",
+    "subcontract_invoice_cost",
     "total_cost",
     "total_value",
     "unallocated_cost",
@@ -71873,6 +71889,7 @@
     "purchased_value",
     "returned_cost",
     "returned_value",
+    "subcontract_invoice_cost",
     "total_cost",
     "total_value",
     "unallocated_cost",
@@ -71939,6 +71956,7 @@
     "purchased_value",
     "returned_cost",
     "returned_value",
+    "subcontract_invoice_cost",
     "total_cost",
     "total_value",
     "unallocated_cost",
@@ -98067,6 +98085,7 @@
     "purchased_value",
     "returned_cost",
     "returned_value",
+    "subcontract_invoice_cost",
     "total_cost",
     "total_value",
     "unallocated_cost",
@@ -98105,6 +98124,7 @@
     "purchased_value",
     "returned_cost",
     "returned_value",
+    "subcontract_invoice_cost",
     "total_cost",
     "total_value",
     "unallocated_cost",
@@ -98171,6 +98191,7 @@
     "purchased_value",
     "returned_cost",
     "returned_value",
+    "subcontract_invoice_cost",
     "total_cost",
     "total_value",
     "unallocated_cost",
@@ -98251,6 +98272,7 @@
     "purchased_value",
     "returned_cost",
     "returned_value",
+    "subcontract_invoice_cost",
     "total_cost",
     "total_value",
     "unallocated_cost",
@@ -98289,6 +98311,7 @@
     "purchased_value",
     "returned_cost",
     "returned_value",
+    "subcontract_invoice_cost",
     "total_cost",
     "total_value",
     "unallocated_cost",
@@ -98355,6 +98378,7 @@
     "purchased_value",
     "returned_cost",
     "returned_value",
+    "subcontract_invoice_cost",
     "total_cost",
     "total_value",
     "unallocated_cost",
@@ -127969,6 +127993,7 @@
     "purchased_value",
     "returned_cost",
     "returned_value",
+    "subcontract_invoice_cost",
     "total_cost",
     "total_value",
     "unallocated_cost",
@@ -128007,6 +128032,7 @@
     "purchased_value",
     "returned_cost",
     "returned_value",
+    "subcontract_invoice_cost",
     "total_cost",
     "total_value",
     "unallocated_cost",
@@ -128073,6 +128099,7 @@
     "purchased_value",
     "returned_cost",
     "returned_value",
+    "subcontract_invoice_cost",
     "total_cost",
     "total_value",
     "unallocated_cost",
@@ -128153,6 +128180,7 @@
     "purchased_value",
     "returned_cost",
     "returned_value",
+    "subcontract_invoice_cost",
     "total_cost",
     "total_value",
     "unallocated_cost",
@@ -128191,6 +128219,7 @@
     "purchased_value",
     "returned_cost",
     "returned_value",
+    "subcontract_invoice_cost",
     "total_cost",
     "total_value",
     "unallocated_cost",
@@ -128257,6 +128286,7 @@
     "purchased_value",
     "returned_cost",
     "returned_value",
+    "subcontract_invoice_cost",
     "total_cost",
     "total_value",
     "unallocated_cost",
@@ -154741,6 +154771,7 @@
     "purchased_value",
     "returned_cost",
     "returned_value",
+    "subcontract_invoice_cost",
     "total_cost",
     "total_value",
     "unallocated_cost",
@@ -154779,6 +154810,7 @@
     "purchased_value",
     "returned_cost",
     "returned_value",
+    "subcontract_invoice_cost",
     "total_cost",
     "total_value",
     "unallocated_cost",
@@ -154845,6 +154877,7 @@
     "purchased_value",
     "returned_cost",
     "returned_value",
+    "subcontract_invoice_cost",
     "total_cost",
     "total_value",
     "unallocated_cost",
@@ -154925,6 +154958,7 @@
     "purchased_value",
     "returned_cost",
     "returned_value",
+    "subcontract_invoice_cost",
     "total_cost",
     "total_value",
     "unallocated_cost",
@@ -154963,6 +154997,7 @@
     "purchased_value",
     "returned_cost",
     "returned_value",
+    "subcontract_invoice_cost",
     "total_cost",
     "total_value",
     "unallocated_cost",
@@ -155029,6 +155064,7 @@
     "purchased_value",
     "returned_cost",
     "returned_value",
+    "subcontract_invoice_cost",
     "total_cost",
     "total_value",
     "unallocated_cost",
@@ -170707,7 +170743,7 @@
    "status": 200,
    "legacy_role": "Admin",
    "user_id": "18e2072c-c072-5aa6-9d53-a81d983b56a4",
-   "expected_tenant": "d09de1ce-2f43-4d27-a6f6-ac9438ede060",
+   "expected_tenant": "ab7762e3-5502-4b97-aad7-4d8f37632cdb",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 6,
    "events": [
@@ -170716,13 +170752,13 @@
      "result": "success",
      "retention_class": "R1",
      "source_flow": "FLOW-023",
-     "tenant_id": "d09de1ce-2f43-4d27-a6f6-ac9438ede060",
+     "tenant_id": "ab7762e3-5502-4b97-aad7-4d8f37632cdb",
      "actor_id": "18e2072c-c072-5aa6-9d53-a81d983b56a4",
      "actor_type": "human",
      "entity_type": "price_modifiers_config",
      "entity_id": "pm01probe-A-pm-org",
      "scope_type": "company",
-     "scope_id": "d09de1ce-2f43-4d27-a6f6-ac9438ede060",
+     "scope_id": "ab7762e3-5502-4b97-aad7-4d8f37632cdb",
      "structured_diff": {
       "before": {
        "modifiers": {},
@@ -170738,7 +170774,7 @@
      "tool_or_endpoint": "PUT /api/price-modifiers/org",
      "idempotency_key": "sec02f-off-admin-org",
      "sequence": 17,
-     "integrity_hash": "0e61e46ab9fb7b9aeae9ef98b901b9902db1feb7004fa89dfb842b9b01e327b9"
+     "integrity_hash": "675a5bde6956ae44c23ba8b86dfc12a7c540b9e45ca7d66805608593b3e37069"
     }
    ]
   },
@@ -170749,7 +170785,7 @@
    "status": 200,
    "legacy_role": "Admin",
    "user_id": "18e2072c-c072-5aa6-9d53-a81d983b56a4",
-   "expected_tenant": "d09de1ce-2f43-4d27-a6f6-ac9438ede060",
+   "expected_tenant": "ab7762e3-5502-4b97-aad7-4d8f37632cdb",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 7,
    "events": [
@@ -170758,7 +170794,7 @@
      "result": "success",
      "retention_class": "R1",
      "source_flow": "FLOW-023",
-     "tenant_id": "d09de1ce-2f43-4d27-a6f6-ac9438ede060",
+     "tenant_id": "ab7762e3-5502-4b97-aad7-4d8f37632cdb",
      "actor_id": "18e2072c-c072-5aa6-9d53-a81d983b56a4",
      "actor_type": "human",
      "entity_type": "price_modifiers_config",
@@ -170783,7 +170819,7 @@
      "tool_or_endpoint": "PUT /api/price-modifiers/project/6bd62732-cb67-5522-8b76-c2efbe56ed29",
      "idempotency_key": "sec02f-off-admin-project",
      "sequence": 18,
-     "integrity_hash": "2f3d64616da31a145a8e6f77bdd0f363263f91cbca3580c3f81110368affad3c"
+     "integrity_hash": "adb8181875b83f74d1feb1a8e4268619200d3d817b2b101ddfda65d4f029dbe3"
     }
    ]
   },
@@ -170794,7 +170830,7 @@
    "status": 403,
    "legacy_role": "Accountant",
    "user_id": "369712bd-f368-5d8d-bf43-0851f544db32",
-   "expected_tenant": "d09de1ce-2f43-4d27-a6f6-ac9438ede060",
+   "expected_tenant": "ab7762e3-5502-4b97-aad7-4d8f37632cdb",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 8,
    "events": []
@@ -170806,7 +170842,7 @@
    "status": 200,
    "legacy_role": "Accountant",
    "user_id": "369712bd-f368-5d8d-bf43-0851f544db32",
-   "expected_tenant": "d09de1ce-2f43-4d27-a6f6-ac9438ede060",
+   "expected_tenant": "ab7762e3-5502-4b97-aad7-4d8f37632cdb",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 9,
    "events": [
@@ -170815,7 +170851,7 @@
      "result": "success",
      "retention_class": "R1",
      "source_flow": "FLOW-023",
-     "tenant_id": "d09de1ce-2f43-4d27-a6f6-ac9438ede060",
+     "tenant_id": "ab7762e3-5502-4b97-aad7-4d8f37632cdb",
      "actor_id": "369712bd-f368-5d8d-bf43-0851f544db32",
      "actor_type": "human",
      "entity_type": "price_modifiers_config",
@@ -170841,7 +170877,7 @@
      "tool_or_endpoint": "PUT /api/price-modifiers/project/6bd62732-cb67-5522-8b76-c2efbe56ed29",
      "idempotency_key": "sec02f-off-accountant-project",
      "sequence": 19,
-     "integrity_hash": "2893db6c23cf92c7d59fae4afd75cc88300bd1a812b63b512ed59d106224483d"
+     "integrity_hash": "de8b1e826f835accc8e33c605a4c9085c07c9fc6a52b2528af11cad7210b3a53"
     }
    ]
   },
@@ -170852,7 +170888,7 @@
    "status": 403,
    "legacy_role": "Viewer",
    "user_id": "97e68a39-31af-5487-ab45-b21e80bceddc",
-   "expected_tenant": "d09de1ce-2f43-4d27-a6f6-ac9438ede060",
+   "expected_tenant": "ab7762e3-5502-4b97-aad7-4d8f37632cdb",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 10,
    "events": []
@@ -170864,7 +170900,7 @@
    "status": 403,
    "legacy_role": "Viewer",
    "user_id": "97e68a39-31af-5487-ab45-b21e80bceddc",
-   "expected_tenant": "d09de1ce-2f43-4d27-a6f6-ac9438ede060",
+   "expected_tenant": "ab7762e3-5502-4b97-aad7-4d8f37632cdb",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 11,
    "events": []
@@ -170876,7 +170912,7 @@
    "status": 200,
    "legacy_role": "Admin",
    "user_id": "18e2072c-c072-5aa6-9d53-a81d983b56a4",
-   "expected_tenant": "d09de1ce-2f43-4d27-a6f6-ac9438ede060",
+   "expected_tenant": "ab7762e3-5502-4b97-aad7-4d8f37632cdb",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 12,
    "events": [
@@ -170885,13 +170921,13 @@
      "result": "success",
      "retention_class": "R1",
      "source_flow": "FLOW-023",
-     "tenant_id": "d09de1ce-2f43-4d27-a6f6-ac9438ede060",
+     "tenant_id": "ab7762e3-5502-4b97-aad7-4d8f37632cdb",
      "actor_id": "18e2072c-c072-5aa6-9d53-a81d983b56a4",
      "actor_type": "human",
      "entity_type": "price_modifiers_config",
      "entity_id": "pm01probe-A-pm-org",
      "scope_type": "company",
-     "scope_id": "d09de1ce-2f43-4d27-a6f6-ac9438ede060",
+     "scope_id": "ab7762e3-5502-4b97-aad7-4d8f37632cdb",
      "structured_diff": {
       "before": {
        "modifiers": {
@@ -170909,7 +170945,7 @@
      "tool_or_endpoint": "PUT /api/price-modifiers/org",
      "idempotency_key": "sec02f-shadow-admin-org",
      "sequence": 20,
-     "integrity_hash": "05efbcdeb80b4939c2205d207d077833ab7400094da7543f796f80f7ffe9a137"
+     "integrity_hash": "22cb9e8442e583b785620fb6880ca1bbc0e8047af42dcac28d74b2c6f57f6107"
     }
    ]
   },
@@ -170920,7 +170956,7 @@
    "status": 200,
    "legacy_role": "Admin",
    "user_id": "18e2072c-c072-5aa6-9d53-a81d983b56a4",
-   "expected_tenant": "d09de1ce-2f43-4d27-a6f6-ac9438ede060",
+   "expected_tenant": "ab7762e3-5502-4b97-aad7-4d8f37632cdb",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 13,
    "events": [
@@ -170929,7 +170965,7 @@
      "result": "success",
      "retention_class": "R1",
      "source_flow": "FLOW-023",
-     "tenant_id": "d09de1ce-2f43-4d27-a6f6-ac9438ede060",
+     "tenant_id": "ab7762e3-5502-4b97-aad7-4d8f37632cdb",
      "actor_id": "18e2072c-c072-5aa6-9d53-a81d983b56a4",
      "actor_type": "human",
      "entity_type": "price_modifiers_config",
@@ -170955,7 +170991,7 @@
      "tool_or_endpoint": "PUT /api/price-modifiers/project/6bd62732-cb67-5522-8b76-c2efbe56ed29",
      "idempotency_key": "sec02f-shadow-admin-project",
      "sequence": 21,
-     "integrity_hash": "033e2a69405cf9bb34fe3b280e0f058c9bdc54ed06db9e1ce1f4a00d1f60edc8"
+     "integrity_hash": "e5264418d7ae706c9b26180aa0f374b654efd673b2cba907f163d738b3a776a5"
     }
    ]
   },
@@ -170966,7 +171002,7 @@
    "status": 403,
    "legacy_role": "Accountant",
    "user_id": "369712bd-f368-5d8d-bf43-0851f544db32",
-   "expected_tenant": "d09de1ce-2f43-4d27-a6f6-ac9438ede060",
+   "expected_tenant": "ab7762e3-5502-4b97-aad7-4d8f37632cdb",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 14,
    "events": []
@@ -170978,7 +171014,7 @@
    "status": 200,
    "legacy_role": "Accountant",
    "user_id": "369712bd-f368-5d8d-bf43-0851f544db32",
-   "expected_tenant": "d09de1ce-2f43-4d27-a6f6-ac9438ede060",
+   "expected_tenant": "ab7762e3-5502-4b97-aad7-4d8f37632cdb",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 15,
    "events": [
@@ -170987,7 +171023,7 @@
      "result": "success",
      "retention_class": "R1",
      "source_flow": "FLOW-023",
-     "tenant_id": "d09de1ce-2f43-4d27-a6f6-ac9438ede060",
+     "tenant_id": "ab7762e3-5502-4b97-aad7-4d8f37632cdb",
      "actor_id": "369712bd-f368-5d8d-bf43-0851f544db32",
      "actor_type": "human",
      "entity_type": "price_modifiers_config",
@@ -171013,7 +171049,7 @@
      "tool_or_endpoint": "PUT /api/price-modifiers/project/6bd62732-cb67-5522-8b76-c2efbe56ed29",
      "idempotency_key": "sec02f-shadow-accountant-project",
      "sequence": 22,
-     "integrity_hash": "5d425c811d07bce1ae79aa9033559b9a34b82f1fa4f60d4fb343ba37822edbec"
+     "integrity_hash": "bd5102f58cdcf3d6aa2a210993e46937016f0c2e6b82338f8a65c8cad77dd38e"
     }
    ]
   },
@@ -171024,7 +171060,7 @@
    "status": 403,
    "legacy_role": "Viewer",
    "user_id": "97e68a39-31af-5487-ab45-b21e80bceddc",
-   "expected_tenant": "d09de1ce-2f43-4d27-a6f6-ac9438ede060",
+   "expected_tenant": "ab7762e3-5502-4b97-aad7-4d8f37632cdb",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 16,
    "events": []
@@ -171036,7 +171072,7 @@
    "status": 403,
    "legacy_role": "Viewer",
    "user_id": "97e68a39-31af-5487-ab45-b21e80bceddc",
-   "expected_tenant": "d09de1ce-2f43-4d27-a6f6-ac9438ede060",
+   "expected_tenant": "ab7762e3-5502-4b97-aad7-4d8f37632cdb",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 17,
    "events": []
@@ -171048,7 +171084,7 @@
    "status": 200,
    "legacy_role": "Admin",
    "user_id": "18e2072c-c072-5aa6-9d53-a81d983b56a4",
-   "expected_tenant": "d09de1ce-2f43-4d27-a6f6-ac9438ede060",
+   "expected_tenant": "ab7762e3-5502-4b97-aad7-4d8f37632cdb",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 18,
    "events": [
@@ -171057,13 +171093,13 @@
      "result": "success",
      "retention_class": "R1",
      "source_flow": "FLOW-023",
-     "tenant_id": "d09de1ce-2f43-4d27-a6f6-ac9438ede060",
+     "tenant_id": "ab7762e3-5502-4b97-aad7-4d8f37632cdb",
      "actor_id": "18e2072c-c072-5aa6-9d53-a81d983b56a4",
      "actor_type": "human",
      "entity_type": "price_modifiers_config",
      "entity_id": "pm01probe-A-pm-org",
      "scope_type": "company",
-     "scope_id": "d09de1ce-2f43-4d27-a6f6-ac9438ede060",
+     "scope_id": "ab7762e3-5502-4b97-aad7-4d8f37632cdb",
      "structured_diff": {
       "before": {
        "modifiers": {
@@ -171081,7 +171117,7 @@
      "tool_or_endpoint": "PUT /api/price-modifiers/org",
      "idempotency_key": "sec02f-enforce-admin-org",
      "sequence": 23,
-     "integrity_hash": "125f5db374b5c304a565af1e8a9b6d7cca579a01d5c9296d8f34ecdf8ac2397c"
+     "integrity_hash": "1ddf814287803424079e6fdbfea69564ce7ad9dd321cf07d3e224ebd5da912fd"
     }
    ]
   },
@@ -171092,7 +171128,7 @@
    "status": 200,
    "legacy_role": "Admin",
    "user_id": "18e2072c-c072-5aa6-9d53-a81d983b56a4",
-   "expected_tenant": "d09de1ce-2f43-4d27-a6f6-ac9438ede060",
+   "expected_tenant": "ab7762e3-5502-4b97-aad7-4d8f37632cdb",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 19,
    "events": [
@@ -171101,7 +171137,7 @@
      "result": "success",
      "retention_class": "R1",
      "source_flow": "FLOW-023",
-     "tenant_id": "d09de1ce-2f43-4d27-a6f6-ac9438ede060",
+     "tenant_id": "ab7762e3-5502-4b97-aad7-4d8f37632cdb",
      "actor_id": "18e2072c-c072-5aa6-9d53-a81d983b56a4",
      "actor_type": "human",
      "entity_type": "price_modifiers_config",
@@ -171127,7 +171163,7 @@
      "tool_or_endpoint": "PUT /api/price-modifiers/project/6bd62732-cb67-5522-8b76-c2efbe56ed29",
      "idempotency_key": "sec02f-enforce-admin-project",
      "sequence": 24,
-     "integrity_hash": "c6364afb168f5c0d3ef13f3b13998b6f258e18f3440c33d5948964d2851c3e60"
+     "integrity_hash": "62f77000ee89297a3374c9bec46f3f743ec7c3552ac83ff59e76f17c3c95c4bb"
     }
    ]
   },
@@ -171138,7 +171174,7 @@
    "status": 403,
    "legacy_role": "Accountant",
    "user_id": "369712bd-f368-5d8d-bf43-0851f544db32",
-   "expected_tenant": "d09de1ce-2f43-4d27-a6f6-ac9438ede060",
+   "expected_tenant": "ab7762e3-5502-4b97-aad7-4d8f37632cdb",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 20,
    "events": []
@@ -171150,7 +171186,7 @@
    "status": 200,
    "legacy_role": "Accountant",
    "user_id": "369712bd-f368-5d8d-bf43-0851f544db32",
-   "expected_tenant": "d09de1ce-2f43-4d27-a6f6-ac9438ede060",
+   "expected_tenant": "ab7762e3-5502-4b97-aad7-4d8f37632cdb",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 21,
    "events": [
@@ -171159,7 +171195,7 @@
      "result": "success",
      "retention_class": "R1",
      "source_flow": "FLOW-023",
-     "tenant_id": "d09de1ce-2f43-4d27-a6f6-ac9438ede060",
+     "tenant_id": "ab7762e3-5502-4b97-aad7-4d8f37632cdb",
      "actor_id": "369712bd-f368-5d8d-bf43-0851f544db32",
      "actor_type": "human",
      "entity_type": "price_modifiers_config",
@@ -171185,7 +171221,7 @@
      "tool_or_endpoint": "PUT /api/price-modifiers/project/6bd62732-cb67-5522-8b76-c2efbe56ed29",
      "idempotency_key": "sec02f-enforce-accountant-project",
      "sequence": 26,
-     "integrity_hash": "766519f41f87007d73bb2e58a12c3d816f1da436106082348d1043531eea189c"
+     "integrity_hash": "d739923830c8ca82b04335d112a58f9787ac26839aca78e89e3a956db7066f70"
     }
    ]
   },
@@ -171196,7 +171232,7 @@
    "status": 403,
    "legacy_role": "Viewer",
    "user_id": "97e68a39-31af-5487-ab45-b21e80bceddc",
-   "expected_tenant": "d09de1ce-2f43-4d27-a6f6-ac9438ede060",
+   "expected_tenant": "ab7762e3-5502-4b97-aad7-4d8f37632cdb",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 22,
    "events": []
@@ -171208,7 +171244,7 @@
    "status": 403,
    "legacy_role": "Viewer",
    "user_id": "97e68a39-31af-5487-ab45-b21e80bceddc",
-   "expected_tenant": "d09de1ce-2f43-4d27-a6f6-ac9438ede060",
+   "expected_tenant": "ab7762e3-5502-4b97-aad7-4d8f37632cdb",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 23,
    "events": []

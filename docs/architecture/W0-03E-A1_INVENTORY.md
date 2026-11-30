@@ -78,6 +78,18 @@
 | app/routes/finance.py:remove_invoice_payment | DELETE /finance/invoices/{invoice_id}/payments/{allocation_id} | payment_allocations | count(active_allocations({'payment_id': alloc[) | TenantData org_id (session) | BARE@base | FIXED |
 | app/routes/finance.py:_cancel_allocation | (helper) | payment_allocations | count(active_allocations({'payment_id': alloc[) | TenantData org_id (session) | new read | SAFE |
 | app/routes/finance.py:_cancel_allocation | (helper) | finance_payments | get(id = alloc['payment_id']) | TenantData org_id (session) | new read | SAFE |
+| app/routes/finance.py:_refuse_if_offset | (helper) | advance_offsets | count(active({'$or': [{'final_invoice_id': inv) | TenantData org_id (session) | new read | SAFE |
+| app/routes/finance.py:list_advance_offsets | GET /finance/invoices/{invoice_id}/advance-offsets | invoices | get(id = invoice_id) | TenantData org_id (session) | new read | SAFE |
+| app/routes/finance.py:list_advance_offsets | GET /finance/invoices/{invoice_id}/advance-offsets | advance_offsets | find($or) | TenantData org_id (session) | new read | SAFE |
+| app/routes/finance.py:create_advance_offset | POST /finance/invoices/{invoice_id}/advance-offsets | invoices | get(id = invoice_id) | TenantData org_id (session) | new read | SAFE |
+| app/routes/finance.py:_create_offset_locked | (helper) | invoices | get(id = invoice_id) | TenantData org_id (session) | new read | SAFE |
+| app/routes/finance.py:_create_offset_locked | (helper) | invoices | get(id = data.proforma_id) | TenantData org_id (session) | new read | SAFE |
+| app/routes/finance.py:_create_offset_locked | (helper) | advance_offsets | get(id = offset_id) | TenantData org_id (session) | new read | SAFE |
+| app/routes/finance.py:_create_offset_locked | (helper) | advance_offsets | update_one(id) | TenantData org_id (session) | new read | SAFE |
+| app/routes/finance.py:reverse_advance_offset | POST /finance/invoices/{invoice_id}/advance-offsets/{offset_id}/reverse | advance_offsets | get(id = offset_id) | TenantData org_id (session) | new read | SAFE |
+| app/routes/finance.py:reverse_advance_offset | POST /finance/invoices/{invoice_id}/advance-offsets/{offset_id}/reverse | advance_offsets | find_one_and_update(ao.active({'id': offset_id})) | TenantData org_id (session) | new read | SAFE |
+| app/routes/finance.py:reverse_advance_offset | POST /finance/invoices/{invoice_id}/advance-offsets/{offset_id}/reverse | advance_offsets | update_one(id) | TenantData org_id (session) | new read | SAFE |
+| app/routes/finance.py:reverse_advance_offset | POST /finance/invoices/{invoice_id}/advance-offsets/{offset_id}/reverse | invoices | get(id = invoice_id) | TenantData org_id (session) | new read | SAFE |
 | app/routes/finance.py:list_payments | GET /finance/payments | financial_accounts | get(id = pay.get('account_id')) | TenantData org_id (session) | BARE@base | FIXED |
 | app/routes/finance.py:list_payments | GET /finance/payments | invoices | get(id = a.get('invoice_id')) | TenantData org_id (session) | scoped@base | SAFE |
 | app/routes/finance.py:list_payments | GET /finance/payments | payment_allocations | find(active_allocations({'payment_id': pay['i) | TenantData org_id (session) | BARE@base | FIXED |
@@ -406,4 +418,4 @@
 | app/routes/warehouses.py:dev_reset_warehouses | POST /dev/reset-warehouses | warehouses | delete_one(id) | TenantData org_id (session) | scoped@base | SAFE |
 | app/routes/warehouses.py:dev_reset_warehouses | POST /dev/reset-warehouses | warehouses | find((tenant only)) | TenantData org_id (session) | scoped@base | SAFE |
 
-Totals: 405 accesses — FIXED 130, SAFE 275
+Totals: 417 accesses — FIXED 130, SAFE 287
