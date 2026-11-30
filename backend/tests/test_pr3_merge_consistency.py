@@ -126,3 +126,203 @@ async def test_forbidden_site_receipt_link_to_line_without_invoice_is_refused(
     assert exc.value.status_code == 422
     assert exc.value.detail["error_code"] == "INVOICE_NOT_OFFICIAL"
     assert await db.site_receipt_resolutions.count_documents({}) == 0
+
+
+# ═══════════ 3. AUDIT-2 blocker: a link to a line whose invoice is no longer official ═══════════
+# Р130 „the signal stays open until a document is attached" + Р99 „Draft / Cancelled are
+# no cost" + CLAUDE §7: a receipt linked to an invoice line whose invoice is later cancelled
+# (or a Draft that is deleted) is OPEN again — „нужно е ново решение" — and is re-resolved
+# through a correction. Invoice cancel / delete are NOT blocked.
+NEW_LINE = "il-wh02-new"
+
+
+def _owner():
+    from tests.test_fix_wh_02_receipt_invoice_match import OWNER
+    return OWNER
+
+
+async def _finance(monkeypatch, db):
+    from app.routes import finance
+    from app.utils import audit as legacy_audit
+    monkeypatch.setattr(finance, "db", db)
+    monkeypatch.setattr(legacy_audit, "db", db)
+    # the invoice the WH-02 helper made carries only the fields the cost reads
+    await db.invoices.update_one({"id": "inv-wh02"}, {"$set": {
+        "invoice_no": "R-WH02", "total": 613.44, "subtotal": 511.20, "kind": "Invoice"}})
+    return finance
+
+
+async def _new_official_line(db, value=511.20):
+    from tests.test_fix_wh_02_receipt_invoice_match import T
+    from tests.test_fix_wh_02_receipt_invoice_match import PROJECT
+    await db.invoices.insert_one({"id": "inv-wh02-new", "org_id": T, "direction": "Received",
+                                  "kind": "Invoice", "status": "Sent", "lines": []})
+    await db.invoice_lines.insert_one({
+        "id": NEW_LINE, "org_id": T, "invoice_id": "inv-wh02-new", "line_no": 1,
+        "description": "Лепило", "unit": "bag", "qty": 40, "unit_price": value / 40,
+        "line_total_ex_vat": value, "vat_amount": round(value * 0.2, 2),
+        "cost_category": "Materials", "created_at": "2026-11-21T10:00:00+00:00",
+        "allocations": [{"type": "project", "ref_id": PROJECT, "qty": 40}]})
+
+
+def _state(cost):
+    [s] = cost["site_receipts"]
+    return s
+
+
+async def _assert_reopened(run_, rec, stale_line):
+    from app.services.site_receipt_match import RE_RESOLVE_NOT_OFFICIAL_LABEL
+    cost = await run_.cost()
+    assert cost["total_cost"] == 0                            # Р99: no cost from it
+    s = _state(cost)
+    assert s["status"] == "pending" and s["needs_re_resolution"] is True
+    assert s["status_label"] == RE_RESOLVE_NOT_OFFICIAL_LABEL
+    assert s["stale_invoice_line_id"] == stale_line
+    inbox = await _r126().office_inbox(run_.tenant_data, run_.tenant_data.org_id)
+    assert [e["movement_id"] for e in inbox["receipts"]] == [rec.movement_id]
+
+
+async def test_resolution_link_then_invoice_cancelled_reopens_then_correction_counts_once(
+        canonical_mongo_db, allow_always_gate, monkeypatch):
+    client, db = canonical_mongo_db
+    await _prepare(monkeypatch, db)
+    run_ = _Run(client, allow_always_gate, db)
+    rec = await _site_receipt(run_)
+    await _line(db)
+    first = await _r126().resolve_receipt(OFFICE, _key(), rec.movement_id,
+                                          {"kind": "invoice_line", "invoice_line_id": LINE})
+    assert (await run_.cost())["total_cost"] == pytest.approx(511.20)
+    assert _state(await run_.cost())["status"] == "resolved_invoice_line"
+
+    finance = await _finance(monkeypatch, db)
+    await finance.cancel_invoice("inv-wh02", user=_owner())      # not blocked
+    assert (await db.invoices.find_one({"id": "inv-wh02"}))["status"] == "Cancelled"
+    await _assert_reopened(run_, rec, LINE)
+
+    # forbidden: a new decision without a correction / a correction without reason
+    await _new_official_line(db)
+    with pytest.raises(Exception) as exc:
+        await _r126().resolve_receipt(OFFICE, _key(), rec.movement_id,
+                                      {"kind": "invoice_line", "invoice_line_id": NEW_LINE})
+    assert exc.value.status_code == 409
+    assert exc.value.detail["error_code"] == "RECEIPT_ALREADY_RESOLVED"
+    with pytest.raises(Exception) as exc:
+        await _r126().resolve_receipt(OFFICE, _key(), rec.movement_id, {
+            "kind": "invoice_line", "invoice_line_id": NEW_LINE,
+            "corrects_resolution_id": first["resolution"]["id"]})
+    assert exc.value.status_code == 400
+    # a re-link to the cancelled line is refused
+    with pytest.raises(Exception) as exc:
+        await _r126().resolve_receipt(OFFICE, _key(), rec.movement_id, {
+            "kind": "invoice_line", "invoice_line_id": LINE, "reason": "отново",
+            "corrects_resolution_id": first["resolution"]["id"]})
+    assert exc.value.detail["error_code"] == "INVOICE_CANCELLED"
+
+    # the correction to the new official line: the cost is that line, once
+    cost = await run_.cost()
+    assert cost["total_cost"] == pytest.approx(511.20)            # the new line itself
+    await _r126().resolve_receipt(OFFICE, _key(), rec.movement_id, {
+        "kind": "invoice_line", "invoice_line_id": NEW_LINE, "reason": "фактурата е анулирана",
+        "corrects_resolution_id": first["resolution"]["id"]})
+    cost = await run_.cost()
+    assert cost["total_cost"] == pytest.approx(511.20)            # once, not 1 022,40
+    assert _state(cost)["status"] == "resolved_invoice_line"
+    assert (await _r126().office_inbox(run_.tenant_data, run_.tenant_data.org_id))["receipts"] == []
+    assert await db.audit_events.count_documents({"action": "material.site_receipt.resolve"}) == 2
+
+
+async def test_legacy_link_to_draft_then_draft_deleted_reopens(
+        canonical_mongo_db, allow_always_gate, monkeypatch):
+    """A link written before PR 3 to a line of a Draft invoice; the Draft is deleted
+    (not blocked) → the receipt is open again; the new official line closes it."""
+    client, db = canonical_mongo_db
+    await _prepare(monkeypatch, db)
+    run_ = _Run(client, allow_always_gate, db)
+    rec = await _site_receipt(run_)
+    await _line(db)
+    first = await _r126().resolve_receipt(OFFICE, _key(), rec.movement_id,
+                                          {"kind": "invoice_line", "invoice_line_id": LINE})
+    await db.invoices.update_one({"id": "inv-wh02"}, {"$set": {"status": "Draft"}})  # legacy
+    await _assert_reopened(run_, rec, LINE)                    # a Draft is no document yet
+    finance = await _finance(monkeypatch, db)
+    await finance.delete_invoice("inv-wh02", user=_owner())      # not blocked
+    assert await db.invoices.count_documents({"id": "inv-wh02"}) == 0
+    await _assert_reopened(run_, rec, LINE)
+    await _new_official_line(db)
+    await _r126().resolve_receipt(OFFICE, _key(), rec.movement_id, {
+        "kind": "invoice_line", "invoice_line_id": NEW_LINE, "reason": "черновата е изтрита",
+        "corrects_resolution_id": first["resolution"]["id"]})
+    cost = await run_.cost()
+    assert cost["total_cost"] == pytest.approx(511.20)
+    assert _state(cost)["status"] == "resolved_invoice_line"
+
+
+async def test_ledger_linked_receipt_then_invoice_cancelled_reopens_then_resolved(
+        canonical_mongo_db, allow_always_gate, monkeypatch):
+    """A site receipt that named the line at entry (the ledger link); the invoice is
+    cancelled → open again (it was never in the inbox before); the office decides on
+    it (no earlier decision → a first decision), the cost is the new line once."""
+    client, db = canonical_mongo_db
+    await _prepare(monkeypatch, db)
+    run_ = _Run(client, allow_always_gate, db)
+    await _line(db)
+    rec = await _site_receipt(run_, invoice_line_id=LINE)
+    cost = await run_.cost()
+    assert cost["total_cost"] == pytest.approx(511.20) and cost["site_receipts"] == []
+    finance = await _finance(monkeypatch, db)
+    await finance.cancel_invoice("inv-wh02", user=_owner())
+    await _assert_reopened(run_, rec, LINE)
+    await _new_official_line(db)
+    await _r126().resolve_receipt(OFFICE, _key(), rec.movement_id,
+                                  {"kind": "invoice_line", "invoice_line_id": NEW_LINE})
+    cost = await run_.cost()
+    assert cost["total_cost"] == pytest.approx(511.20)
+    assert _state(cost)["status"] == "resolved_invoice_line"
+    # the ledger row itself is unchanged (append-only)
+    row = await db.warehouse_transactions.find_one({"movement_id": rec.movement_id})
+    assert row["invoice_line_id"] == LINE
+
+
+@pytest.mark.parametrize("status", ["Draft", "Cancelled", None])
+async def test_forbidden_ledger_link_to_a_line_of_a_not_official_invoice(
+        canonical_mongo_db, allow_always_gate, monkeypatch, status):
+    """receive_from_supplier_to_project naming a line of a Draft / Cancelled / missing
+    invoice → 422 INVOICE_NOT_OFFICIAL, nothing written (consistent with 9f60b516)."""
+    from app.routes.warehouse_canonical import _render_error
+    from app.services.warehouse_movements.errors import InvoiceNotOfficialError
+    client, db = canonical_mongo_db
+    await _prepare(monkeypatch, db)
+    run_ = _Run(client, allow_always_gate, db)
+    await _line(db)
+    if status:
+        await db.invoices.update_one({"id": "inv-wh02"}, {"$set": {"status": status}})
+    else:
+        await db.invoices.delete_one({"id": "inv-wh02"})
+    before = await db.warehouse_transactions.count_documents({})
+    with pytest.raises(InvoiceNotOfficialError) as exc:
+        await _site_receipt(run_, invoice_line_id=LINE)
+    assert exc.value.error_code == "INVOICE_NOT_OFFICIAL"
+    assert _render_error(exc.value).status_code == 422
+    assert await db.warehouse_transactions.count_documents({}) == before
+    assert (await run_.cost())["total_cost"] == 0
+
+
+async def test_forbidden_other_tenant_never_sees_or_resolves_the_reopened_receipt(
+        canonical_mongo_db, allow_always_gate, monkeypatch):
+    from tests.test_fix_wh_02_receipt_invoice_match import OFFICE_B, T2
+    from app.tenancy.data_access import TenantData
+    client, db = canonical_mongo_db
+    await _prepare(monkeypatch, db)
+    run_ = _Run(client, allow_always_gate, db)
+    await _line(db)
+    rec = await _site_receipt(run_, invoice_line_id=LINE)
+    finance = await _finance(monkeypatch, db)
+    await finance.cancel_invoice("inv-wh02", user=_owner())
+    other = TenantData.for_resolved_org(db, T2)
+    assert (await _r126().office_inbox(other, T2))["receipts"] == []
+    assert await _r126().site_receipts(other, T2) == []
+    with pytest.raises(Exception) as exc:
+        await _r126().resolve_receipt(OFFICE_B, _key(), rec.movement_id,
+                                      {"kind": "client_supplied"})
+    assert exc.value.status_code == 404
+    assert await db.site_receipt_resolutions.count_documents({}) == 0

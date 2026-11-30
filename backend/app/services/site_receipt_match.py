@@ -79,6 +79,10 @@ KINDS = (KIND_INVOICE_LINE, KIND_WAREHOUSE_ISSUE, KIND_CLIENT_SUPPLIED)
 #: Р130 — removed; only READ, on records written before Р130 (never written now).
 KIND_OTHER_REMOVED = "other"
 RE_RESOLVE_LABEL = "нужно е ново решение (друго обяснение отпада, Р130)"
+#: PR 3 (Р99 + Р130): the receipt's invoice line is no longer a document of an
+#: officially entered invoice (cancelled, deleted, Draft, missing) — open again.
+RE_RESOLVE_NOT_OFFICIAL_LABEL = "нужно е ново решение (фактурата не е официална, Р99)"
+REOPEN_NOT_OFFICIAL = "invoice_not_official"
 STATUS_LABELS = {KIND_INVOICE_LINE: "цена от фактура",
                  KIND_WAREHOUSE_ISSUE: "изписване от склада",
                  KIND_CLIENT_SUPPLIED: "материал на възложителя — 0 €"}
@@ -135,21 +139,49 @@ def _kw(session):
 
 # ═════════════════════════════════════════════ reads (no writes)
 
+async def unofficial_line_ids(tenant, org_id: str, line_ids: Iterable[str],
+                              session=None) -> set:
+    """PR 3 (Р99 + Р130): the ids among ``line_ids`` that are NOT a document of
+    an officially entered supplier invoice — the line is missing in the tenant,
+    or its invoice is missing / Draft / Cancelled (``official_invoice``)."""
+    from app.services.official_invoice import official_invoice_ids
+    ids = sorted({i for i in line_ids if i})
+    if not ids:
+        return set()
+    lines = {ln["id"]: ln.get("invoice_id") async for ln in tenant.invoice_lines.find(
+        {"id": {"$in": ids}}, {"_id": 0, "id": 1, "invoice_id": 1}, **_kw(session))}
+    official = await official_invoice_ids(tenant, org_id, lines.values(), session=session)
+    return {i for i in ids if lines.get(i) not in official}
+
+
 async def site_receipts(tenant, org_id: str, *, project_id: Optional[str] = None,
                         movement_id: Optional[str] = None, session=None) -> List[dict]:
-    """Canonical site receipts WITHOUT an invoice line, tenant-scoped."""
-    flt: Dict[str, Any] = {"org_id": org_id, "action": DIRECT_RECEIPT,
-                           "invoice_line_id": {"$in": [None, ""]}}
+    """Canonical site receipts WITHOUT a valid invoice line, tenant-scoped:
+    no ``invoice_line_id`` at entry, or (PR 3, Р99 + Р130) one whose line is no
+    longer a document of an officially entered invoice — such a receipt is
+    open again (``reopened`` = ``invoice_not_official``, the line it named in
+    ``ledger_invoice_line_id``); the ledger row itself is never changed."""
+    flt: Dict[str, Any] = {"org_id": org_id, "action": DIRECT_RECEIPT}
     if project_id:
         flt["project_id"] = project_id
     if movement_id:
         flt["movement_id"] = movement_id
     cursor = tenant.warehouse_transactions.find(
         flt, {"_id": 0, "movement_id": 1, "project_id": 1, "item_id": 1, "unit": 1,
-              "quantity": 1, "recorded_at": 1,
+              "quantity": 1, "recorded_at": 1, "invoice_line_id": 1,
               "ledger_sequence": 1, "notes": 1, "actor_id": 1, "confirmed_by": 1},
         **_kw(session))
-    rows = [r async for r in cursor]
+    found = [r async for r in cursor]
+    bad = await unofficial_line_ids(tenant, org_id,
+                                    (r.get("invoice_line_id") for r in found), session=session)
+    rows = []
+    for r in found:
+        line_id = r.pop("invoice_line_id", None)
+        if line_id:
+            if line_id not in bad:
+                continue                       # a valid document: not a signal
+            r.update(reopened=REOPEN_NOT_OFFICIAL, ledger_invoice_line_id=line_id)
+        rows.append(r)
     rows.sort(key=lambda r: (r.get("recorded_at") or "", r.get("ledger_sequence") or 0,
                              r.get("movement_id") or ""))
     return rows
@@ -259,6 +291,11 @@ async def receipts_state(tenant, org_id: str, project_id: str, inv_rows: List[di
     names = await receipt_names(tenant, org_id, [r.get("item_id") for r in receipts],
                                 project_id)
     links = await resolution_links(tenant, org_id, [r.get("id") for r in inv_rows])
+    # PR 3 (Р99 + Р130): a current invoice-line decision whose line is no longer
+    # a document of an officially entered invoice does not close the signal.
+    bad_lines = await unofficial_line_ids(
+        tenant, org_id, (h.get("invoice_line_id") for h in heads.values()
+                         if h.get("kind") == KIND_INVOICE_LINE))
     # Quantity of each material invoice line of THIS project not yet linked
     # by a resolution: what a pending receipt may be the document of.
     free: Dict[str, float] = {}
@@ -284,7 +321,9 @@ async def receipts_state(tenant, org_id: str, project_id: str, inv_rows: List[di
                  "material_name": row_names[0], "qty": qty, "unit": r.get("unit"),
                  "recorded_at": r.get("recorded_at"), "resolution": head,
                  "candidate_line_ids": []}
-        if head and head.get("kind") in KINDS:
+        stale_line = bool(head and head.get("kind") == KIND_INVOICE_LINE
+                          and head.get("invoice_line_id") in bad_lines)
+        if head and head.get("kind") in KINDS and not stale_line:
             entry.update(status="resolved_" + head["kind"],
                          status_label=STATUS_LABELS[head["kind"]])
         else:
@@ -303,7 +342,12 @@ async def receipts_state(tenant, org_id: str, project_id: str, inv_rows: List[di
             entry["candidate_line_ids"] = cands
             entry.update(status="pending",
                          status_label=QUESTION_LABEL if cands else PENDING_LABEL)
-            if head:
+            if stale_line or r.get("reopened") == REOPEN_NOT_OFFICIAL:
+                entry.update(needs_re_resolution=True, reopened=REOPEN_NOT_OFFICIAL,
+                             status_label=RE_RESOLVE_NOT_OFFICIAL_LABEL,
+                             stale_invoice_line_id=(head or {}).get("invoice_line_id")
+                             or r.get("ledger_invoice_line_id"))
+            elif head:
                 entry.update(needs_re_resolution=True, status_label=RE_RESOLVE_LABEL)
         state.append(entry)
     return {"receipts": state,
@@ -316,9 +360,10 @@ async def office_inbox(tenant, org_id: str) -> Dict[str, Any]:
     document (with the candidate lines — „това ли е?") and invoice lines a technician
     marked „не са за този обект" (the current check, same allocation)."""
     from app.services.canonical_material_cost import project_material_cost
+    # PR 3: every project with a site receipt — a linked one is open again when
+    # its line's invoice is no longer official (``site_receipts``).
     project_ids = sorted({p for p in await tenant.warehouse_transactions.distinct(
-        "project_id", {"org_id": org_id, "action": DIRECT_RECEIPT,
-                       "invoice_line_id": {"$in": [None, ""]}}) if p})
+        "project_id", {"org_id": org_id, "action": DIRECT_RECEIPT}) if p})
     receipts: List[dict] = []
     for pid in project_ids:
         cost = await project_material_cost(tenant, org_id, pid)

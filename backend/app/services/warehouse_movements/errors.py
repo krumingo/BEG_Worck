@@ -51,6 +51,14 @@ class InvoiceLineProjectMismatchError(InvariantViolationError):
     error_code = "INVOICE_LINE_PROJECT_MISMATCH"
 
 
+class InvoiceNotOfficialError(InvariantViolationError):
+    """PR 3 (Р99 + Р128/Р130): a direct delivery names an invoice line whose
+    supplier invoice is not officially entered (Draft, Cancelled, deleted or
+    missing) — no price from a document yet; the link would hide the office
+    signal at 0 €. 422, nothing written."""
+    error_code = "INVOICE_NOT_OFFICIAL"
+
+
 class InvoiceLineQuantityExceededError(InvariantViolationError):
     """5C-C26l Addendum L (FG-108): the linked supplier receipts of an
     invoice line (warehouse + direct) would exceed the line's quantity."""

@@ -1849,8 +1849,20 @@ class CommandService:
         tenant = TenantData.for_resolved_org(tenant_db, inp.tenant_id)
         line = await tenant.invoice_lines.find_one(
             {"id": inp.invoice_line_id},
-            {"_id": 0, "id": 1, "qty": 1, "unit": 1, "allocations": 1,
+            {"_id": 0, "id": 1, "qty": 1, "unit": 1, "allocations": 1, "invoice_id": 1,
              "allocation_type": 1, "allocation_ref_id": 1}, session=session)
+        if line:
+            # PR 3 (Р99 + Р128/Р130): only a line of an officially entered
+            # supplier invoice is a price from a document. A Draft / Cancelled /
+            # missing invoice → 422 INVOICE_NOT_OFFICIAL, nothing written (held
+            # back until the rights check like every binding refusal, FG-55).
+            from app.services.official_invoice import official_invoice_ids
+            from app.services.warehouse_movements.errors import InvoiceNotOfficialError
+            if not await official_invoice_ids(tenant, inp.tenant_id, [line.get("invoice_id")],
+                                              session=session):
+                raise InvoiceNotOfficialError(
+                    "the invoice line's supplier invoice is not officially entered",
+                    context={"invoice_line_id": inp.invoice_line_id})
         mine = [a for a in effective_allocations(line or {})
                 if a["type"] == "project" and a["ref_id"] == inp.project_id]
         if not mine:

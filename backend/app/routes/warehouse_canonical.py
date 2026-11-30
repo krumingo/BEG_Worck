@@ -157,6 +157,7 @@ def _render_error(exc: WarehouseMovementError) -> HTTPException:
         "IDEMPOTENCY_CONFLICT": 409,
         "INVARIANT_VIOLATION": 422,
         "INVOICE_LINE_PROJECT_MISMATCH": 422,
+        "INVOICE_NOT_OFFICIAL": 422,             # PR 3 (Р99 + Р130)
         "INVOICE_LINE_QTY_EXCEEDED": 422,
         "INVOICE_LINE_FULLY_LINKED": 409,
         "INVOICE_LINE_UNIT_MISMATCH": 422,
