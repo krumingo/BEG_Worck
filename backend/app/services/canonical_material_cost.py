@@ -66,6 +66,8 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
+from app.services.official_invoice import OFFICIAL_INVOICE_STATUSES, official_invoice_ids  # noqa: F401  (Р99)
+
 CANONICAL_SOURCE = "canonical_warehouse_service"
 
 # 5C-C25 (Р17) — the `material_entries` kinds that ARE project cost
@@ -298,20 +300,86 @@ def effective_allocations(line: dict) -> List[dict]:
     return []
 
 
-async def project_invoice_lines(tenant, org_id: str, project_id: str) -> List[dict]:
-    """Path B candidates: supplier invoice lines with ANY allocation to the
-    project (``allocations[]`` or the deprecated single allocation)."""
+# FIX-MAT-01 / FIX-MAT-02 (Р99, Крум 16.11.2026): a supplier invoice line is
+# project material cost (Path B) and project input VAT only while its invoice
+# is OFFICIALLY ENTERED — the one rule of ``app.services.official_invoice``
+# (status not Draft, not Cancelled; a line whose invoice is missing in the
+# tenant does not count either). Its lines stay untouched (no hard delete, no
+# migration); the readers skip them.
+
+
+async def project_allocated_invoice_lines(tenant, org_id: str, project_id: str,
+                                          projection: Dict[str, int]) -> List[dict]:
+    """THE selection of supplier invoice lines that may become project
+    material cost (Path B) or project input VAT: ANY allocation to the
+    project (``allocations[]`` or the deprecated single allocation), and the
+    parent invoice is officially entered (Р99 — FIX-MAT-02; FIX-MAT-01 for
+    Cancelled). Every such reader goes through here so the cost and the VAT
+    cannot diverge."""
     cursor = tenant.invoice_lines.find(
         {"org_id": org_id,
          "$or": [
              {"allocations": {"$elemMatch": {"type": "project", "ref_id": project_id}}},
              {"allocation_type": "project", "allocation_ref_id": project_id},
          ]},
-        {"_id": 0, "id": 1, "line_total_ex_vat": 1, "description": 1, "unit": 1,
-         "qty": 1, "created_at": 1, "invoice_id": 1, "allocations": 1,
-         "allocation_type": 1, "allocation_ref_id": 1},
+        {**projection, "_id": 0, "invoice_id": 1},
     )
-    return [row async for row in cursor]
+    rows = [row async for row in cursor]
+    official = await official_invoice_ids(tenant, org_id, (r.get("invoice_id") for r in rows))
+    rows = [r for r in rows if r.get("invoice_id") in official]
+    return rows + await project_embedded_invoice_lines(tenant, org_id, project_id)
+
+
+async def project_embedded_invoice_lines(tenant, org_id: str, project_id: str) -> List[dict]:
+    """FIX-MAT-03 (F1-3) — the lines of a supplier invoice made in the finance
+    UI live EMBEDDED in ``invoices.lines[]`` (``POST /finance/invoices``,
+    ``PUT /finance/invoices/{id}/lines``); they are the same invoice lines and
+    are selected by the SAME rule as the ``invoice_lines`` documents above:
+    a supplier (Received) invoice, officially entered (Р99), the line
+    allocated to the project (its ``allocations[]``, else its ``project_id``
+    — ``invoice_allocation.embedded_as_line``; the Р45 header destination is
+    already written on the line by the writers, no header fallback here).
+
+    ONE representation per invoice (FG-200 precedence,
+    ``invoice_allocation.invoices_with_line_docs``): an invoice that has any
+    ``invoice_lines`` document is read from those only, so a line is never
+    counted from both — the same precedence ``received_line_allocations``
+    (dashboards / company reports) uses, so every screen shows one number.
+    Read time only; nothing is stored, no migration."""
+    from app.services.invoice_allocation import embedded_line_doc, invoices_with_line_docs
+    from app.services.official_invoice import official_status_query
+    invoices = [inv async for inv in tenant.invoices.find(
+        {"org_id": org_id, "direction": "Received", "status": official_status_query(),
+         "$or": [{"lines.project_id": project_id},
+                 {"lines.allocations": {"$elemMatch": {"type": "project", "ref_id": project_id}}},
+                 {"lines.allocations": {"$elemMatch": {"type": "project", "refId": project_id}}}]},
+        {"_id": 0, "id": 1, "lines": 1, "vat_percent": 1, "created_at": 1, "issue_date": 1})]
+    if not invoices:
+        return []
+    with_docs = await invoices_with_line_docs(tenant, org_id, (i.get("id") for i in invoices))
+    out: List[dict] = []
+    for inv in invoices:
+        if not inv.get("id") or inv["id"] in with_docs:
+            continue
+        for i, el in enumerate(inv.get("lines") or []):
+            if not isinstance(el, dict):
+                continue
+            doc = embedded_line_doc(inv, el, i)
+            if any(a["type"] == "project" and a["ref_id"] == project_id
+                   for a in effective_allocations(doc)):
+                out.append(doc)
+    return out
+
+
+async def project_invoice_lines(tenant, org_id: str, project_id: str) -> List[dict]:
+    """Path B candidates: supplier invoice lines with ANY allocation to the
+    project (``allocations[]`` or the deprecated single allocation), from an
+    officially entered invoice (Р99)."""
+    return await project_allocated_invoice_lines(
+        tenant, org_id, project_id,
+        {"id": 1, "line_total_ex_vat": 1, "description": 1, "unit": 1,
+         "qty": 1, "created_at": 1, "invoice_id": 1, "allocations": 1,
+         "allocation_type": 1, "allocation_ref_id": 1})
 
 
 async def project_input_vat(tenant, org_id: str, project_id: str) -> float:
@@ -321,18 +389,15 @@ async def project_input_vat(tenant, org_id: str, project_id: str) -> float:
     ``vat_amount`` × the share of its qty allocated to the project. A stale
     deprecated ``allocation_type=project`` on a line re-allocated elsewhere
     adds nothing. VAT is a tax fact of the allocation, not a cost lot, so a
-    canonical receipt of the line does not change it."""
-    cursor = tenant.invoice_lines.find(
-        {"org_id": org_id,
-         "$or": [
-             {"allocations": {"$elemMatch": {"type": "project", "ref_id": project_id}}},
-             {"allocation_type": "project", "allocation_ref_id": project_id},
-         ]},
-        {"_id": 0, "qty": 1, "vat_amount": 1, "allocations": 1,
-         "allocation_type": 1, "allocation_ref_id": 1},
-    )
+    canonical receipt of the line does not change it. A line of an invoice
+    that is not officially entered (Draft / Cancelled, Р99) adds nothing
+    (same selection)."""
+    rows = await project_allocated_invoice_lines(
+        tenant, org_id, project_id,
+        {"qty": 1, "vat_amount": 1, "allocations": 1,
+         "allocation_type": 1, "allocation_ref_id": 1})
     total = 0.0
-    async for line in cursor:
+    for line in rows:
         vat = float(line.get("vat_amount", 0) or 0)
         mine = [a for a in effective_allocations(line)
                 if a["type"] == "project" and a["ref_id"] == project_id]
@@ -948,6 +1013,19 @@ async def path_b_integrity_warnings(tenant, org_id: str) -> List[dict]:
         for a in effective_allocations(line):
             if a["type"] == "project" and a["ref_id"]:
                 project_ids.add(a["ref_id"])
+    # FIX-MAT-03 — projects of embedded finance-UI supplier invoice lines too
+    # (the same Path B selection; a project not allocated to is a no-op).
+    async for inv in tenant.invoices.find(
+            {"org_id": org_id, "direction": "Received",
+             "$or": [{"lines": {"$elemMatch": {"project_id": {"$type": "string", "$ne": ""}}}},
+                     {"lines.allocations.type": "project"}]},
+            {"_id": 0, "lines": 1}):
+        from app.services.invoice_allocation import embedded_as_line
+        for el in inv.get("lines") or []:
+            if isinstance(el, dict):
+                for a in effective_allocations(embedded_as_line(el)):
+                    if a["type"] == "project" and a["ref_id"]:
+                        project_ids.add(a["ref_id"])
     # 5C-C26l — destination projects of linked direct deliveries too.
     for pid in await tenant.warehouse_transactions.distinct(
             "project_id", {"org_id": org_id, "action": "receive_from_supplier_to_project",
