@@ -14,7 +14,7 @@ logger = logging.getLogger(__name__)
 
 from app.db import db
 from app.services.invoice_line_lock import run_transaction
-from app.services.invoice_state import NOT_DRAFT, STATUS_CHANGED, claim_invoice, status_conflict
+from app.services.invoice_state import NOT_DRAFT, ROW_LOCK_FIELD, STATUS_CHANGED, claim_invoice, status_conflict
 from app.deps.auth import get_current_user
 from app.tenancy.data_access import TenantData, assigned_project_ids
 from app.deps.modules import require_m5, enforce_limit
