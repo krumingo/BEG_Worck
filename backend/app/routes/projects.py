@@ -1457,9 +1457,18 @@ async def _project_materials_money(tenant, org_id: str, project_id: str) -> dict
         project_input_vat, project_material_cost,
     )
     cost = await project_material_cost(tenant, org_id, project_id)
-    ex_vat = round(float(cost.get("total_cost") or 0), 2)
+    materials_ex_vat = round(float(cost.get("total_cost") or 0), 2)
+    # PR 3 (AUDIT-2 #2, FIX-PNL-01): a subcontractor's invoice line (cost_category
+    # Subcontract) left the material figure. These readers have no subcontract
+    # bucket (they never read packages), so — as centralized_reports — the line
+    # stays in their total as its own figure: the base of its input VAT
+    # (project_input_vat counts it) and part of the expenses, counted once.
+    sub_inv = round(float(cost.get("subcontract_invoice_cost") or 0), 2)
+    ex_vat = round(materials_ex_vat + sub_inv, 2)
     vat = await project_input_vat(tenant, org_id, project_id)
-    return {"ex_vat": ex_vat, "vat": vat, "inc_vat": round(ex_vat + vat, 2),
+    return {"ex_vat": ex_vat, "materials_ex_vat": materials_ex_vat,
+            "subcontract_invoice_ex_vat": sub_inv,
+            "vat": vat, "inc_vat": round(ex_vat + vat, 2),
             "count": len(cost.get("lines") or []), "source": cost.get("source")}
 
 
@@ -1855,6 +1864,9 @@ async def get_project_dashboard(project_id: str, user: dict = Depends(get_curren
         "total_ex_vat": materials_ex_vat,
         "total_vat": materials_vat,
         "total_inc_vat": materials_inc_vat,
+        # PR 3: the breakdown of total_ex_vat (the base of total_vat)
+        "materials_ex_vat": mat["materials_ex_vat"],
+        "subcontract_invoice_ex_vat": mat["subcontract_invoice_ex_vat"],
         "source": mat["source"],
     }
     
@@ -2644,17 +2656,21 @@ async def get_project_aggregate(project_id: str, user: dict = Depends(get_curren
     # ── Materials (от warehouse transactions) ──
     async def count_materials(pids):
         # WH-FIX-01 (FG-150): the shared canonical material-cost helper.
-        ex_vat = inc_vat = 0.0
+        ex_vat = inc_vat = sub_inv = 0.0
         count = 0
         for pid in pids:
             m = await _project_materials_money(tenant, org_id, pid)
             ex_vat += m["ex_vat"]
             inc_vat += m["inc_vat"]
+            sub_inv += m["subcontract_invoice_ex_vat"]
             count += m["count"]
-        return {"ex_vat": round(ex_vat, 2), "inc_vat": round(inc_vat, 2), "count": count}
+        # PR 3: ex_vat includes a subcontractor's invoice line (FIX-PNL-01), shown apart
+        return {"ex_vat": round(ex_vat, 2), "inc_vat": round(inc_vat, 2), "count": count,
+                "subcontract_invoice_ex_vat": round(sub_inv, 2)}
 
     own_mat = await count_materials([project_id])
-    child_mat = await count_materials(subtree_ids) if subtree_ids else {"ex_vat": 0, "inc_vat": 0, "count": 0}
+    child_mat = await count_materials(subtree_ids) if subtree_ids else {"ex_vat": 0, "inc_vat": 0, "count": 0,
+                                                                         "subcontract_invoice_ex_vat": 0}
     for c in children:
         per_child[c["id"]]["materials"] = await count_materials(group[c["id"]])
 

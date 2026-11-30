@@ -326,3 +326,93 @@ async def test_forbidden_other_tenant_never_sees_or_resolves_the_reopened_receip
                                       {"kind": "client_supplied"})
     assert exc.value.status_code == 404
     assert await db.site_receipt_resolutions.count_documents({}) == 0
+
+
+# ═══════════ 4. AUDIT-2 #2 / #3: a subcontractor's invoice line on every screen ═══════════
+def _user(role="Owner"):
+    return {"id": "owner-a", "org_id": ORG_A, "role": role, "email": "o@a"}
+
+
+async def _three_readers(op):
+    from app.routes import projects
+    from tests.test_fix_pnl_01_double_count import _central, _pnl
+    pnl = await _pnl()
+    central = await _central()
+    agg = await projects.get_project_aggregate(PRJ, user=_user())
+    # the handler itself (the SEC-02 money strip needs the HTTP request; it is not under test)
+    dash = await projects.get_project_dashboard.__wrapped__(PRJ, user=_user())
+    return pnl, central, agg, dash
+
+
+@pytest.mark.parametrize("with_package", [False, True])
+def test_subcontract_invoice_line_same_on_pnl_aggregate_and_dashboard(
+        monkeypatch, backend, mode, with_package):
+    """An official supplier line of 1 000 € ex VAT, cost_category Subcontract, 20 % VAT,
+    allocated to the project. Without a package the project P&L counts it as the
+    subcontract cost (FIX-PNL-01 fallback); centralized reports, the parent aggregate and
+    the dashboard card (no subcontract bucket) keep it in their total as its own figure.
+    Before: aggregate 0, card 200 € VAT with no base. With a package (paid 1 000 €) the P&L
+    counts the package once and the package-blind screens the invoice once."""
+    from tests.test_fix_pnl_01_double_count import _package_and_payment, _supplier_invoice
+
+    async def scenario(c, op):
+        await op.projects.insert_one({"id": PRJ + "-child", "org_id": ORG_A, "code": "CH",
+                                      "name": "child", "status": "Active",
+                                      "parent_project_id": PRJ})
+        await _supplier_invoice(op, value=1000.0, category="Subcontract", vat_pct=20)
+        if with_package:
+            await _package_and_payment(op, 1000.0)
+        pnl, central, agg, dash = await _three_readers(op)
+        assert pnl["expense"]["total_expense"] == pytest.approx(1000.0)
+        assert pnl["expense"]["subcontractor_cost"] == pytest.approx(1000.0)
+        assert central["total_expense"] == pytest.approx(1000.0)
+        assert agg["pnl"]["expenses"] == pytest.approx(1000.0)            # was 0
+        assert agg["materials"]["own"]["subcontract_invoice_ex_vat"] == pytest.approx(1000.0)
+        card = dash["materials"]
+        assert card["total_ex_vat"] == pytest.approx(1000.0)              # was 0 (VAT 200)
+        assert card["total_vat"] == pytest.approx(200.0)
+        assert card["total_inc_vat"] == pytest.approx(1200.0)
+        assert card["materials_ex_vat"] == 0.0
+        assert card["subcontract_invoice_ex_vat"] == pytest.approx(1000.0)
+        assert dash["balance"]["expenses"] == pytest.approx(1200.0)
+    run(monkeypatch, backend, mode, scenario)
+
+
+def test_forbidden_other_tenant_line_and_draft_line_reach_no_screen(monkeypatch, backend, mode):
+    from tests.test_fix_pnl_01_double_count import _supplier_invoice
+
+    async def scenario(c, op):
+        await op.projects.insert_one({"id": PRJ + "-child", "org_id": ORG_A, "code": "CH",
+                                      "name": "child", "status": "Active",
+                                      "parent_project_id": PRJ})
+        await _supplier_invoice(op, value=1000.0, category="Subcontract", vat_pct=20,
+                                org=ORG_B)
+        await _supplier_invoice(op, value=700.0, category="Subcontract", vat_pct=20,
+                                status="Draft")
+        pnl, central, agg, dash = await _three_readers(op)
+        assert pnl["expense"]["total_expense"] == 0.0
+        assert central["total_expense"] == 0.0
+        assert agg["pnl"]["expenses"] == 0.0
+        assert dash["materials"]["total_ex_vat"] == 0.0
+        assert dash["materials"]["total_vat"] == 0.0
+    run(monkeypatch, backend, mode, scenario)
+
+
+def test_paid_to_subcontractors_is_one_figure_on_both_screens(monkeypatch, backend, mode):
+    """AUDIT-2 #3: financial results' "paid to subcontractors" = the money that left
+    (= /cash-vs-earned costs_paid_cash); a subcontractor's invoice line without a package
+    is its own cash-view figure, so cash_out is unchanged."""
+    from tests.test_fix_pnl_01_double_count import _supplier_invoice
+
+    async def scenario(c, op):
+        await _supplier_invoice(op, value=1000.0, category="Subcontract")
+        await _sub_payment(op, amount=500.0, status="completed", kind="payment")
+        cve = await _get(c, f"/api/cash-vs-earned/{PRJ}")
+        fin = await _get(c, f"/api/projects/{PRJ}/financial-results")
+        br = fin["cash"]["breakdown"]
+        assert cve["costs_paid_cash"] == 500.0
+        assert br["paid_subcontractors"] == 500.0                    # was 1 500
+        assert br["subcontract_invoice_cost"] == 1000.0
+        assert fin["cash"]["cash_out"] == pytest.approx(
+            br["paid_labor"] + br["paid_materials"] + 500.0 + 1000.0 + br["paid_contracts"])
+    run(monkeypatch, backend, mode, scenario)

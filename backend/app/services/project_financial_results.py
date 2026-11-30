@@ -90,7 +90,11 @@ async def compute_financial_results(org_id: str, project_id: str) -> dict:
     from app.services.subcontract_cost import subcontract_invoice_fallback
     _sub_inv = await subcontract_invoice_fallback(tenant, org_id, project_id, mat=_mat)
     subcontractor_cost = round(subcontractor_cost + _sub_inv["counted"], 2)
-    paid_subcontractors = round(paid_subcontractors + _sub_inv["counted"], 2)
+    # PR 3 (AUDIT-2 #3): "paid to subcontractors" is the money that left
+    # (subcontractor_cash_out, the same figure as /cash-vs-earned). The invoice
+    # line is not a payment: it is its own cash-view figure, so cash_out is
+    # unchanged and the two screens show one "paid to subcontractors".
+    subcontract_invoice_cash_view = round(_sub_inv["counted"], 2)
 
     # Contract payments (external workers)
     contract_docs = await tenant.contract_payments.find(
@@ -103,7 +107,8 @@ async def compute_financial_results(org_id: str, project_id: str) -> dict:
                 paid_contracts += tr.get("amount", 0)
     paid_contracts = round(paid_contracts, 2)
 
-    cash_out = round(effective_cash_labor + paid_materials + paid_subcontractors + paid_contracts, 2)
+    cash_out = round(effective_cash_labor + paid_materials + paid_subcontractors
+                     + subcontract_invoice_cash_view + paid_contracts, 2)
 
     # Unpaid approved labor
     unpaid_approved = round(max(0, reported_labor - paid_labor_expense), 2) if reported_labor > paid_labor_expense else 0
@@ -122,6 +127,9 @@ async def compute_financial_results(org_id: str, project_id: str) -> dict:
             "paid_labor": effective_cash_labor,
             "paid_materials": paid_materials,
             "paid_subcontractors": paid_subcontractors,
+            # FIX-PNL-01: a subcontractor's invoice line of a project without a
+            # package (read beside the material figure, not a payment)
+            "subcontract_invoice_cost": subcontract_invoice_cash_view,
             "paid_contracts": paid_contracts,
         },
         "material_cost_basis": material_cost_basis,
