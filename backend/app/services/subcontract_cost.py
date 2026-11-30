@@ -27,10 +27,18 @@ async def _sum(tenant: Any, coll: str, match: dict, field: str) -> float:
 
 
 async def subcontractor_cash_out(tenant: Any, org_id: str, project_id: str) -> float:
-    """Every subcontractor payment that left the cash/bank, advances included."""
-    return await _sum(tenant, "subcontractor_payments",
+    """Every subcontractor payment that left the cash/bank, advances included.
+
+    AUDIT-2 (Р131): a reversed row counts its ``kept_amount`` — the part that stayed paid
+    (a partly deducted advance reversed for its rest: 1000 given, 600 back → 400). A full
+    reversal keeps 0; a legacy reversed row without the field counts 0, as before."""
+    paid = await _sum(tenant, "subcontractor_payments",
                       {"org_id": org_id, "project_id": project_id,
                        "status": {"$in": PAID_STATUSES}}, "amount")
+    kept = await _sum(tenant, "subcontractor_payments",
+                      {"org_id": org_id, "project_id": project_id, "status": "reversed",
+                       "kept_amount": {"$gt": 0}}, "kept_amount")
+    return round(paid + kept, 2)
 
 
 async def subcontractor_cost_recognized(tenant: Any, org_id: str, project_id: str) -> float:

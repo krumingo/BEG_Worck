@@ -17,22 +17,19 @@
 | app/routes/finance.py:get_safe_starting_number | (helper) | invoices | find_one(direction, invoice_no) | TenantData org_id (session) | scoped@base | SAFE |
 | app/routes/finance.py:get_settings | GET /finance/invoice-settings | invoices | find_one(direction) | TenantData org_id (session) | scoped@base | SAFE |
 | app/routes/finance.py:update_settings | PUT /finance/invoice-settings | invoice_settings | update_one((tenant only)) | TenantData org_id (session) | scoped@base | SAFE |
+| app/routes/finance.py:update_settings | PUT /finance/invoice-settings | invoice_settings | find_one((tenant only)) | TenantData org_id (session) | scoped@base | SAFE |
 | app/routes/finance.py:list_accounts | GET /finance/accounts | finance_payments | aggregate(pipeline) | TenantData org_id (session) | scoped@base | SAFE |
 | app/routes/finance.py:list_accounts | GET /finance/accounts | financial_accounts | find((tenant only)) | TenantData org_id (session) | scoped@base | SAFE |
 | app/routes/finance.py:create_transfer | POST /finance/transfers | financial_accounts | get(id = from_id) | TenantData org_id (session) | scoped@base | SAFE |
 | app/routes/finance.py:create_transfer | POST /finance/transfers | financial_accounts | get(id = to_id) | TenantData org_id (session) | scoped@base | SAFE |
-| app/routes/finance.py:create_transfer | POST /finance/transfers | finance_payments | insert_many([out_entry, in_entry]) | TenantData org_id (session) | new read | SAFE |
 | app/routes/finance.py:fund_account | POST /finance/account-funding | financial_accounts | get(id = to_id) | TenantData org_id (session) | scoped@base | SAFE |
-| app/routes/finance.py:fund_account | POST /finance/account-funding | finance_payments | insert_one(payment) | TenantData org_id (session) | new read | SAFE |
 | app/routes/finance.py:create_other_expense | POST /finance/other-expense | financial_accounts | get(id = account_id) | TenantData org_id (session) | scoped@base | SAFE |
-| app/routes/finance.py:create_other_expense | POST /finance/other-expense | finance_payments | insert_one(payment) | TenantData org_id (session) | new read | SAFE |
 | app/routes/finance.py:create_other_income | POST /finance/other-income | financial_accounts | get(id = account_id) | TenantData org_id (session) | scoped@base | SAFE |
-| app/routes/finance.py:create_other_income | POST /finance/other-income | finance_payments | insert_one(payment) | TenantData org_id (session) | new read | SAFE |
 | app/routes/finance.py:create_account | POST /finance/accounts | financial_accounts | insert_one(account) | TenantData org_id (session) | new read | SAFE |
 | app/routes/finance.py:update_account | PUT /finance/accounts/{account_id} | financial_accounts | get(id = account_id) | TenantData org_id (session) | BARE@base | FIXED |
 | app/routes/finance.py:update_account | PUT /finance/accounts/{account_id} | financial_accounts | update_one(id) | TenantData org_id (session) | BARE@base | FIXED |
 | app/routes/finance.py:delete_account | DELETE /finance/accounts/{account_id} | finance_payments | count(account_id) | TenantData org_id (session) | BARE@base | FIXED |
-| app/routes/finance.py:delete_account | DELETE /finance/accounts/{account_id} | financial_accounts | delete_one(id) | TenantData org_id (session) | scoped@base | SAFE |
+| app/routes/finance.py:delete_account | DELETE /finance/accounts/{account_id} | financial_accounts | find_one_and_delete(id) | TenantData org_id (session) | scoped@base | SAFE |
 | app/routes/finance.py:list_invoices | GET /finance/invoices | projects | get_many(id ∈ (inv.get('project_id') for inv in invoic) | TenantData org_id (session) | BARE@base | FIXED |
 | app/routes/finance.py:list_invoices | GET /finance/invoices | project_team→projects | assigned_project_ids(org_id+user_id → tenant projects) | data_access helper | new read | SAFE |
 | app/routes/finance.py:list_invoices | GET /finance/invoices | invoices | find(query) | TenantData org_id (session) | BARE@base | FIXED |
@@ -72,21 +69,13 @@
 | app/routes/finance.py:add_invoice_payment | POST /finance/invoices/{invoice_id}/payments | invoices | get(id = invoice_id) | TenantData org_id (session) | BARE@base | FIXED |
 | app/routes/finance.py:_quick_pay_locked | (helper) | invoices | get(id = invoice_id) | TenantData org_id (session) | new read | SAFE |
 | app/routes/finance.py:_quick_pay_locked | (helper) | financial_accounts | get(id = account_id) | TenantData org_id (session) | new read | SAFE |
-| app/routes/finance.py:_quick_pay_locked | (helper) | finance_payments | update_one(id) | TenantData org_id (session) | new read | SAFE |
-| app/routes/finance.py:_quick_pay_locked | (helper) | payment_allocations | update_one(id) | TenantData org_id (session) | new read | SAFE |
-| app/routes/finance.py:_ensure_reversal_row | (helper) | finance_payments | update_one(id) | TenantData org_id (session) | new read | SAFE |
-| app/routes/finance.py:_payment_lock | (helper) | finance_payments | update_one(flt) | TenantData org_id (session) | new read | SAFE |
-| app/routes/finance.py:_payment_lock | (helper) | finance_payments | get(id = payment_id) | TenantData org_id (session) | new read | SAFE |
 | app/routes/finance.py:_invoice_lock | (helper) | invoices | update_one(flt) | TenantData org_id (session) | new read | SAFE |
 | app/routes/finance.py:_invoice_lock | (helper) | invoices | get(id = invoice_id) | TenantData org_id (session) | new read | SAFE |
 | app/routes/finance.py:_invoice_remaining | (helper) | payment_allocations | find(active_allocations(flt)) | TenantData org_id (session) | new read | SAFE |
-| app/routes/finance.py:_reverse_one | (helper) | finance_payments | find_one_and_update(active_payments({'id': payment_id})) | TenantData org_id (session) | new read | SAFE |
-| app/routes/finance.py:_reverse_one | (helper) | finance_payments | get(id = payment_id) | TenantData org_id (session) | new read | SAFE |
 | app/routes/finance.py:remove_invoice_payment | DELETE /finance/invoices/{invoice_id}/payments/{allocation_id} | invoices | get(id = invoice_id) | TenantData org_id (session) | scoped@base | SAFE |
 | app/routes/finance.py:remove_invoice_payment | DELETE /finance/invoices/{invoice_id}/payments/{allocation_id} | payment_allocations | find_one(id, invoice_id) | TenantData org_id (session) | BARE@base | FIXED |
 | app/routes/finance.py:remove_invoice_payment | DELETE /finance/invoices/{invoice_id}/payments/{allocation_id} | finance_payments | get(id = alloc['payment_id']) | TenantData org_id (session) | BARE@base | FIXED |
 | app/routes/finance.py:remove_invoice_payment | DELETE /finance/invoices/{invoice_id}/payments/{allocation_id} | payment_allocations | count(active_allocations({'payment_id': alloc[) | TenantData org_id (session) | BARE@base | FIXED |
-| app/routes/finance.py:_cancel_allocation | (helper) | payment_allocations | update_one(active_allocations({'id': allocation_id,) | TenantData org_id (session) | new read | SAFE |
 | app/routes/finance.py:_cancel_allocation | (helper) | payment_allocations | count(active_allocations({'payment_id': alloc[) | TenantData org_id (session) | new read | SAFE |
 | app/routes/finance.py:_cancel_allocation | (helper) | finance_payments | get(id = alloc['payment_id']) | TenantData org_id (session) | new read | SAFE |
 | app/routes/finance.py:list_payments | GET /finance/payments | financial_accounts | get(id = pay.get('account_id')) | TenantData org_id (session) | BARE@base | FIXED |
@@ -94,13 +83,11 @@
 | app/routes/finance.py:list_payments | GET /finance/payments | payment_allocations | find(active_allocations({'payment_id': pay['i) | TenantData org_id (session) | BARE@base | FIXED |
 | app/routes/finance.py:list_payments | GET /finance/payments | finance_payments | find(query) | TenantData org_id (session) | BARE@base | FIXED |
 | app/routes/finance.py:create_payment | POST /finance/payments | financial_accounts | get(id = account_id) | TenantData org_id (session) | scoped@base | SAFE |
-| app/routes/finance.py:create_payment | POST /finance/payments | finance_payments | insert_one(payment) | TenantData org_id (session) | new read | SAFE |
 | app/routes/finance.py:get_payment | GET /finance/payments/{payment_id} | finance_payments | get(id = payment_id) | TenantData org_id (session) | scoped@base | SAFE |
 | app/routes/finance.py:get_payment | GET /finance/payments/{payment_id} | financial_accounts | get(id = payment.get('account_id')) | TenantData org_id (session) | BARE@base | FIXED |
 | app/routes/finance.py:get_payment | GET /finance/payments/{payment_id} | invoices | get(id = alloc.get('invoice_id')) | TenantData org_id (session) | BARE@base | FIXED |
 | app/routes/finance.py:get_payment | GET /finance/payments/{payment_id} | payment_allocations | find(active_allocations({'payment_id': paymen) | TenantData org_id (session) | BARE@base | FIXED |
 | app/routes/finance.py:allocate_payment | POST /finance/payments/{payment_id}/allocate | finance_payments | get(id = payment_id) | TenantData org_id (session) | scoped@base | SAFE |
-| app/routes/finance.py:allocate_payment | POST /finance/payments/{payment_id}/allocate | payment_allocations | update_one(id) | TenantData org_id (session) | BARE@base | FIXED |
 | app/routes/finance.py:allocate_payment | POST /finance/payments/{payment_id}/allocate | payment_allocations | find(active_allocations({'payment_id': paymen) | TenantData org_id (session) | BARE@base | FIXED |
 | app/routes/finance.py:allocate_payment | POST /finance/payments/{payment_id}/allocate | invoices | get(id = alloc.invoice_id) | TenantData org_id (session) | scoped@base | SAFE |
 | app/routes/finance.py:delete_payment | DELETE /finance/payments/{payment_id} | finance_payments | get(id = payment_id) | TenantData org_id (session) | BARE@base | FIXED |
@@ -117,7 +104,32 @@
 | app/routes/finance.py:export_invoice_pdf | GET /finance/invoices/{invoice_id}/pdf | projects | get(id = invoice['project_id']) | TenantData org_id (session) | scoped@base | SAFE |
 | app/routes/finance.py:aging_report | GET /finance/aging-report | invoices | find(direction, status) | TenantData org_id (session) | scoped@base | SAFE |
 | app/routes/finance.py:upcoming_payments | GET /finance/upcoming-payments | invoices | find(direction, status, due_date) | TenantData org_id (session) | scoped@base | SAFE |
+| app/services/payment_core.py:_has_keyed_event | (helper) | <dynamic> | find_one(action, entity_id, idempotency_key) | literal ctx.org_id | new read | SAFE |
+| app/services/payment_core.py:payment_lock | (helper) | finance_payments | update_one(flt) | TenantData org_id (session) | new read | SAFE |
+| app/services/payment_core.py:payment_lock | (helper) | finance_payments | get(id = payment_id) | TenantData org_id (session) | new read | SAFE |
+| app/services/payment_core.py:record_payment | (helper) | finance_payments | insert_one(payment) | TenantData org_id (session) | new read | SAFE |
+| app/services/payment_core.py:record_payment | (helper) | finance_payments | update_one(id) | TenantData org_id (session) | new read | SAFE |
+| app/services/payment_core.py:transfer | (helper) | finance_payments | insert_many([out_entry, in_entry]) | TenantData org_id (session) | new read | SAFE |
+| app/services/payment_core.py:allocate | (helper) | payment_allocations | update_one(id) | TenantData org_id (session) | new read | SAFE |
+| app/services/payment_core.py:cancel_allocation | (helper) | payment_allocations | update_one(active_allocations({'id': allocation_id,) | TenantData org_id (session) | new read | SAFE |
+| app/services/payment_core.py:write_reversal_row | (helper) | finance_payments | update_one(id) | TenantData org_id (session) | new read | SAFE |
+| app/services/payment_core.py:reverse_payment | (helper) | finance_payments | get(id = payment_id) | TenantData org_id (session) | new read | SAFE |
+| app/services/payment_core.py:reverse_payment | (helper) | finance_payments | find_one_and_update(active_payments({'id': payment_id, 'part) | TenantData org_id (session) | new read | SAFE |
+| app/services/payment_core.py:reverse_payment_part | (helper) | finance_payments | get(id = payment_id) | TenantData org_id (session) | new read | SAFE |
+| app/services/payment_core.py:reverse_payment_part | (helper) | finance_payments | update_one(id) | TenantData org_id (session) | new read | SAFE |
+| app/services/payment_core.py:reverse_payment_part | (helper) | finance_payments | find_one_and_update(active_payments({'id': payment_id, 'part) | TenantData org_id (session) | new read | SAFE |
+| app/services/payment_core.py:approval_limit | (helper) | settings | find_one(_id) | TenantData org_id (session) | new read | SAFE |
+| app/services/payment_core.py:set_approval_limit | (helper) | settings | find_one(_id) | TenantData org_id (session) | new read | SAFE |
+| app/services/payment_core.py:set_approval_limit | (helper) | settings | update_one(_id) | TenantData org_id (session) | new read | SAFE |
+| app/services/payment_core.py:approval_gate | (helper) | payment_approvals | find_one(id) | TenantData org_id (session) | new read | SAFE |
+| app/services/payment_core.py:request_approval | (helper) | payment_approvals | find_one(id) | TenantData org_id (session) | new read | SAFE |
+| app/services/payment_core.py:request_approval | (helper) | payment_approvals | insert_one(doc) | TenantData org_id (session) | new read | SAFE |
+| app/services/payment_core.py:decide_approval | (helper) | payment_approvals | find_one(id) | TenantData org_id (session) | new read | SAFE |
+| app/services/payment_core.py:decide_approval | (helper) | payment_approvals | find_one_and_update(flt) | TenantData org_id (session) | new read | SAFE |
+| app/services/payment_core.py:use_approval | (helper) | payment_approvals | update_one(id, $or) | TenantData org_id (session) | new read | SAFE |
+| app/services/payment_core.py:release_approval | (helper) | payment_approvals | update_one(id, status, used_by_key) | TenantData org_id (session) | new read | SAFE |
 | app/routes/offers.py:can_access_project | (helper) | project_team→projects | is_project_member(org_id+project_id+user_id[+role]) | data_access helper | new read | SAFE |
+| app/routes/offers.py:can_read_project | (helper) | projects | get(id = project_id) | TenantData org_id (session) | new read | SAFE |
 | app/routes/offers.py:can_manage_project | (helper) | project_team→projects | is_project_member(org_id+project_id+user_id[+role]) | data_access helper | new read | SAFE |
 | app/routes/offers.py:get_next_offer_no | (helper) | offers | find_one((tenant only)) | TenantData org_id (session) | scoped@base | SAFE |
 | app/routes/offers.py:_draft_was_used | (helper) | offer_events | find_one(offer_id, event_type) | TenantData org_id (session) | new read | SAFE |
@@ -374,13 +386,13 @@
 | app/routes/smr_groups.py:delete_group | DELETE /smr-groups/{group_id} | smr_groups | delete_one(id) | TenantData org_id (session) | scoped@base | SAFE |
 | app/routes/smr_groups.py:delete_group | DELETE /smr-groups/{group_id} | smr_analyses | update_one(id) | TenantData org_id (session) | scoped@base | SAFE |
 | app/routes/smr_groups.py:delete_group | DELETE /smr-groups/{group_id} | smr_analyses | find(lines.group_id) | TenantData org_id (session) | scoped@base | SAFE |
-| app/routes/assets_items.py:update_asset_item | PUT /assets/items/{item_id} | asset_items | update_one(id) | TenantData org_id (session) | scoped@base | SAFE |
+| app/routes/assets_items.py:update_asset_item | PUT /assets/items/{item_id} | asset_items | find_one_and_update(id) | TenantData org_id (session) | scoped@base | SAFE |
 | app/routes/assets_items.py:update_asset_item | PUT /assets/items/{item_id} | asset_items | find_one(id) | TenantData org_id (session) | scoped@base | SAFE |
-| app/routes/assets_items.py:delete_asset_item | DELETE /assets/items/{item_id} | asset_items | delete_one(id) | TenantData org_id (session) | scoped@base | SAFE |
+| app/routes/assets_items.py:delete_asset_item | DELETE /assets/items/{item_id} | asset_items | find_one_and_delete(id) | TenantData org_id (session) | scoped@base | SAFE |
 | app/routes/assets_items.py:delete_asset_item | DELETE /assets/items/{item_id} | asset_items | find_one(id) | TenantData org_id (session) | scoped@base | SAFE |
-| app/routes/assets_units.py:update_asset_unit | PUT /assets/units/{unit_id} | asset_units | update_one(id) | TenantData org_id (session) | scoped@base | SAFE |
+| app/routes/assets_units.py:update_asset_unit | PUT /assets/units/{unit_id} | asset_units | find_one_and_update(id) | TenantData org_id (session) | scoped@base | SAFE |
 | app/routes/assets_units.py:update_asset_unit | PUT /assets/units/{unit_id} | asset_units | find_one(id) | TenantData org_id (session) | scoped@base | SAFE |
-| app/routes/assets_units.py:delete_asset_unit | DELETE /assets/units/{unit_id} | asset_units | delete_one(id) | TenantData org_id (session) | scoped@base | SAFE |
+| app/routes/assets_units.py:delete_asset_unit | DELETE /assets/units/{unit_id} | asset_units | find_one_and_delete(id) | TenantData org_id (session) | scoped@base | SAFE |
 | app/routes/assets_units.py:delete_asset_unit | DELETE /assets/units/{unit_id} | asset_units | find_one(id) | TenantData org_id (session) | scoped@base | SAFE |
 | app/routes/auth.py:update_user | PUT /users/{user_id} | users | get(id = user_id) | TenantData org_id (session) | new read | SAFE |
 | app/routes/auth.py:update_user | PUT /users/{user_id} | users | update_one(id) | TenantData org_id (session) | new read | SAFE |
@@ -394,4 +406,4 @@
 | app/routes/warehouses.py:dev_reset_warehouses | POST /dev/reset-warehouses | warehouses | delete_one(id) | TenantData org_id (session) | scoped@base | SAFE |
 | app/routes/warehouses.py:dev_reset_warehouses | POST /dev/reset-warehouses | warehouses | find((tenant only)) | TenantData org_id (session) | scoped@base | SAFE |
 
-Totals: 393 accesses — FIXED 131, SAFE 262
+Totals: 405 accesses — FIXED 130, SAFE 275

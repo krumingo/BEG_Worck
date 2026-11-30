@@ -681,6 +681,14 @@ ENFORCE_EXTRA_WRITES = {
     # ACT-01 (#77, R14): creating a client act is a money write (require_money_write);
     # confirm / PUT / from-offer are listed above under SEC-01-C02 / SEC-02-E.
     ("POST", "/api/client-acts"): "denial",
+    # П2 step 2 (Р117–Р119): the reversals of a subcontractor payment / advance and the
+    # second person's answer / the limit refuse non-holders in all three modes
+    # (require_money_write); in enforce the refusal is audited (execute/approve/update).
+    ("POST", "/api/subcontractor-payments/{payment_id}/reversal"): "denial",
+    ("POST", "/api/subcontractor-packages/{pkg_id}/advances/{advance_id}/reversal"): "denial",
+    ("PUT", "/api/settings/payment-approval-limit"): "denial",
+    ("POST", "/api/payment-approvals/{approval_id}/approve"): "denial",
+    ("POST", "/api/payment-approvals/{approval_id}/reject"): "denial",
 }
 # OFF-02 (R67, Krum 09.11.2026): the offer writes refuse every non-finance role in all three
 # modes (require_money_write); in enforce the refusal is audited, like SEC-01's.

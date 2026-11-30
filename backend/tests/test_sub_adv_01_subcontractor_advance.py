@@ -859,8 +859,14 @@ def test_the_catalog_gives_the_advance_to_owner_and_accountant_only():
     holders = {r for r, acts in PERMISSION_MATRIX.items()
                if acts & SUBCONTRACTOR_ADVANCE_DEDUCTION_ACTIONS}
     assert holders == {"owner", "admin", "accountant"}            # as the payment (R14)
-    # Admin keeps every other action of its full set
-    assert PERMISSION_MATRIX["admin"] == frozenset(ACTIONS - SUBCONTRACTOR_ADVANCE_ACTIONS)
+    # Admin keeps every other action of its full set — П2 step 2: except the reversal of an
+    # advance, which has the advance's holders (R39)
+    from app.permissions.catalog import SUBCONTRACTOR_ADVANCE_REVERSE_ACTIONS
+    assert SUBCONTRACTOR_ADVANCE_REVERSE_ACTIONS == {"finance.subcontractor_advance_reversal.execute"}
+    holders = {r for r, acts in PERMISSION_MATRIX.items() if acts & SUBCONTRACTOR_ADVANCE_REVERSE_ACTIONS}
+    assert holders == {"owner", "accountant"}
+    assert PERMISSION_MATRIX["admin"] == frozenset(ACTIONS - SUBCONTRACTOR_ADVANCE_ACTIONS
+                                                   - SUBCONTRACTOR_ADVANCE_REVERSE_ACTIONS)
 
 
 def test_the_routes_check_the_role_before_any_read_and_take_the_key():
@@ -879,7 +885,9 @@ def test_the_routes_check_the_role_before_any_read_and_take_the_key():
     # validation before the first read; the ledger row before the package's advance total
     assert src.index("money_value(") < src.index("find_one(")
     # FG-114: the contract-value reservation is the FIRST write, before the ledger row
-    assert src.index("_reserve_advance(") < src.index("finance_payments.insert_one")
+    # (П2 step 2: the ledger row is written by the Payment Core, ``record_payment``)
+    assert src.index("_reserve_advance(") < src.index("payment_core.record_payment(")
+    assert "finance_payments.insert_one" not in src
     assert "ADVANCE_PACKAGE_VALUE_REQUIRED" in src
     assert "delete_one" not in inspect.getsource(s.deduct_advance_on_act)
 
