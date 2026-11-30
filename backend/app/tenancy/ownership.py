@@ -95,7 +95,10 @@ ORG_KEYED: Dict[str, str] = {
               "invoice_lines", "invoice_versions", "invoice_settings", "supplier_invoices",
               "invoice_line_allocation_versions",
               "ocr_invoice_intake", "historical_offer_rows", "historical_import_batches",
-              "sales"),
+              "sales",
+              # FIX-INV-01 (FLOW-008): a final invoice's offset of a paid proforma
+              # advance (not a payment; reversal record, append-only)
+              "advance_offsets"),
     **_family(FAMILY_PAYMENTS,
               "finance_payments", "payment_allocations", "financial_accounts",
               "cash_transactions", "advances", "payroll_runs", "payslips", "payroll_payments",
