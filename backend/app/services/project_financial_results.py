@@ -28,23 +28,17 @@ async def compute_financial_results(org_id: str, project_id: str) -> dict:
     # ══════════════════════════════════════════════════════════════
 
     # Cash in: actual payments received
-    invoices = await tenant.invoices.find(
-        {"org_id": org_id, "project_id": project_id, "direction": "Issued"},  # WH81-03: revenue = Issued only (a supplier invoice is a cost, not revenue)
-        {"_id": 0, "total": 1, "subtotal": 1, "paid_amount": 1, "status": 1},
-    ).to_list(500)
-    cash_in = round(sum(i.get("paid_amount") or 0 for i in invoices), 2)
-
-    # Invoice breakdown: invoiced vs paid vs unpaid vs overdue
-    today_str = _dt.now(_tz.utc).strftime("%Y-%m-%d")
-    total_invoiced = round(sum(i.get("total", 0) for i in invoices if i.get("status") not in ["Draft", "Cancelled"]), 2)
+    # FIX-PNL-02 (PARI-08; Р86, Р89, Р90): "получено" is read from the Payment ledger
+    # (FLOW-006: active payments through active allocations on issued documents) — a paid
+    # proforma advance in, a credit-note refund out; "фактурирано" = finals − credit notes,
+    # no proforma; "фактурирано, чака плащане" = invoiced, not yet received. One shared rule.
+    from app.services.revenue_documents import received_revenue
+    _rec = await received_revenue(tenant, org_id, [project_id])
+    cash_in = _rec["received_gross"]
+    total_invoiced = _rec["invoiced_gross"]
     total_paid = cash_in
-    total_unpaid = round(total_invoiced - total_paid, 2)
-    total_overdue = round(sum(
-        (i.get("total", 0) - (i.get("paid_amount") or 0))
-        for i in invoices
-        if i.get("status") not in ["Draft", "Cancelled", "Paid"]
-        and (i.get("due_date") or "9999") < today_str
-    ), 2)
+    total_unpaid = _rec["awaiting_payment_gross"]
+    total_overdue = _rec["overdue_gross"]
 
     # Cash out: actual payments made (payroll paid + supplier paid + contract paid)
     # Payroll: sum labor_cost from approved work_sessions (reported/operational)
@@ -89,6 +83,14 @@ async def compute_financial_results(org_id: str, project_id: str) -> dict:
                                                subcontractor_cost_recognized)
     paid_subcontractors = await subcontractor_cash_out(tenant, org_id, project_id)
     subcontractor_cost = await subcontractor_cost_recognized(tenant, org_id, project_id)
+    # FIX-PNL-01 (PARI-03 / SKLAD-03): a subcontractor's invoice line left the material
+    # figure; without a subcontractor package it is the subcontract cost (one rule). In the
+    # cash view it stays where it was read before (beside the material figure, which is
+    # itself not a payment — PARI-07 remainder, open).
+    from app.services.subcontract_cost import subcontract_invoice_fallback
+    _sub_inv = await subcontract_invoice_fallback(tenant, org_id, project_id, mat=_mat)
+    subcontractor_cost = round(subcontractor_cost + _sub_inv["counted"], 2)
+    paid_subcontractors = round(paid_subcontractors + _sub_inv["counted"], 2)
 
     # Contract payments (external workers)
     contract_docs = await tenant.contract_payments.find(
@@ -145,17 +147,13 @@ async def compute_financial_results(org_id: str, project_id: str) -> dict:
     # B) OPERATING RESULT
     # ══════════════════════════════════════════════════════════════
 
-    # Invoiced revenue (accrual): total of all non-draft/cancelled invoices
-    invoiced_revenue = round(sum(
-        (i.get("subtotal") if i.get("subtotal") is not None else i.get("total", 0)) for i in invoices
-        if i.get("status") in ["Sent", "Paid", "PartiallyPaid"]
-    ), 2)
+    # Invoiced revenue (accrual) — "фактурирано", its own column (not the revenue)
+    invoiced_revenue = _rec["invoiced_net"]
 
-    # Earned revenue (cash basis): only actual paid amounts
-    earned_revenue = round(sum(
-        (i.get("paid_amount") or 0) for i in invoices
-        if i.get("status") in ["Sent", "Paid", "PartiallyPaid"]
-    ), 2)
+    # Earned revenue (cash basis): only the money received (Р89), without VAT
+    # (FIX-PNL-01 / PARI-07: paid × subtotal / total), from the ledger (FIX-PNL-02).
+    earned_revenue = _rec["received_net"]
+    earned_revenue_gross = _rec["received_gross"]
     revenue_mode = "cash"
     if earned_revenue == 0 and invoiced_revenue > 0:
         warnings.append("Има фактурирани суми, но няма реални плащания — оперативен приход = 0")
@@ -194,11 +192,17 @@ async def compute_financial_results(org_id: str, project_id: str) -> dict:
 
     operating_result = {
         "earned_revenue": earned_revenue,
+        "earned_revenue_gross": earned_revenue_gross,   # FIX-PNL-01: с ДДС, for reference only
+        "vat_basis": "net",                              # FIX-PNL-01 (PARI-07): revenue and costs без ДДС
         "invoiced_revenue": invoiced_revenue,
+        "awaiting_payment_net": _rec["awaiting_payment_net"],    # FIX-PNL-02 (Р86)
+        "revenue_basis": _rec["revenue_basis"],
         "revenue_mode": revenue_mode,
         "direct_labor": direct_labor,
         "materials": paid_materials,
         "subcontractor_direct": subcontractor_cost,
+        "subcontract_invoice_cost": _sub_inv["counted"],        # FIX-PNL-01 (PARI-03)
+        "subcontract_invoice_excluded": _sub_inv["excluded"],
         "contract_direct": paid_contracts,
         "operating_cost": operating_cost,
         "operating_result": operating_result_val,
@@ -240,7 +244,9 @@ async def compute_financial_results(org_id: str, project_id: str) -> dict:
 
     # Subcontractor burden
     weights = config.get("burden_weights", DEFAULT_BURDEN_WEIGHTS)
-    sub_burden = round(subcontractor_cost * weights.get("subcontractor_company", 0.3), 2)
+    # FIX-PNL-01: the burden base stays the subcontract figure it was before (the invoice
+    # lines that moved from material to subcontract carried no burden; no rule changed)
+    sub_burden = round((subcontractor_cost - _sub_inv["counted"]) * weights.get("subcontractor_company", 0.3), 2)
     contract_burden = round(paid_contracts * weights.get("subcontractor_crew", 0.6), 2)
 
     fully_loaded_cost = round(

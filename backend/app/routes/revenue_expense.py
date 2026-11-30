@@ -452,15 +452,18 @@ async def get_project_profit_summary(
     ).to_list(100)
     earned_revenue = sum(a.get("subtotal", 0) for a in accepted_acts)
 
-    # R3: Billed (issued invoices)
+    # R3: Billed — FIX-PNL-02 (Р89): "фактурирано" = finals − credit notes, no proforma, без ДДС
     issued_invoices = await tenant.invoices.find(
         {"project_id": project_id, "org_id": org_id, "direction": "Issued", "status": {"$nin": ["Draft", "Cancelled"]}},
-        {"_id": 0, "subtotal": 1, "total": 1, "paid_amount": 1}
+        {"_id": 0, "id": 1}
     ).to_list(100)
-    billed_revenue = sum(i.get("subtotal", 0) or i.get("total", 0) for i in issued_invoices)
+    from app.services.revenue_documents import (received_revenue, REVENUE_LABEL,
+                                                INVOICED_LABEL, RECEIVED_LABEL)
+    _rec = await received_revenue(tenant, org_id, [project_id])
+    billed_revenue = _rec["invoiced_net"]
 
-    # R5: Collected
-    collected_revenue = sum(i.get("paid_amount", 0) for i in issued_invoices)
+    # R5: Collected — "получено" (FLOW-006 ledger, без ДДС; Р90) = THE revenue (Р89)
+    collected_revenue = _rec["received_net"]
 
     # ── EXPENSES ──
     # Material cost — 5C-C22: the ONE shared helper (canonical consumption
@@ -535,6 +538,11 @@ async def get_project_profit_summary(
         received_invoices = [i for i in received_invoices if i.get("id") not in _path_b]
         subcontract_cost = round(sum((await received_result(
             tenant, org_id, received_invoices, dest_type="project", ref_id=project_id)).values()), 2)
+        # FIX-PNL-01 (PARI-03 / SKLAD-03): the Subcontract-category `invoice_lines` that left
+        # the material cost are the subcontract cost here (no package) — once.
+        from app.services.subcontract_cost import subcontract_invoice_fallback
+        _sub_inv = await subcontract_invoice_fallback(tenant, org_id, project_id, mat=material_summary)
+        subcontract_cost = round(subcontract_cost + _sub_inv["counted"], 2)
 
     # Overhead: from allocations if exist
     # FG-89: the project's current OH-01 allocation — the single overhead source
@@ -545,11 +553,13 @@ async def get_project_profit_summary(
 
     # ── PROFIT ──
     total_cost = round(net_material_cost + labor_cost + subcontract_cost + overhead_cost, 2)
-    primary_revenue = earned_revenue if earned_revenue > 0 else contracted_revenue
+    # Р89 (Krum 14.11.2026): "приход" here is only the money received — the profit is
+    # получено − разходи (contracted / earned stay as their own columns, never revenue)
+    primary_revenue = collected_revenue
     gross_profit = round(primary_revenue - total_cost, 2)
     gross_margin = round(gross_profit / primary_revenue * 100, 1) if primary_revenue > 0 else 0
 
-    receivables = round(billed_revenue - collected_revenue, 2)
+    receivables = _rec["awaiting_payment_net"]   # "фактурирано, чака плащане" (Р86)
 
     # ── EXECUTION PACKAGES BREAKDOWN ──
     exec_pkgs = await tenant.execution_packages.find(
@@ -599,6 +609,9 @@ async def get_project_profit_summary(
             "billed": round(billed_revenue, 2),
             "collected": round(collected_revenue, 2),
             "receivables": receivables,
+            "billed_label": INVOICED_LABEL,
+            "collected_label": RECEIVED_LABEL,
+            "revenue_rule": _rec["revenue_basis"],
         },
 
         # SUB-ADV-01-B (FG-128): subcontractor advances given / deducted / remaining — cash and
@@ -626,7 +639,8 @@ async def get_project_profit_summary(
         "profit": {
             "gross_profit": gross_profit,
             "gross_margin_percent": gross_margin,
-            "revenue_basis": "earned" if earned_revenue > 0 else "contracted",
+            "revenue_basis": "received",          # Р89: получено − разходи
+            "revenue_label": REVENUE_LABEL,
         },
 
         "execution_packages": pkg_breakdown,

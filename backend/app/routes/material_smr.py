@@ -544,4 +544,6 @@ async def get_material_summary_for_project(org_id: str, project_id: str) -> dict
         "legacy_cost": cost["legacy_cost"],
         "legacy_excluded_cost": cost["legacy_excluded_cost"],
         "cutover_at": cost["cutover_at"],
+        # FIX-PNL-01 (PARI-03 / SKLAD-03) — subcontractor invoice lines, NOT in total_cost
+        "subcontract_invoice_cost": cost.get("subcontract_invoice_cost", 0.0),
     }

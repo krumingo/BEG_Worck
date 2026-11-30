@@ -332,9 +332,12 @@ async def get_project_net_profit(
     accepted_acts = await tenant.client_acts.find({"project_id": project_id, "org_id": org_id, "status": "Accepted"}, {"_id": 0, "subtotal": 1}).to_list(100)
     earned = sum(a.get("subtotal", 0) for a in accepted_acts)
 
-    invoices = await tenant.invoices.find({"project_id": project_id, "org_id": org_id, "direction": "Issued", "status": {"$nin": ["Draft", "Cancelled"]}}, {"_id": 0, "subtotal": 1, "paid_amount": 1}).to_list(100)
-    billed = sum(i.get("subtotal", 0) for i in invoices)
-    collected = sum(i.get("paid_amount", 0) for i in invoices)
+    # FIX-PNL-02 (PARI-08; Р86, Р89, Р90): "фактурирано" = finals − credit notes, no
+    # proforma; "получено" = the money received (FLOW-006 ledger), без ДДС — THE revenue
+    from app.services.revenue_documents import received_revenue, REVENUE_LABEL
+    _rec = await received_revenue(tenant, org_id, [project_id])
+    billed = _rec["invoiced_net"]
+    collected = _rec["received_net"]
 
     # Material
     from app.routes.material_smr import get_material_summary_for_project
@@ -351,6 +354,11 @@ async def get_project_net_profit(
     from app.routes.subcontractors import get_subcontract_metrics
     sub_metrics = await get_subcontract_metrics(org_id, project_id)
     sub_certified = sub_metrics.get("certified", 0) if sub_metrics.get("available") else 0
+    # FIX-PNL-01 (PARI-03 / SKLAD-03): a subcontractor's invoice line is no longer material;
+    # it is the subcontract cost only when the project has no subcontractor package.
+    from app.services.subcontract_cost import subcontract_invoice_fallback
+    _sub_inv = await subcontract_invoice_fallback(tenant, org_id, project_id, mat=mat_summary)
+    sub_certified = round(sub_certified + _sub_inv["counted"], 2)
 
     # Overhead
     # FG-89: the project's current OH-01 allocation — the single overhead source
@@ -365,8 +373,10 @@ async def get_project_net_profit(
 
     gross_cost = round(mat_cost + lab_cost + sub_certified, 2)
     total_cost = round(gross_cost + overhead, 2)
-    revenue_basis = earned if earned > 0 else contracted
-    basis_label = "earned" if earned > 0 else "contracted"
+    # Р89 (Krum 14.11.2026): "приход" = only what was received; contracted / earned stay
+    # as their own columns, never the revenue of the profit
+    revenue_basis = collected
+    basis_label = "received"
 
     gross_profit = round(revenue_basis - gross_cost, 2) if revenue_basis > 0 else None
     net_profit = round(revenue_basis - total_cost, 2) if revenue_basis > 0 else None
@@ -381,7 +391,7 @@ async def get_project_net_profit(
         "project_id": project_id,
         "project_code": project.get("code", ""), "project_name": project.get("name", ""),
         "currency": "EUR",
-        "revenue": {"contracted": round(contracted, 2), "earned": round(earned, 2), "billed": round(billed, 2), "collected": round(collected, 2), "receivables": round(billed - collected, 2), "basis": basis_label},
+        "revenue": {"contracted": round(contracted, 2), "earned": round(earned, 2), "billed": round(billed, 2), "collected": round(collected, 2), "receivables": _rec["awaiting_payment_net"], "awaiting_payment": _rec["awaiting_payment_net"], "basis": basis_label, "revenue_label": REVENUE_LABEL},
         "costs": {"material": round(mat_cost - mat_waste, 2), "waste": round(mat_waste, 2), "labor": lab_cost, "subcontract": round(sub_certified, 2), "gross_cost": gross_cost, "overhead": round(overhead, 2), "total_cost": total_cost,
                   **recalculating_fields(_oh["recalculating"])},  # FG-116 (R38)
         "profit": {

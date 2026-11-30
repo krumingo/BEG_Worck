@@ -48,6 +48,7 @@ import {
 } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import SmartAutocomplete from "@/components/common/SmartAutocomplete";
+import AdvanceOffsetPanel from "@/components/AdvanceOffsetPanel";
 
 const STATUS_COLORS = {
   Draft: "bg-gray-500/20 text-gray-400 border-gray-500/30",
@@ -778,6 +779,13 @@ export default function InvoiceEditorPage() {
               disabled={locked} className="bg-background min-h-[80px]" data-testid="notes-textarea" />
           </div>
 
+          {/* FIX-INV-01: „прихвани аванс“ — a paid proforma advance offset against this final invoice */}
+          {!isNew && invoice && invoice.status !== "Draft" && invoice.direction === "Issued"
+            && (invoice.kind || "Invoice") === "Invoice" && (
+            <AdvanceOffsetPanel invoiceId={invoiceId} currency={currency} canManage={canManage}
+              onChanged={fetchData} />
+          )}
+
           {/* Payment History */}
           {!isNew && invoice && invoice.status !== "Draft" && (
             <div className="rounded-xl border border-border bg-card overflow-hidden" data-testid="payment-history-panel">
@@ -891,6 +899,17 @@ export default function InvoiceEditorPage() {
                         {formatCurrency(invoice.paid_amount || 0, currency)}
                       </span>
                     </div>
+                    {(invoice.advance_offset_amount || 0) > 0 && (
+                      <div className="flex justify-between text-sm" data-testid="sidebar-advance-offset">
+                        <span className="text-muted-foreground flex items-center gap-1.5">
+                          <CheckCircle2 className="w-3.5 h-3.5 text-sky-400" />
+                          Прихванат аванс
+                        </span>
+                        <span className="font-mono text-sky-400 font-medium">
+                          {formatCurrency(invoice.advance_offset_amount || 0, currency)}
+                        </span>
+                      </div>
+                    )}
                     <div className="flex justify-between text-sm">
                       <span className="text-muted-foreground flex items-center gap-1.5">
                         <AlertCircle className="w-3.5 h-3.5 text-amber-400" />

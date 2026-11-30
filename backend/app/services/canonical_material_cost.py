@@ -379,7 +379,29 @@ async def project_invoice_lines(tenant, org_id: str, project_id: str) -> List[di
         tenant, org_id, project_id,
         {"id": 1, "line_total_ex_vat": 1, "description": 1, "unit": 1,
          "qty": 1, "created_at": 1, "invoice_id": 1, "allocations": 1,
-         "allocation_type": 1, "allocation_ref_id": 1})
+         "allocation_type": 1, "allocation_ref_id": 1,
+         # FIX-PNL-01 (PARI-03 / SKLAD-03): the line's kind decides whether
+         # it is material (Path B) or a subcontractor's invoice line.
+         "cost_category": 1})
+
+
+# FIX-PNL-01 (PARI-03 / SKLAD-03; CLAUDE.md §7 „a cost is recognised once",
+# FLOW-020 „only direct materials … are compared with the material budget",
+# FLOW-021 the subcontractor cost is the package / act): a supplier invoice
+# line whose ``cost_category`` is ``Subcontract`` is the invoice of a
+# subcontractor. It is NOT project material cost. It is kept apart
+# (``subcontract_invoice_cost`` / ``subcontract_invoice_lines``) and the
+# subcontract readers decide, by ONE rule
+# (``subcontract_cost.subcontract_invoice_fallback``), whether it is the
+# project's subcontract cost (only when the project has no subcontractor
+# package — then the invoice is the only record of that cost) or already
+# inside the package / act / payment figure. Every other category (Materials,
+# Labor, Other, none) is read exactly as before (Р107 debt unchanged).
+SUBCONTRACT_COST_CATEGORY = "Subcontract"
+
+
+def is_subcontract_line(line: dict) -> bool:
+    return (line or {}).get("cost_category") == SUBCONTRACT_COST_CATEGORY
 
 
 async def project_input_vat(tenant, org_id: str, project_id: str) -> float:
@@ -835,6 +857,8 @@ async def project_material_cost(tenant, org_id: str, project_id: str) -> Dict[st
     links = await ledger_invoice_line_links(
         tenant, org_id, [r.get("id") for r in inv_rows if r.get("id")])
     invoice_cost = invoice_linked_excluded = invoice_path_a = 0.0
+    subcontract_invoice_cost = 0.0
+    subcontract_invoice_lines: List[dict] = []
     path_b_warnings: List[dict] = []
     counted_invoice: List[dict] = []
     for il in inv_rows:
@@ -855,7 +879,6 @@ async def project_material_cost(tenant, org_id: str, project_id: str) -> Dict[st
         value = split["counted_value"]
         if value <= 0:
             continue
-        invoice_cost += value
         at = _moment(il.get("created_at"))
         line = {
             "source": "invoice", "kind": "invoice_line", "waste": False,
@@ -865,6 +888,13 @@ async def project_material_cost(tenant, org_id: str, project_id: str) -> Dict[st
             "package_id": None, "at": at, "period": period_of(at),
             "ref": il.get("id"), "link": split["link"],
         }
+        if is_subcontract_line(il):
+            # FIX-PNL-01 — not material; the subcontract readers decide.
+            subcontract_invoice_cost += value
+            subcontract_invoice_lines.append(dict(
+                line, kind="subcontract_invoice_line", invoice_id=il.get("invoice_id")))
+            continue
+        invoice_cost += value
         lines.append(line)
         counted_invoice.append(line)
 
@@ -964,6 +994,12 @@ async def project_material_cost(tenant, org_id: str, project_id: str) -> Dict[st
         # 5C-C26 — selected lines' quantity allocated elsewhere (warehouse →
         # Path A, cost at ACCEPT; client); never project cost here.
         "invoice_path_a_cost": round(invoice_path_a, 2),
+        # FIX-PNL-01 (PARI-03 / SKLAD-03) — Subcontract-category lines
+        # allocated to the project: NOT in total_cost (not material); the
+        # subcontract readers take them through
+        # ``subcontract_cost.subcontract_invoice_fallback``.
+        "subcontract_invoice_cost": round(subcontract_invoice_cost, 2),
+        "subcontract_invoice_lines": subcontract_invoice_lines,
         # 5C-C26l Addendum L (FG-108) — the over-linked part of direct deliveries.
         "over_link_excluded_cost": round(over_link_excluded, 2),
         "path_b_rule": PATH_B_RULE,
@@ -1054,7 +1090,9 @@ def cost_basis(cost: Dict[str, Any]) -> Dict[str, Any]:
             "invoice_linked_excluded_cost", "allocated_cost",
             # 5C-C26 (FG-17 per D-04)
             "invoice_path_a_cost", "path_b_rule", "path_b_warnings",
-            "unallocated_cost", "consumed_value")
+            "unallocated_cost", "consumed_value",
+            # FIX-PNL-01 — the subcontractor's invoice lines kept out of material
+            "subcontract_invoice_cost")
     return {k: cost.get(k) for k in keys}
 
 
