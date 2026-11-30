@@ -1869,6 +1869,13 @@ class CommandService:
             if inp.idempotency_key and row.get("idempotency_key") == inp.idempotency_key:
                 return        # a replay of this very delivery — idempotency answers
             delivered += Decimal(str(row.get("quantity") or "0"))
+        # FIX-WH-02 (Р126): site receipts the office linked to this line for
+        # this project are deliveries of it too.
+        from app.services.site_receipt_match import resolution_links
+        for head in (await resolution_links(tenant, inp.tenant_id, [inp.invoice_line_id],
+                                            session=session)).get(inp.invoice_line_id) or []:
+            if head.get("project_id") == inp.project_id:
+                delivered += Decimal(str(head.get("quantity") or "0"))
         if delivered + Decimal(str(inp.quantity)) > allocated:
             raise InvoiceLineProjectMismatchError(
                 "the delivery exceeds the invoice line's allocation to the project",
@@ -1975,6 +1982,11 @@ class CommandService:
                 return        # a replay of this very receipt — idempotency answers
             if unit == "" or _norm_unit(row.get("unit")) in ("", unit):
                 linked += Decimal(str(row.get("quantity") or "0"))
+        # FIX-WH-02 (Р126): site receipts the office linked to this line
+        # (current resolutions) cover the same lot.
+        from app.services.site_receipt_match import resolution_linked_qty
+        linked += Decimal(str(await resolution_linked_qty(
+            tenant, inp.invoice_line_id, session=session)))
         context = {"invoice_line_id": inp.invoice_line_id,
                    "line_qty": None if line_qty is None else str(line_qty),
                    "line_unit": line.get("unit"), "linked": str(linked),

@@ -60,6 +60,20 @@ receipt of the same line (``invoice_line_id``) is the same lot: the canon
 wins for the quantity it covers (``invoice_linked_excluded_cost``); an
 overlap the data cannot prove is warned, never silently changed. Full rule:
 ``path_b_split``. The P&L no longer takes ``max(invoice, warehouse)``.
+
+FIX-WH-02 — Р128 (Крум 29.11.2026, „на обект каквото и да дойде — НЕ СЕ ПИШЕ
+ЗА РАЗХОД — сигнализира се към офиса, че е дошло количество, към което трябва
+да се закачи от документ цена"): a SITE receipt (``receive_from_supplier_to_
+project``, direct delivery on the object) records QUANTITY ONLY. Its value —
+and every part of a later movement whose FIFO layers come from it (a transfer,
+a return, a consumption, a write-off) — is 0 in project cost, linked or not,
+new or legacy (``site_receipt_origin_values``). Project material cost comes
+only from a document: an invoice line allocated to the project (Path B) or a
+warehouse issue valued by the documented warehouse acceptance (FIFO, Р17,
+Р32 unchanged). A site receipt therefore never „covers" an invoice line. The
+office signal „дошло е количество, закачи цена от документ" is
+``site_receipt_match``. Р130: our goods always get a price from a document;
+the only zero-cost decision is „материал на възложителя" (client-supplied).
 """
 from __future__ import annotations
 
@@ -81,6 +95,11 @@ WASTE_KINDS: Tuple[str, ...] = ("write_off",)
 WASTE_LABEL = "фира"
 
 PROJECT_LOCATION_TYPES = ("project", "subproject")
+
+# FIX-WH-02 — Р128: a site receipt is quantity only.
+SITE_RECEIPT_ACTION = "receive_from_supplier_to_project"
+R128_RULE = "R128_site_receipt_quantity_only"
+SITE_RECEIPT_PENDING_LABEL = "чака цена от документ"
 
 
 def _f(value: Any) -> Optional[float]:
@@ -222,13 +241,13 @@ async def project_cost_rows(tenant, org_id: str, project_id: str) -> List[dict]:
 #      stale deprecated ``allocation_type=project`` on a line whose
 #      ``allocations[]`` says otherwise is NOT Path B (``/allocate`` replaces
 #      ``allocations[]`` only).
-#   2. PROVEN LINK — a canonical supplier receipt (``receive_from_supplier``
-#      to a warehouse, ``receive_from_supplier_to_project``) whose
-#      ``invoice_line_id`` is L. That receipt is the lot of L; the warehouse
-#      (canonical) side wins and L counts only for the quantity no receipt
-#      covers:
-#        covered(P) = direct receipts of L to P
-#                   + receipts of L into a warehouse beyond L's own
+#   2. PROVEN LINK — a canonical supplier receipt into a WAREHOUSE
+#      (``receive_from_supplier``) whose ``invoice_line_id`` is L. That
+#      receipt is the lot of L; the warehouse (canonical) side wins and L
+#      counts only for the quantity no receipt covers. FIX-WH-02 / Р128: a
+#      SITE receipt (``receive_from_supplier_to_project``) is quantity only
+#      and never covers — L is the cost of that lot, linked or not:
+#        covered(P) = receipts of L into a warehouse beyond L's own
 #                     warehouse allocation (goods L allocated to projects but
 #                     that physically went through the warehouse) — only
 #                     when P is L's ONLY project allocation;
@@ -238,7 +257,7 @@ async def project_cost_rows(tenant, org_id: str, project_id: str) -> List[dict]:
 #      link but not the quantity: the whole P part goes through the canon.
 #      Quantities are compared only when L's unit equals the receipts'
 #      unit; otherwise (or when L has no qty) the link wins for the whole P
-#      part. No link → the two records are different lots and are summed.
+#      part. No link → L counts; a site receipt adds nothing (Р128).
 #   3. NO PROVABLE LINK where an overlap is possible — the line stays
 #      counted (no silent change of the sum) and an integrity warning is
 #      raised (``path_b_warnings``; shown by GET
@@ -496,16 +515,6 @@ def path_b_split(line: dict, project_id: str, links: List[dict]) -> Dict[str, An
                 "counted_qty": alloc_qty if counted_qty is None else counted_qty,
                 "warning": warning, "link": link}
 
-    if not links:
-        return _out(alloc_value)                     # different lot: summed
-    receipts = [r for r in links if r.get("action") in PATH_B_RECEIPT_ACTIONS]
-    line_unit = _norm_unit(line.get("unit"))
-    comparable = (unit_known and receipts
-                  and all(_norm_unit(r.get("unit")) == line_unit for r in receipts))
-    if not comparable:
-        # Proven link, quantity not comparable: the canon wins the whole part.
-        return _out(0.0, "PATH_B_LINK_QTY_UNVERIFIED", "proven", 0.0)
-
     def _is_to(row, pid):
         dst = row.get("destination") or {}
         if dst.get("location_type") == "project":
@@ -517,13 +526,37 @@ def path_b_split(line: dict, project_id: str, links: List[dict]) -> Dict[str, An
             return row.get("project_id") == pid
         return False
 
-    direct_to_me = sum(_f(r.get("quantity")) or 0.0 for r in receipts
-                       if r.get("action") == "receive_from_supplier_to_project"
-                       and _is_to(r, project_id))
+    # FIX-WH-02 — Р128: a site receipt (direct delivery) is quantity only, so
+    # it never covers the line — the document (this line) is the cost. A
+    # delivery of L into ANOTHER project beyond that project's allocation of L
+    # is still warned (5C-C26l, PATH_B_LINK_PROJECT_CONFLICT); the lot is
+    # costed where the line is allocated.
+    site = [r for r in links if r.get("action") == SITE_RECEIPT_ACTION]
+    links = [r for r in links if r.get("action") != SITE_RECEIPT_ACTION]
+    to_other: Dict[Any, float] = {}
+    for r in site:
+        if not _is_to(r, project_id):
+            q = r.get("project_id") or (r.get("destination") or {}).get("location_id")
+            to_other[q] = to_other.get(q, 0.0) + (_f(r.get("quantity")) or 0.0)
+    conflict = any(
+        qty - sum(a["qty"] or 0.0 for a in proj_allocs if a["ref_id"] == q) > 1e-9
+        for q, qty in to_other.items())
+    conflict_code = "PATH_B_LINK_PROJECT_CONFLICT" if conflict else None
+    if not links:
+        return _out(alloc_value, conflict_code,
+                    "site_receipt" if site else "none")   # the document counts
+    receipts = [r for r in links if r.get("action") in PATH_B_RECEIPT_ACTIONS]
+    line_unit = _norm_unit(line.get("unit"))
+    comparable = (unit_known and receipts
+                  and all(_norm_unit(r.get("unit")) == line_unit for r in receipts))
+    if not comparable:
+        # Proven link, quantity not comparable: the canon wins the whole part.
+        return _out(0.0, "PATH_B_LINK_QTY_UNVERIFIED", "proven", 0.0)
+
     to_warehouse = sum(_f(r.get("quantity")) or 0.0 for r in receipts
                        if r.get("action") == "receive_from_supplier")
     excess = max(to_warehouse - wh_alloc, 0.0)
-    covered = direct_to_me
+    covered = 0.0
     warning = None
     only_me = all(a["ref_id"] == project_id for a in proj_allocs)
     if excess > 0:
@@ -531,25 +564,7 @@ def path_b_split(line: dict, project_id: str, links: List[dict]) -> Dict[str, An
             covered += excess
         else:
             warning = "PATH_B_LINK_AMBIGUOUS"
-    # 5C-C26l — Codex F-55-C26-02 (legacy data, D-04): direct deliveries of L
-    # into ANOTHER project Q beyond Q's own allocation of L are the lot L
-    # allocated here — counted once, on the canonical destination Q. When this
-    # project is L's only project allocation the covered quantity leaves its
-    # Path B; otherwise which project's part went to Q is not in the data. In
-    # both cases PATH_B_LINK_PROJECT_CONFLICT is raised (and on Q, see
-    # project_link_conflicts). New deliveries like this are refused (422).
-    to_other: Dict[Any, float] = {}
-    for r in receipts:
-        if r.get("action") == "receive_from_supplier_to_project" and not _is_to(r, project_id):
-            q = r.get("project_id") or (r.get("destination") or {}).get("location_id")
-            to_other[q] = to_other.get(q, 0.0) + (_f(r.get("quantity")) or 0.0)
-    excess_other = sum(
-        max(qty - sum(a["qty"] or 0.0 for a in proj_allocs if a["ref_id"] == q), 0.0)
-        for q, qty in to_other.items())
-    if excess_other > 0:
-        if only_me:
-            covered += excess_other
-        warning = "PATH_B_LINK_PROJECT_CONFLICT"
+    warning = conflict_code or warning
     covered = min(covered, alloc_qty)
     uncovered = alloc_qty - covered
     return _out(uncovered * unit_price, warning,
@@ -653,18 +668,10 @@ async def project_over_link_exclusions(tenant, org_id: str, project_id: str):
         over = over_linked_lines(line, links.get(line["id"], []))
         if not over:
             continue
+        # FIX-WH-02 — Р128: the direct deliveries carry no cost, the line
+        # counts once by itself; the over-link stays a warning, no exclusion
+        # line is needed (it would make the cost negative).
         mine = [e for e in over["exclusions"] if e["row"].get("project_id") == project_id]
-        for e in mine:
-            r = e["row"]
-            at = canonical_moment(r)
-            exclusions.append({
-                "source": "dq_correction", "kind": "over_link_exclusion", "waste": False,
-                "value": -round(e["qty"] * _row_unit_value(r), 4), "qty": -e["qty"],
-                "item_id": None, "unit": r.get("unit"),
-                "material_name": line.get("description") or "", "package_id": None,
-                "at": at, "period": period_of(at), "ref": line["id"],
-                "movement_id": r.get("movement_id"),
-            })
         warnings.append({
             "code": "PATH_B_LINK_OVER_LINE", "project_id": project_id,
             "invoice_line_id": line["id"], "invoice_id": line.get("invoice_id"),
@@ -752,6 +759,86 @@ def period_of(moment: Optional[datetime]) -> Optional[str]:
     return moment.strftime("%Y-%m") if moment else None
 
 
+async def site_receipt_origin_values(tenant, org_id: str,
+                                     movement_ids: Iterable[str]) -> Dict[str, float]:
+    """FIX-WH-02 — Р128: per movement, the value of its FIFO layers that come
+    from a SITE receipt (``receive_from_supplier_to_project``), followed
+    through every acceptance (an acceptance re-opens the dispatched layers,
+    ``fifo.inbound_layer_parts``: part ``n`` = its ``layer_allocations[n-1]``).
+    A site receipt itself → its whole value. That value is NOT project cost
+    (quantity only); a warehouse lot (Р32 price, Р17 FIFO) stays valued."""
+    ledger: Dict[str, dict] = {}
+    asked: set = set()
+    todo = {m for m in movement_ids if m}
+    while todo:
+        asked |= todo
+        cursor = tenant.warehouse_transactions.find(
+            {"org_id": org_id, "movement_id": {"$in": sorted(todo)}},
+            {"_id": 0, "movement_id": 1, "action": 1, "quantity": 1, "unit_value": 1,
+             "total_value": 1, "layer_allocations": 1})
+        found = [r async for r in cursor]
+        todo = set()
+        for r in found:
+            ledger[r["movement_id"]] = r
+            for a in r.get("layer_allocations") or []:
+                src = a.get("source_movement_id")
+                if src and src not in asked:
+                    todo.add(src)
+
+    memo: Dict[Tuple[str, int], bool] = {}
+
+    def from_site(mid: str, part: int, depth: int = 0) -> bool:
+        key = (mid, part)
+        if key in memo:
+            return memo[key]
+        memo[key] = False                                   # cycle guard
+        row = ledger.get(mid)
+        out = False
+        if row is not None and depth < 64:
+            if row.get("action") == SITE_RECEIPT_ACTION:
+                out = True
+            else:
+                allocs = row.get("layer_allocations") or []
+                if 1 <= part <= len(allocs):
+                    a = allocs[part - 1]
+                    out = from_site(str(a.get("source_movement_id")),
+                                    int(a.get("layer_sequence") or 1), depth + 1)
+        memo[key] = out
+        return out
+
+    out: Dict[str, float] = {}
+    for mid in {m for m in movement_ids if m}:
+        row = ledger.get(mid)
+        if row is None:
+            continue
+        allocs = row.get("layer_allocations") or []
+        if row.get("action") == SITE_RECEIPT_ACTION:
+            total = _f(row.get("total_value"))
+            if total is None and allocs:
+                total = sum((_f(a.get("quantity")) or 0.0) * (_f(a.get("unit_value")) or 0.0)
+                            for a in allocs)
+            if total is None:
+                total = (_f(row.get("quantity")) or 0.0) * (_f(row.get("unit_value")) or 0.0)
+            out[mid] = abs(total)
+            continue
+        v = sum((_f(a.get("quantity")) or 0.0) * (_f(a.get("unit_value")) or 0.0)
+                for a in allocs
+                if from_site(str(a.get("source_movement_id")), int(a.get("layer_sequence") or 1)))
+        if v:
+            out[mid] = v
+    return out
+
+
+def _without_site_value(value: Optional[float], site_value: float) -> Optional[float]:
+    """Р128 — the row's value minus the part from site receipts (same sign)."""
+    if value is None or not site_value:
+        return value
+    rest = abs(value) - site_value
+    if rest <= 1e-6:
+        return 0.0
+    return round(rest if value >= 0 else -rest, 4)
+
+
 async def project_material_cost(tenant, org_id: str, project_id: str) -> Dict[str, Any]:
     """THE project material cost (5C-C22, 5C-C25/Р17): one helper for every
     finance report — project, package and period.
@@ -779,6 +866,10 @@ async def project_material_cost(tenant, org_id: str, project_id: str) -> Dict[st
     package_lines: List[dict] = []
     accepted_cost = returned_cost = 0.0
     consumed_value = 0.0
+    # FIX-WH-02 — Р128: the site-receipt part of every row is not cost.
+    site_values = await site_receipt_origin_values(
+        tenant, org_id, [r.get("movement_id") for r in rows])
+    site_receipt_qty = 0.0
     for row in rows:
         at = canonical_moment(row)
         kind = row.get("movement_kind")
@@ -793,17 +884,27 @@ async def project_material_cost(tenant, org_id: str, project_id: str) -> Dict[st
             # 5C-C23 F-15 — shown by the „Материални отклонения" card.
             "movement_id": row.get("movement_id"), "reason": row.get("reason"),
         }
+        site_value = site_values.get(row.get("movement_id"), 0.0)
         if kind in COST_KINDS:
-            value = _f(row.get("total_value"))
+            value = _without_site_value(_f(row.get("total_value")), site_value)
+            direct = bool(row.get("direct_delivery"))
+            extra = {}
+            if direct:
+                # Р128: quantity only — the price comes from a document.
+                extra = {"quantity_only": True, "rule": R128_RULE}
+                value = 0.0
+                site_receipt_qty += common["qty"]
+            elif site_value:
+                extra = {"site_receipt_part_excluded": True, "rule": R128_RULE}
             lines.append(dict(common, waste=False, value=value, package_id=None,
-                              direct_delivery=bool(row.get("direct_delivery"))))
+                              direct_delivery=direct, **extra))
             if value is not None:
                 if value >= 0:
                     accepted_cost += value
                 else:
                     returned_cost += -value
             continue
-        value = _f(row.get("movement_value"))
+        value = _without_site_value(_f(row.get("movement_value")), site_value)
         package_id = resolve_execution_package(row, by_item, by_name)
         if kind in WASTE_KINDS:
             # Р10 „фира": a reclassification inside the accepted cost.
@@ -861,8 +962,11 @@ async def project_material_cost(tenant, org_id: str, project_id: str) -> Dict[st
     subcontract_invoice_lines: List[dict] = []
     path_b_warnings: List[dict] = []
     counted_invoice: List[dict] = []
+    splits: Dict[str, dict] = {}
     for il in inv_rows:
         split = path_b_split(il, project_id, links.get(il.get("id"), []))
+        if il.get("id"):
+            splits[il["id"]] = split
         invoice_linked_excluded += split["covered_value"]
         invoice_path_a += split["path_a_value"]
         if split["warning"]:
@@ -897,6 +1001,19 @@ async def project_material_cost(tenant, org_id: str, project_id: str) -> Dict[st
         invoice_cost += value
         lines.append(line)
         counted_invoice.append(line)
+
+    # FIX-WH-02 — Р126/Р128: the office signal for every site receipt
+    # (quantity, item, project — no price): „чака цена от документ" until the
+    # office links a document (invoice line / warehouse issue) or marks it
+    # „материал на възложителя" (Р130, 0 €; „друго обяснение" removed — a
+    # legacy one is open again).
+    # Read-only state, no cost line (the receipt is 0 above).
+    from app.services.site_receipt_match import receipts_state
+    signal = await receipts_state(tenant, org_id, project_id, inv_rows, splits)
+    pending_ids = set(signal["pending_movement_ids"])
+    for ln in lines:
+        if ln.get("quantity_only") and ln.get("movement_id") in pending_ids:
+            ln["status_label"] = SITE_RECEIPT_PENDING_LABEL
 
     # 5C-C26l (F-55-C26-02) — the destination side of a cross-project link.
     seen_conflicts = {(w["code"], w.get("invoice_line_id")) for w in path_b_warnings}
@@ -1002,6 +1119,12 @@ async def project_material_cost(tenant, org_id: str, project_id: str) -> Dict[st
         "subcontract_invoice_lines": subcontract_invoice_lines,
         # 5C-C26l Addendum L (FG-108) — the over-linked part of direct deliveries.
         "over_link_excluded_cost": round(over_link_excluded, 2),
+        # FIX-WH-02 (Р128) — site receipts are quantity only (0 here); the
+        # office signal per unlinked receipt („чака цена от документ").
+        "site_receipt_rule": R128_RULE,
+        "site_receipt_qty": round(site_receipt_qty, 4),
+        "site_receipt_pending_label": SITE_RECEIPT_PENDING_LABEL,
+        "site_receipts": signal["receipts"],
         "path_b_rule": PATH_B_RULE,
         "path_b_warnings": path_b_warnings,
         "allocated_cost": round(allocated, 2),

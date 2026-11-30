@@ -71,7 +71,12 @@ async def first_linked_movement(tenant, line_id: str, *, session=None) -> Option
     row = await tenant.warehouse_transactions.find_one(
         {"action": {"$exists": True}, "invoice_line_id": line_id},
         {"_id": 0, "movement_id": 1}, session=session)
-    return (row.get("movement_id") or "linked") if row else None
+    if row:
+        return row.get("movement_id") or "linked"
+    # FIX-WH-02 (Р126): a site receipt the office linked to the line (a
+    # current resolution) is a link too — the lot is costed by the line.
+    from app.services.site_receipt_match import first_resolution_link
+    return await first_resolution_link(tenant, line_id, session=session)
 
 
 def _transactions_unsupported(exc: Exception) -> bool:

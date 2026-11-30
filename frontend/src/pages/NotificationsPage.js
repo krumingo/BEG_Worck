@@ -74,6 +74,8 @@ export default function NotificationsPage() {
           {notifications.map((n) => {
             const isMissAtt = n.type === "MissingAttendance";
             const isCalibration = n.type === "ai_calibration_ready";
+            // FIX-WH-02 (Р126): site receipt ↔ invoice items open the matching screen.
+            const isMaterialMatch = typeof n.type === "string" && n.type.startsWith("material_");
             const Icon = isCalibration ? Sparkles : isMissAtt ? CalendarCheck : FileText;
             const iconColor = isCalibration ? "text-violet-400" : isMissAtt ? "text-amber-400" : "text-blue-400";
             const bgColor = isCalibration ? "bg-violet-500/10 border-violet-500/20" : isMissAtt ? "bg-amber-500/10 border-amber-500/20" : "bg-blue-500/10 border-blue-500/20";
@@ -97,7 +99,11 @@ export default function NotificationsPage() {
                   </div>
                   <p className="text-sm text-muted-foreground mb-2">{n.message}</p>
                   <div className="flex items-center gap-2">
-                    {isCalibration ? (
+                    {isMaterialMatch ? (
+                      <Button size="sm" variant="outline" onClick={() => navigate("/material-matching")} data-testid={`cta-material-matching-${n.id}`}>
+                        Отвори <ArrowRight className="w-3.5 h-3.5 ml-1" />
+                      </Button>
+                    ) : isCalibration ? (
                       <Button size="sm" variant="outline" onClick={() => navigate("/ai-calibration")} className="border-violet-500/30 text-violet-400" data-testid={`cta-calibration-${n.id}`}>
                         Отвори калибрация <ArrowRight className="w-3.5 h-3.5 ml-1" />
                       </Button>

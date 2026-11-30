@@ -472,6 +472,10 @@ def test_every_guarded_route_carries_its_action_first_and_no_other_route_does():
     # П2 step 2 (Р117–Р119): reversals + the second person — tests/test_p2_02_*.py
     from tests.test_p2_02_subcontractor_payment_core import P2S2_WRITE_ROUTES
     c02 |= set(P2S2_WRITE_ROUTES)
+    # FIX-WH-02 (Р126): the office inbox / resolution — checked in
+    # tests/test_fix_wh_02_routes_permissions.py
+    from app.routes.site_receipt_match import R126_ROUTES
+    c02 |= set(R126_ROUTES)
     found = {}
     for route in _routes():
         calls = [d.call for d in route.dependant.dependencies]

@@ -255,6 +255,16 @@ async def post_movement(
         raise HTTPException(status_code=400, detail={"error_code": "BAD_REQUEST",
                                                      "message": str(exc)})
 
+    if (inp.action == CanonicalAction.RECEIVE_FROM_SUPPLIER_TO_PROJECT
+            and not inp.invoice_line_id and not result.replay):
+        # FIX-WH-02 (Р126 (а)) — push to the office „търси се фактура"; the
+        # inbox itself is computed from the ledger, this is only the push.
+        from app.services.site_receipt_match import after_site_receipt
+        try:
+            await after_site_receipt(tenant, result.movement_id)
+        except Exception:                      # noqa: BLE001 — push only
+            import logging
+            logging.getLogger("r126").exception("site receipt notification failed")
     return await _response(ctx, result)
 
 

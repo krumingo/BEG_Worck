@@ -37,11 +37,15 @@ async def _numbers(run):
 
 @pytest.mark.parametrize("case,qty,linked,total,invoice,excluded", [
     # Codex's reproduction: L 10@10 to P; 10@10 into S with invoice_line_id=L.
-    ("linked_full", "10", True, 100.0, 0.0, 100.0),
-    # Partial: only 4 of L came through the canon into S; 6 stay Path B.
-    ("linked_partial", "4", True, 100.0, 60.0, 40.0),
-    # No link: two different lots, summed (FG-17).
-    ("unlinked", "10", False, 200.0, 100.0, 0.0),
+    # FIX-WH-02 / Р128: the site receipt is quantity only, L is the cost
+    # (was: invoice 0, excluded 100 — the receipt counted).
+    ("linked_full", "10", True, 100.0, 100.0, 0.0),
+    # Partial: 4 of L delivered into S — still L only (was 60 / 40).
+    ("linked_partial", "4", True, 100.0, 100.0, 0.0),
+    # No link: FIX-WH-02 / Р128 (Крум 29.11.2026, replaces „two different
+    # lots, summed" of 5C-C26, was 200): a site receipt is quantity only —
+    # it counts 0, the total is the invoice only → 100.
+    ("unlinked", "10", False, 100.0, 100.0, 0.0),
 ])
 @pytest.mark.parametrize("subproject", [True, False])
 async def test_f55_c26_01_direct_delivery_into_a_subproject_counts_once(

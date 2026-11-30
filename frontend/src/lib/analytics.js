@@ -35,7 +35,7 @@ export const ROUTE_TEMPLATES = [
   "/offers/review/:reviewToken", "/projects", "/projects/:projectId", "/projects/:projectId/financial",
   "/projects/:projectId/novo-smr", "/projects/:projectId/operations", "/projects/:projectId/progress",
   "/projects/:projectId/smr-analysis/:analysisId", "/sites", "/sites/:siteId", "/my-day", "/attendance-history",
-  "/my-payslips", "/tech", "/tech/tools", "/tech/my-money", "/s/:qrId", "/notifications", "/site-attendance",
+  "/my-payslips", "/tech", "/tech/tools", "/tech/my-money", "/s/:qrId", "/notifications", "/material-matching", "/site-attendance",
   "/work-reports/new", "/work-reports/:reportId", "/review-reports", "/reports", "/reports/finance-details", "/reminders",
   "/offers", "/offers/new", "/offers/:offerId", "/historical-offers", "/activity-catalog", "/employees",
   "/employees/:userId", "/brigades", "/advances", "/pay-runs", "/finance", "/finance/accounts", "/finance/analysis",
