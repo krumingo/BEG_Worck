@@ -97,6 +97,18 @@ async def _p_cost(db, run, want):
         assert (await run.cost(PROJECT))["total_cost"] == pytest.approx(want), i
 
 
+async def _p_cost_draft_then_official(db, run, draft, official):
+    """PR 3 — FIX-MAT-02 (Р99) x FIX-WH-02 (Р128): P live + rebuild x2 while L's
+    invoice is Draft (L is no cost yet; a direct delivery is quantity only, so
+    only the warehouse path counts), then once it is officially entered (Sent:
+    L counts for the quantity the warehouse path does not cover). The invoice
+    goes back to Draft afterwards (the suite's line writes need it)."""
+    await _p_cost(db, run, draft)
+    await db["invoices"].update_one({"id": "inv-c26", "org_id": T}, {"$set": {"status": "Sent"}})
+    await _p_cost(db, run, official)
+    await db["invoices"].update_one({"id": "inv-c26", "org_id": T}, {"$set": {"status": "Draft"}})
+
+
 # ═══════════════════════════ FG-108 — refused up front ═══════════════════════════
 
 @pytest.mark.parametrize("mode", MODES)
@@ -127,7 +139,7 @@ async def test_fg108_partial_paths_sum_to_the_line(
     await svc.execute(_ctx(mode, "Owner"), db, run.coll, _receipt(PRJ, "4"))
     with pytest.raises(InvoiceLineQuantityExceededError):
         await svc.execute(_ctx(mode, "Owner"), db, run.coll, _receipt(PRJ, "1"))
-    await _p_cost(db, run, 100.0)
+    await _p_cost_draft_then_official(db, run, 60.0, 100.0)    # PR 3: Р99 x Р128
 
 
 @pytest.mark.parametrize("rep", range(10))
@@ -150,7 +162,7 @@ async def test_fg108_concurrent_mix_of_both_paths(
     wh_qty = sum(5 for i, _ in ok if i.destination is WH)
     if wh_qty:
         await _to_p(run, mode, str(wh_qty))
-    await _p_cost(db, run, 100.0)
+    await _p_cost_draft_then_official(db, run, wh_qty * 10.0, 100.0)    # PR 3: Р99 x Р128
     inp, first = ok[0]
     again = await svc.execute(_ctx(mode, "Owner"), db, run.coll,
                               _receipt(inp.destination, "5", inp.idempotency_key))
@@ -201,7 +213,7 @@ async def test_wh55_l1_partial_in_another_unit_is_refused_up_front(
         assert _render_error(exc.value).status_code == 422
     assert await _linked(db) == 1
     await svc.execute(_ctx(mode, "Owner"), db, run.coll, _receipt(PRJ, "6"))
-    await _p_cost(db, run, 100.0)
+    await _p_cost_draft_then_official(db, run, 40.0, 100.0)    # PR 3: Р99 x Р128
 
 
 # ═══════════════════════════ FG-108 — legacy excess ═══════════════════════════
@@ -286,7 +298,7 @@ async def test_fg109_linked_line_allocation_is_locked(
         assert exc.value.detail["error_code"] == "INVOICE_LINE_ALLOCATION_LOCKED"
         assert await _line(db) == before                       # nothing written
     assert routes.audit_calls == []
-    await _p_cost(db, run, 100.0)
+    await _p_cost_draft_then_official(db, run, 0.0, 100.0)    # PR 3: Р99 x Р128
     assert (await run.cost(Q))["total_cost"] == 0
 
 
@@ -339,7 +351,9 @@ async def test_fg109_reallocation_racing_a_delivery_never_counts_twice(
         want, want_official = (0.0, 0.0), (0.0, 100.0)
     else:
         assert isinstance(realloc, HTTPException) and realloc.status_code == 409, realloc
-        want = want_official = (100.0, 0.0)            # the canonical delivery
+        # PR 3 — FIX-WH-02 (Р128): the delivery into P is quantity only; L stays
+        # on P and is its cost once its invoice is officially entered (Р99).
+        want, want_official = (0.0, 0.0), (100.0, 0.0)
     await _assert_costs_draft_then_official(db, run, want, want_official)
 
 
@@ -378,11 +392,8 @@ async def test_fg124_deprecated_allocation_inputs_are_locked_too(
     # a field the line is not costed by still saves
     await routes.update_invoice_line(IL, InvoiceLineUpdate(notes="бележка"), user=OWNER)
     assert (await _line(db))["notes"] == "бележка"
-    for i in range(3):
-        if i:
-            await rebuild_from_ledger(db, tenant_id=T)
-        got = ((await run.cost(PROJECT))["total_cost"], (await run.cost(Q))["total_cost"])
-        assert got == (pytest.approx(100.0), 0), i
+    # PR 3 — Р128: the delivery is quantity only; Р99: L counts once official.
+    await _assert_costs_draft_then_official(db, run, (0.0, 0.0), (100.0, 0.0))
 
 
 @pytest.mark.parametrize("rep", range(10))
@@ -414,7 +425,9 @@ async def test_fg124_deprecated_reallocation_racing_a_delivery(
         want, want_official = (0.0, 0.0), (0.0, 100.0)
     else:
         assert isinstance(realloc, HTTPException) and realloc.status_code == 409, realloc
-        want = want_official = (100.0, 0.0)            # the canonical delivery
+        # PR 3 — FIX-WH-02 (Р128): the delivery into P is quantity only; L stays
+        # on P and is its cost once its invoice is officially entered (Р99).
+        want, want_official = (0.0, 0.0), (100.0, 0.0)
     await _assert_costs_draft_then_official(db, run, want, want_official)
 
 
@@ -446,11 +459,8 @@ async def test_f55_c26_03_http_put_of_the_legacy_allocation_is_409(
     assert r.status_code == 409, r.text
     assert r.json()["detail"]["error_code"] == "INVOICE_LINE_ALLOCATION_LOCKED"
     assert await _line(db) == before
-    for i in range(3):
-        if i:
-            await rebuild_from_ledger(db, tenant_id=T)
-        got = ((await run.cost(PROJECT))["total_cost"], (await run.cost(Q))["total_cost"])
-        assert got == (pytest.approx(100.0), 0), i
+    # PR 3 — Р128: the delivery is quantity only; Р99: L counts once official.
+    await _assert_costs_draft_then_official(db, run, (0.0, 0.0), (100.0, 0.0))
 
 
 
@@ -502,13 +512,11 @@ async def test_f55_c26_04_a_paused_notes_put_never_writes_stale_money(
     line = await _line(db)
     assert line["notes"] == "review-paused"
     assert (line["unit_price"], line["line_total_ex_vat"]) == (20, 200)
-    # FIX-MAT-02 (Р99): while L's invoice is Draft only the canonical delivery
-    # (5 @20 = 100) is cost — c0ee4613 expected 200 here; once the invoice is
-    # officially entered the uncovered Path B rest (5 @20) joins: 200, the
-    # fresh price, never the stale 100 line total.
-    await _p_cost(db, run, 100.0)
-    await db["invoices"].update_one({"id": "inv-c26", "org_id": T}, {"$set": {"status": "Sent"}})
-    await _p_cost(db, run, 200.0)
+    # PR 3 — FIX-MAT-02 (Р99) x FIX-WH-02 (Р128): while L's invoice is Draft
+    # nothing is cost (the delivery of 5 @20 is quantity only, L not entered);
+    # once the invoice is officially entered L is the cost: 200, the fresh
+    # price, never the stale 100 line total.
+    await _p_cost_draft_then_official(db, run, 0.0, 200.0)
 
 
 @pytest.mark.parametrize("mode", MODES)

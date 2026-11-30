@@ -57,8 +57,11 @@ async def test_f55_c26_01_direct_delivery_into_a_subproject_counts_once(
     client, db = canonical_mongo_db
     _patch_dbs(monkeypatch, db)
     await _seed(db)
-    await db["invoices"].insert_one({"id": "inv-c26", "org_id": T, "direction": "Expense",
-                                     "status": "Approved", "issue_date": "2026-11-01",
+    # PR 3 — FIX-MAT-02 (Р99): L's supplier invoice is officially entered
+    # (Received / Sent); "Expense" / "Approved" are not invoice values
+    # (models.finance), so under Р99 L would be no cost at all.
+    await db["invoices"].insert_one({"id": "inv-c26", "org_id": T, "direction": "Received",
+                                     "status": "Sent", "issue_date": "2026-11-01",
                                      "counterparty_name": "Review supplier"})
     await _invoice_line(db)                                   # L: 10 @10 → P
     run = _Run(client, allow_always_gate, db)
