@@ -15,8 +15,6 @@
 |---|---|---|---|---|
 | session_01UghxKYUf3x1ThVCYfSUQVp | Програмист PRIV-01 | #93 (draft) | PR 6 (стари PR-и) | W0 и складов gate; от 14.11 |
 | session_01UghxKZAcsMwqKnHJ6QLbuu | Програмист ASSET-REP-01 | #94 (draft) | PR 6 | складов gate; от 14.11 |
-| session_01UghxKc2GQc1v1vqtgH8Da6 | Програмист OFF-01 | — (#89 е слят) | — | няма работа; за архивиране |
-
 
 ## Архивирани; работата им чака в отворен PR
 Ще бъдат възложени наново в нова сесия, когато дойде редът им.
@@ -34,8 +32,11 @@
 - AUDIT-2: нов агент за всеки преглед. Старата сесия session_01UghxKZb6nGrVuwnvXzQ5P3 е архивирана.
 - FLOW Guard: сесията session_01UghxKbySVZYp1kedZMoyvJ е архивирана. Oracle файловете остават в `claude/flow-guard`; при въпрос се пуска агент.
 
+## Архивирани днес
+- session_01UghxKaiP6sNF3vkCTogHC1 W0-03 (Р146); session_01UghxKc2GQc1v1vqtgH8Da6 OFF-01 (#89 слят; Въпрос 94).
+
 ## Слети от 14.11 насам
-#89 OFF-02, #92 PWA-02, #95 PR 1, #96 PR 2, #97 CLAUDE.md v16.
+#89 OFF-02, #92 PWA-02, #95 PR 1, #96 PR 2, #97 CLAUDE.md v16, #98 дневникът (Р141). Затворен без merge: #64 (Р144).
 
 ## Отворени стари draft PR-и (Codex и docs, 2026-10)
 #8, #11, #21, #23, #24, #28, #31, #44, #46, #47, #49, #51, #53, #54, #57, #64. Нямат сесия. Решението за тях влиза в PR 6.
