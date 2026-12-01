@@ -16,7 +16,7 @@
 | session_01UghxKYUf3x1ThVCYfSUQVp | Програмист PRIV-01 | #93 (draft) | PR 6 (стари PR-и) | W0 и складов gate; от 14.11 |
 | session_01UghxKZAcsMwqKnHJ6QLbuu | Програмист ASSET-REP-01 | #94 (draft) | PR 6 | складов gate; от 14.11 |
 | session_01UghxKc2GQc1v1vqtgH8Da6 | Програмист OFF-01 | — (#89 е слят) | — | няма работа; за архивиране |
-| session_01UghxKaiP6sNF3vkCTogHC1 | W0-03 Master Data и UI (на компютъра на Крум) | — | — | 3 въпроса от 28.11 към Крум (Р60–Р94 в main, #83, shadow на staging) |
+
 
 ## Архивирани; работата им чака в отворен PR
 Ще бъдат възложени наново в нова сесия, когато дойде редът им.
