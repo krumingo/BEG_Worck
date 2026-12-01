@@ -759,14 +759,18 @@ def period_of(moment: Optional[datetime]) -> Optional[str]:
     return moment.strftime("%Y-%m") if moment else None
 
 
-async def site_receipt_origin_values(tenant, org_id: str,
-                                     movement_ids: Iterable[str]) -> Dict[str, float]:
-    """FIX-WH-02 — Р128: per movement, the value of its FIFO layers that come
-    from a SITE receipt (``receive_from_supplier_to_project``), followed
-    through every acceptance (an acceptance re-opens the dispatched layers,
-    ``fifo.inbound_layer_parts``: part ``n`` = its ``layer_allocations[n-1]``).
-    A site receipt itself → its whole value. That value is NOT project cost
-    (quantity only); a warehouse lot (Р32 price, Р17 FIFO) stays valued."""
+async def site_receipt_origin_parts(tenant, org_id: str, movement_ids: Iterable[str]
+                                    ) -> Dict[str, Dict[str, Tuple[float, float]]]:
+    """FIX-WH-02 — Р128 / PR 3 — Р133: per movement, the parts of its FIFO
+    layers that come from a SITE receipt (``receive_from_supplier_to_project``),
+    followed through every acceptance (an acceptance re-opens the dispatched
+    layers, ``fifo.inbound_layer_parts``: part ``n`` = its
+    ``layer_allocations[n-1]``), grouped by the site receipt they come from:
+    ``{movement_id: {receipt_movement_id: (quantity, value at the receipt's
+    own price)}}``. A site receipt itself → its whole quantity / value. The
+    receipt's own price is never project cost (Р128, quantity only); the
+    document price of each part is applied by ``project_material_cost``
+    (Р133). A warehouse lot (Р32 price, Р17 FIFO) is not a part here."""
     ledger: Dict[str, dict] = {}
     asked: set = set()
     todo = {m for m in movement_ids if m}
@@ -785,28 +789,29 @@ async def site_receipt_origin_values(tenant, org_id: str,
                 if src and src not in asked:
                     todo.add(src)
 
-    memo: Dict[Tuple[str, int], bool] = {}
+    memo: Dict[Tuple[str, int], Optional[str]] = {}
 
-    def from_site(mid: str, part: int, depth: int = 0) -> bool:
+    def site_root(mid: str, part: int, depth: int = 0) -> Optional[str]:
+        """The site receipt a layer part comes from, or None (a warehouse lot)."""
         key = (mid, part)
         if key in memo:
             return memo[key]
-        memo[key] = False                                   # cycle guard
+        memo[key] = None                                    # cycle guard
         row = ledger.get(mid)
-        out = False
+        out = None
         if row is not None and depth < 64:
             if row.get("action") == SITE_RECEIPT_ACTION:
-                out = True
+                out = mid
             else:
                 allocs = row.get("layer_allocations") or []
                 if 1 <= part <= len(allocs):
                     a = allocs[part - 1]
-                    out = from_site(str(a.get("source_movement_id")),
+                    out = site_root(str(a.get("source_movement_id")),
                                     int(a.get("layer_sequence") or 1), depth + 1)
         memo[key] = out
         return out
 
-    out: Dict[str, float] = {}
+    out: Dict[str, Dict[str, Tuple[float, float]]] = {}
     for mid in {m for m in movement_ids if m}:
         row = ledger.get(mid)
         if row is None:
@@ -819,21 +824,123 @@ async def site_receipt_origin_values(tenant, org_id: str,
                             for a in allocs)
             if total is None:
                 total = (_f(row.get("quantity")) or 0.0) * (_f(row.get("unit_value")) or 0.0)
-            out[mid] = abs(total)
+            out[mid] = {mid: (abs(_f(row.get("quantity")) or 0.0), abs(total))}
             continue
-        v = sum((_f(a.get("quantity")) or 0.0) * (_f(a.get("unit_value")) or 0.0)
-                for a in allocs
-                if from_site(str(a.get("source_movement_id")), int(a.get("layer_sequence") or 1)))
-        if v:
-            out[mid] = v
+        parts: Dict[str, Tuple[float, float]] = {}
+        for a in allocs:
+            root = site_root(str(a.get("source_movement_id")), int(a.get("layer_sequence") or 1))
+            if root is None:
+                continue
+            q = abs(_f(a.get("quantity")) or 0.0)
+            v = q * abs(_f(a.get("unit_value")) or 0.0)
+            pq, pv = parts.get(root, (0.0, 0.0))
+            parts[root] = (pq + q, pv + v)
+        if parts:
+            out[mid] = parts
     return out
 
 
-def _without_site_value(value: Optional[float], site_value: float) -> Optional[float]:
-    """Р128 — the row's value minus the part from site receipts (same sign)."""
-    if value is None or not site_value:
+async def site_receipt_origin_values(tenant, org_id: str,
+                                     movement_ids: Iterable[str]) -> Dict[str, float]:
+    """Р128 — per movement, the value (at the receipts' own price) of its parts
+    from site receipts (``site_receipt_origin_parts`` summed)."""
+    parts = await site_receipt_origin_parts(tenant, org_id, movement_ids)
+    return {m: sum(v for _q, v in p.values()) for m, p in parts.items()}
+
+
+# ── PR 3 — Р133 (Крум 01.12.2026): the cost of a material is on the site where
+# it is. A site receipt gets its price from a document (Р128 / Р130): the
+# invoice line it names (at entry, or the office's decision) or the warehouse
+# issue the office pointed to. When part of it moves to another project
+# (transfer + acceptance, a return to a warehouse and a later issue, any
+# chain), the cost of that part moves with it, at the price of the SAME
+# document — taken off the origin, added on the destination: counted once
+# (CLAUDE §7). The document is still counted where it is (Path B on the
+# receipt's project, or the warehouse issue there); only the moved part is
+# re-sited, by the movement rows that already move the quantity. No document
+# yet (signal open), a document that is no longer official (Р99, reopened) or
+# „материал на възложителя" (Р130) → 0 € on every site. Read time only, no
+# ledger row is written or rewritten. Each moved part is rounded to the cent,
+# so the parts plus the origin's rest are exactly the document amount (the
+# remainder stays on the origin).
+R133_RULE = "R133_cost_follows_the_material"
+
+
+async def site_receipt_document_prices(tenant, org_id: str,
+                                       receipt_ids: Iterable[str]) -> Dict[str, Dict[str, Any]]:
+    """Р133 — per site receipt: {unit_price, kind, document} from its document
+    (ledger invoice line → current decision: invoice line / warehouse issue /
+    client supplied); unit_price 0 without a valid document."""
+    from app.services import site_receipt_match as srm
+    ids = sorted({r for r in receipt_ids if r})
+    if not ids:
+        return {}
+    rows = {r["movement_id"]: r async for r in tenant.warehouse_transactions.find(
+        {"org_id": org_id, "movement_id": {"$in": ids}},
+        {"_id": 0, "movement_id": 1, "invoice_line_id": 1})}
+    heads = await srm.current_resolutions(tenant, org_id, ids)
+    line_ids = {r.get("invoice_line_id") for r in rows.values() if r.get("invoice_line_id")}
+    line_ids |= {h.get("invoice_line_id") for h in heads.values()
+                 if h.get("kind") == srm.KIND_INVOICE_LINE and h.get("invoice_line_id")}
+    bad = await srm.unofficial_line_ids(tenant, org_id, line_ids)
+    lines = {ln["id"]: ln async for ln in tenant.invoice_lines.find(
+        {"id": {"$in": sorted(line_ids - bad)}},
+        {"_id": 0, "id": 1, "qty": 1, "line_total_ex_vat": 1})}
+    wh_ids = sorted({h.get("warehouse_movement_id") for h in heads.values()
+                     if h.get("kind") == srm.KIND_WAREHOUSE_ISSUE
+                     and h.get("warehouse_movement_id")})
+    wh = {r["movement_id"]: r async for r in tenant.warehouse_transactions.find(
+        {"org_id": org_id, "movement_id": {"$in": wh_ids}},
+        {"_id": 0, "movement_id": 1, "quantity": 1, "accepted_quantity": 1,
+         "unit_value": 1, "total_value": 1, "layer_allocations": 1})} if wh_ids else {}
+
+    def line_price(lid):
+        ln = lines.get(lid) or {}
+        qty = _f(ln.get("qty"))
+        return (_f(ln.get("line_total_ex_vat")) or 0.0) / qty if qty else 0.0
+
+    def issue_price(mid):
+        r = wh.get(mid) or {}
+        allocs = r.get("layer_allocations") or []
+        if allocs:
+            q = sum(abs(_f(a.get("quantity")) or 0.0) for a in allocs)
+            v = sum(abs(_f(a.get("quantity")) or 0.0) * abs(_f(a.get("unit_value")) or 0.0)
+                    for a in allocs)
+            return v / q if q else 0.0
+        q = _f(r.get("accepted_quantity")) or _f(r.get("quantity"))
+        t = _f(r.get("total_value"))
+        if q and t is not None:
+            return abs(t) / abs(q)
+        return abs(_f(r.get("unit_value")) or 0.0)
+
+    out: Dict[str, Dict[str, Any]] = {}
+    for rid in ids:
+        ledger_line = (rows.get(rid) or {}).get("invoice_line_id")
+        head = heads.get(rid) or {}
+        if ledger_line and ledger_line not in bad:
+            out[rid] = {"unit_price": line_price(ledger_line), "kind": "invoice_line",
+                        "document": ledger_line}
+        elif head.get("kind") == srm.KIND_INVOICE_LINE and head.get("invoice_line_id") \
+                and head["invoice_line_id"] not in bad:
+            out[rid] = {"unit_price": line_price(head["invoice_line_id"]),
+                        "kind": "invoice_line", "document": head["invoice_line_id"]}
+        elif head.get("kind") == srm.KIND_WAREHOUSE_ISSUE and head.get("warehouse_movement_id"):
+            out[rid] = {"unit_price": issue_price(head["warehouse_movement_id"]),
+                        "kind": "warehouse_issue", "document": head["warehouse_movement_id"]}
+        elif head.get("kind") == srm.KIND_CLIENT_SUPPLIED:
+            out[rid] = {"unit_price": 0.0, "kind": "client_supplied", "document": None}
+        else:
+            out[rid] = {"unit_price": 0.0, "kind": None, "document": None}
+    return out
+
+
+def _with_document_value(value: Optional[float], site_value: float,
+                         doc_value: float) -> Optional[float]:
+    """Р128 + Р133 — the row's value with its site-receipt part valued at the
+    document price instead of the receipt's own price (same sign)."""
+    if value is None or (not site_value and not doc_value):
         return value
-    rest = abs(value) - site_value
+    rest = max(abs(value) - site_value, 0.0) + doc_value
     if rest <= 1e-6:
         return 0.0
     return round(rest if value >= 0 else -rest, 4)
@@ -866,9 +973,18 @@ async def project_material_cost(tenant, org_id: str, project_id: str) -> Dict[st
     package_lines: List[dict] = []
     accepted_cost = returned_cost = 0.0
     consumed_value = 0.0
-    # FIX-WH-02 — Р128: the site-receipt part of every row is not cost.
-    site_values = await site_receipt_origin_values(
+    # FIX-WH-02 — Р128: the site-receipt part of every row is not cost at the
+    # receipt's price; PR 3 — Р133: a part that MOVED is valued at its
+    # document's price (0 without a document / client supplied).
+    site_parts = await site_receipt_origin_parts(
         tenant, org_id, [r.get("movement_id") for r in rows])
+    doc_prices = await site_receipt_document_prices(
+        tenant, org_id, {root for p in site_parts.values() for root in p})
+    site_values = {m: sum(v for _q, v in p.values()) for m, p in site_parts.items()}
+    doc_values = {m: round(sum(q * doc_prices.get(root, {}).get("unit_price", 0.0)
+                               for root, (q, _v) in p.items()), 2)
+                  for m, p in site_parts.items()}
+    moved_in_value = moved_out_value = 0.0
     site_receipt_qty = 0.0
     for row in rows:
         at = canonical_moment(row)
@@ -885,17 +1001,28 @@ async def project_material_cost(tenant, org_id: str, project_id: str) -> Dict[st
             "movement_id": row.get("movement_id"), "reason": row.get("reason"),
         }
         site_value = site_values.get(row.get("movement_id"), 0.0)
+        doc_value = doc_values.get(row.get("movement_id"), 0.0)
         if kind in COST_KINDS:
-            value = _without_site_value(_f(row.get("total_value")), site_value)
             direct = bool(row.get("direct_delivery"))
             extra = {}
             if direct:
-                # Р128: quantity only — the price comes from a document.
+                # Р128: quantity only — the price comes from a document, which
+                # is counted where it is (Path B / the warehouse issue).
                 extra = {"quantity_only": True, "rule": R128_RULE}
                 value = 0.0
                 site_receipt_qty += common["qty"]
-            elif site_value:
-                extra = {"site_receipt_part_excluded": True, "rule": R128_RULE}
+            else:
+                value = _with_document_value(_f(row.get("total_value")), site_value, doc_value)
+                if site_value:
+                    # Р133: the moved part at its document's price (0 € while
+                    # the receipt has no document or is client-supplied).
+                    extra = {"site_receipt_part_excluded": True, "rule": R133_RULE,
+                             "site_receipt_document_value": round(
+                                 doc_value if (value or 0) >= 0 else -doc_value, 2)}
+                    if kind == "accept":
+                        moved_in_value += doc_value
+                    else:
+                        moved_out_value += doc_value
             lines.append(dict(common, waste=False, value=value, package_id=None,
                               direct_delivery=direct, **extra))
             if value is not None:
@@ -904,7 +1031,7 @@ async def project_material_cost(tenant, org_id: str, project_id: str) -> Dict[st
                 else:
                     returned_cost += -value
             continue
-        value = _without_site_value(_f(row.get("movement_value")), site_value)
+        value = _with_document_value(_f(row.get("movement_value")), site_value, doc_value)
         package_id = resolve_execution_package(row, by_item, by_name)
         if kind in WASTE_KINDS:
             # Р10 „фира": a reclassification inside the accepted cost.
@@ -1122,6 +1249,10 @@ async def project_material_cost(tenant, org_id: str, project_id: str) -> Dict[st
         # FIX-WH-02 (Р128) — site receipts are quantity only (0 here); the
         # office signal per unlinked receipt („чака цена от документ").
         "site_receipt_rule": R128_RULE,
+        # PR 3 — Р133: site-receipt parts that moved in / out, at the document price
+        "site_receipt_moved_rule": R133_RULE,
+        "site_receipt_moved_in_value": round(moved_in_value, 2),
+        "site_receipt_moved_out_value": round(moved_out_value, 2),
         "site_receipt_qty": round(site_receipt_qty, 4),
         "site_receipt_pending_label": SITE_RECEIPT_PENDING_LABEL,
         "site_receipts": signal["receipts"],
