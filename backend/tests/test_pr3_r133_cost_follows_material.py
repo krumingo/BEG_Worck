@@ -95,18 +95,29 @@ async def _resolve_line(rec, line_id=LINE, **kw):
                                          dict(kind="invoice_line", invoice_line_id=line_id, **kw))
 
 
+#: how the 40 bags get their document: named at entry (the ledger link — FG-191 forces
+#: the line's price), or by the office afterwards with the receiver's price 99,99 € or
+#: the DEFAULT price 0 (AUDIT-2 blocker: a 0 price made the outgoing rows −0.0).
+LINKS = ["ledger", "office", "office0"]
+PRICES = [RECEIPT_PRICE, "0"]
+
+
+async def _linked_receipt(run, link, qty="40"):
+    if link == "ledger":
+        return await _site_receipt(run, qty=qty, invoice_line_id=LINE)   # FG-191: line price
+    rec = await _site_receipt(run, qty=qty, price="0" if link == "office0" else RECEIPT_PRICE)
+    await _resolve_line(rec)
+    return rec
+
+
 # ═══════════════════════════════════ the example of Р133 ═══════════════════════════════════
-@pytest.mark.parametrize("link", ["ledger", "office"])
+@pytest.mark.parametrize("link", LINKS)
 async def test_r133_40_bags_10_moved_cost_follows(canonical_mongo_db, allow_always_gate,
                                                   monkeypatch, link):
     client, db = canonical_mongo_db
     run = await _setup(monkeypatch, db, client, allow_always_gate)
     await _line(db)                                               # 40 bags, 511,20 €
-    if link == "ledger":
-        await _site_receipt(run, invoice_line_id=LINE)   # FG-191: the line's price
-    else:
-        rec = await _site_receipt(run, price=RECEIPT_PRICE)
-        await _resolve_line(rec)
+    await _linked_receipt(run, link)
     await _assert_sites({PROJECT: 511.20, PROJECT_B: 0.0})
     await _move(run, "10")
     await _assert_sites({PROJECT: 383.40, PROJECT_B: 127.80})    # was 511,20 / 0
@@ -126,13 +137,14 @@ async def test_r133_40_bags_10_moved_cost_follows(canonical_mongo_db, allow_alwa
                                                             "unit_value": {"$ne": None}}) <= 1
 
 
+@pytest.mark.parametrize("price", PRICES)
 async def test_r133_move_before_resolution_is_0_then_splits(canonical_mongo_db,
-                                                           allow_always_gate, monkeypatch):
+                                                           allow_always_gate, monkeypatch, price):
     """Unresolved: the moved part is 0 € on both sites, P2 sees the quantity, the office
     signal stays on the original receipt. Resolved → 383,40 / 127,80."""
     client, db = canonical_mongo_db
     run = await _setup(monkeypatch, db, client, allow_always_gate)
-    rec = await _site_receipt(run, price=RECEIPT_PRICE)
+    rec = await _site_receipt(run, price=price)
     acc = await _move(run, "10")
     await _assert_sites({PROJECT: 0.0, PROJECT_B: 0.0})
     b = await run.cost(PROJECT_B)
@@ -148,14 +160,15 @@ async def test_r133_move_before_resolution_is_0_then_splits(canonical_mongo_db,
     await _assert_sites({PROJECT: 383.40, PROJECT_B: 127.80})
 
 
+@pytest.mark.parametrize("price", PRICES)
 async def test_r133_reopened_then_corrected_to_another_line_price_resplits(
-        canonical_mongo_db, allow_always_gate, monkeypatch):
+        canonical_mongo_db, allow_always_gate, monkeypatch, price):
     """Linked to L (12,78 €/bag), 10 moved; L's invoice cancelled → reopened: 0 € on both
     sites (Р99); corrected to L2 (15 €/bag, 600 €) → P1 450, P2 150."""
     client, db = canonical_mongo_db
     run = await _setup(monkeypatch, db, client, allow_always_gate)
     await _line(db)
-    rec = await _site_receipt(run, price=RECEIPT_PRICE)
+    rec = await _site_receipt(run, price=price)
     first = await _resolve_line(rec)
     await _move(run, "10")
     await _assert_sites({PROJECT: 383.40, PROJECT_B: 127.80})
@@ -174,57 +187,63 @@ async def test_r133_reopened_then_corrected_to_another_line_price_resplits(
     await _assert_sites({PROJECT: 450.0, PROJECT_B: 150.0})
 
 
+@pytest.mark.parametrize("price", PRICES)
 async def test_r133_client_supplied_is_0_everywhere(canonical_mongo_db, allow_always_gate,
-                                                     monkeypatch):
+                                                     monkeypatch, price):
     client, db = canonical_mongo_db
     run = await _setup(monkeypatch, db, client, allow_always_gate)
-    rec = await _site_receipt(run, price=RECEIPT_PRICE)
+    rec = await _site_receipt(run, price=price)
     await _r126().resolve_receipt(OFFICE, _key(), rec.movement_id, {"kind": "client_supplied"})
     await _move(run, "10")
     await _assert_sites({PROJECT: 0.0, PROJECT_B: 0.0})
 
 
-async def test_r133_whole_quantity_moved(canonical_mongo_db, allow_always_gate, monkeypatch):
+@pytest.mark.parametrize("link", LINKS)
+async def test_r133_whole_quantity_moved(canonical_mongo_db, allow_always_gate, monkeypatch,
+                                         link):
     client, db = canonical_mongo_db
     run = await _setup(monkeypatch, db, client, allow_always_gate)
     await _line(db)
-    await _site_receipt(run, invoice_line_id=LINE)   # FG-191: the line's price
+    await _linked_receipt(run, link)
     await _move(run, "40")
     await _assert_sites({PROJECT: 0.0, PROJECT_B: 511.20})
 
 
-async def test_r133_chain_p1_p2_p3(canonical_mongo_db, allow_always_gate, monkeypatch):
+@pytest.mark.parametrize("link", LINKS)
+async def test_r133_chain_p1_p2_p3(canonical_mongo_db, allow_always_gate, monkeypatch, link):
     """10 to P2, 4 of them on to P3 → 383,40 / 76,68 / 51,12 = 511,20."""
     client, db = canonical_mongo_db
     run = await _setup(monkeypatch, db, client, allow_always_gate)
     await _line(db)
-    await _site_receipt(run, invoice_line_id=LINE)   # FG-191: the line's price
+    await _linked_receipt(run, link)
     await _move(run, "10")
     await _move(run, "4", src=PRJ_B, src_project=PROJECT_B, dest=PRJ_C, dest_project=PROJECT_C)
     await _assert_sites({PROJECT: 383.40, PROJECT_B: 76.68, PROJECT_C: 51.12})
 
 
+@pytest.mark.parametrize("price", PRICES)
 async def test_r133_rounding_sums_to_the_document(canonical_mongo_db, allow_always_gate,
-                                                  monkeypatch):
+                                                  monkeypatch, price):
     """3 bags for 100,00 € (33,333…/bag), 1 moved: P2 33,33, P1 keeps the rest 66,67."""
     client, db = canonical_mongo_db
     run = await _setup(monkeypatch, db, client, allow_always_gate)
     await _line(db, qty=3, value=100.0)
-    rec = await _site_receipt(run, qty="3", price=RECEIPT_PRICE)
+    rec = await _site_receipt(run, qty="3", price=price)
     await _resolve_line(rec)
     await _move(run, "1")
     await _assert_sites({PROJECT: 66.67, PROJECT_B: 33.33})
 
 
+@pytest.mark.parametrize("price", PRICES)
 async def test_r133_warehouse_issue_document(canonical_mongo_db, allow_always_gate,
-                                             monkeypatch):
+                                             monkeypatch, price):
     """The 40 bags are a warehouse issue (10 €, Р32); the site also recorded them. 10 moved
     to P2 → P2 100 at the issue's price, P1 300, total 400 (whichever FIFO layer moves)."""
     client, db = canonical_mongo_db
     run = await _setup(monkeypatch, db, client, allow_always_gate)
     await run.receive("40", "10")
     acc = await run.accept(await run.dispatch("40"), "40")
-    rec = await _site_receipt(run, price=RECEIPT_PRICE)
+    rec = await _site_receipt(run, price=price)
     await _r126().resolve_receipt(OFFICE, _key(), rec.movement_id,
                                   {"kind": "warehouse_issue",
                                    "warehouse_movement_id": acc.movement_id})
@@ -249,3 +268,88 @@ async def test_forbidden_r133_other_tenant_sees_nothing(canonical_mongo_db, allo
                                       {"kind": "client_supplied"})
     assert exc.value.status_code == 404
     await _assert_sites({PROJECT: 383.40, PROJECT_B: 127.80})
+
+
+# ═══════════════════ AUDIT-2 on 2216ee6b: price 0, the warehouse path, replay ═══════════════════
+async def _return_to_free_stock(run, qty):
+    """Back to the warehouse through quality quarantine (Р18), then released to free stock."""
+    from tests.test_warehouse_canonical_c22_all_reports_cutover import WH
+    from tests.test_warehouse_canonical_c25_cost_at_accept_transit import WH_Q
+    ret = await run.return_to_warehouse(qty, target=WH_Q)
+    await run.accept(ret, qty, dest=WH_Q, project=None)
+    return await run(CanonicalAction.QUARANTINE_RELEASE, source=WH_Q, destination=WH,
+                     quantity=Decimal(qty))
+
+
+@pytest.mark.parametrize("link", LINKS)
+async def test_r133_return_to_the_warehouse_and_issue_to_another_site(
+        canonical_mongo_db, allow_always_gate, monkeypatch, link):
+    """10 of the 40 returned to the warehouse → P1 383,40 (the 10 are stock, not a
+    project's cost); issued on to P2 → P2 127,80; 511,20 in all, at price 0 too."""
+    client, db = canonical_mongo_db
+    run = await _setup(monkeypatch, db, client, allow_always_gate)
+    await _line(db)
+    await _linked_receipt(run, link)
+    await _return_to_free_stock(run, "10")
+    await _assert_sites({PROJECT: 383.40, PROJECT_B: 0.0})          # was 639,00 at price 0
+    assert (await run.cost(PROJECT))["site_receipt_moved_out_value"] == pytest.approx(127.80)
+    await run.accept(await run.dispatch("10", project=PROJECT_B), "10", dest=PRJ_B,
+                     project=PROJECT_B)
+    await _assert_sites({PROJECT: 383.40, PROJECT_B: 127.80})
+
+
+async def test_r133_cents_never_drift_return_then_piecewise_issues(
+        canonical_mongo_db, allow_always_gate, monkeypatch):
+    """AUDIT-2 #2: line 511,00 € for 40 bags (12,775 €/bag), 10 returned, then issued to P2
+    one bag at a time: P1 383,25 + P2 127,75 = 511,00 exactly (was 383,25 + 127,80)."""
+    client, db = canonical_mongo_db
+    run = await _setup(monkeypatch, db, client, allow_always_gate)
+    await _line(db, value=511.00)
+    await _linked_receipt(run, "office0")
+    await _return_to_free_stock(run, "10")
+    for _ in range(10):
+        await run.accept(await run.dispatch("1", project=PROJECT_B), "1", dest=PRJ_B,
+                         project=PROJECT_B)
+    await _assert_sites({PROJECT: 383.25, PROJECT_B: 127.75})
+
+
+async def test_r133_warehouse_issue_priced_as_it_carries_returned_site_goods(
+        canonical_mongo_db, allow_always_gate, monkeypatch):
+    """AUDIT-2 #4: a warehouse issue W whose layers are RETURNED site goods (receipt price 0,
+    document 12,78 €/bag) is itself worth 12,78 €/bag: a site receipt R2 resolved to W and
+    moved on carries W's document price, not the worker's price 0."""
+    client, db = canonical_mongo_db
+    run = await _setup(monkeypatch, db, client, allow_always_gate)
+    await _line(db)
+    await _linked_receipt(run, "office0")                            # R1 on P1: 511,20
+    await _return_to_free_stock(run, "10")                           # P1 383,40
+    w = await run.accept(await run.dispatch("10", project=PROJECT_C), "10", dest=PRJ_C,
+                         project=PROJECT_C)                          # W on P3: 127,80
+    await run.consume("10", source=PRJ_C, project=PROJECT_C)        # W's bags are used up
+    r2 = await run(CanonicalAction.RECEIVE_FROM_SUPPLIER_TO_PROJECT, source=SUP,
+                   destination=PRJ_C, project_id=PROJECT_C, quantity=Decimal("10"),
+                   unit_value=Decimal("0"))
+    await _r126().resolve_receipt(OFFICE, _key(), r2.movement_id,
+                                  {"kind": "warehouse_issue", "warehouse_movement_id": w.movement_id})
+    await _move(run, "5", src=PRJ_C, src_project=PROJECT_C)
+    await _assert_sites({PROJECT: 383.40, PROJECT_C: 63.90, PROJECT_B: 63.90})
+
+
+async def test_r133_replay_of_a_committed_linked_delivery_after_cancel(
+        canonical_mongo_db, allow_always_gate, monkeypatch):
+    """AUDIT-2 #3 (offline-first): a linked delivery committed, its answer lost; the
+    invoice is cancelled; the retry with the SAME Idempotency-Key gets the stored result
+    (replay), not 422; nothing new is written. A NEW key is refused 422."""
+    from app.services.warehouse_movements.errors import InvoiceNotOfficialError
+    client, db = canonical_mongo_db
+    run = await _setup(monkeypatch, db, client, allow_always_gate)
+    await _line(db)
+    first = await _site_receipt(run, invoice_line_id=LINE, idempotency_key="k-r133-replay")
+    await db.invoices.update_one({"id": "inv-wh02"}, {"$set": {"status": "Cancelled"}})
+    before = await db.warehouse_transactions.count_documents({})
+    again = await _site_receipt(run, invoice_line_id=LINE, idempotency_key="k-r133-replay")
+    assert again.replay is True and again.movement_id == first.movement_id
+    assert await db.warehouse_transactions.count_documents({}) == before
+    with pytest.raises(InvoiceNotOfficialError):
+        await _site_receipt(run, qty="1", invoice_line_id=LINE, idempotency_key="k-r133-new")
+    assert await db.warehouse_transactions.count_documents({}) == before

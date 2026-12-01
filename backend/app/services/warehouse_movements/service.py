@@ -1858,8 +1858,17 @@ class CommandService:
             # back until the rights check like every binding refusal, FG-55).
             from app.services.official_invoice import official_invoice_ids
             from app.services.warehouse_movements.errors import InvoiceNotOfficialError
-            if not await official_invoice_ids(tenant, inp.tenant_id, [line.get("invoice_id")],
-                                              session=session):
+            # AUDIT-2 #3 (offline-first): a REPLAY of a delivery that was already
+            # committed (same Idempotency-Key, response lost) answers with the
+            # stored result even if the invoice was cancelled since — the check
+            # is for new deliveries only.
+            replay = bool(inp.idempotency_key) and await tenant_collection.find_one(
+                {"idempotency_key": inp.idempotency_key,
+                 "action": CanonicalAction.RECEIVE_FROM_SUPPLIER_TO_PROJECT.value,
+                 "invoice_line_id": inp.invoice_line_id},
+                {"_id": 0, "movement_id": 1}, session=session) is not None
+            if not replay and not await official_invoice_ids(
+                    tenant, inp.tenant_id, [line.get("invoice_id")], session=session):
                 raise InvoiceNotOfficialError(
                     "the invoice line's supplier invoice is not officially entered",
                     context={"invoice_line_id": inp.invoice_line_id})
