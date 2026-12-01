@@ -1,41 +1,44 @@
 # SESSIONS
 
-Обновено: 14.11.2026 17:45 UTC. Лимит: най-много 3 **работещи** сесии (PROTOCOL §3, §21.1).
+Обновено: 01.12.2026 от оркестратора, по `list_sessions` и отворените PR-и в GitHub. Предишното обновяване е от 14.11.2026. Лимит: най-много 3 работещи сесии (PROTOCOL §3, §21.1).
 
-## ACTIVE (работят)
-| Сесия | Роля | Задача | Начало | Причина | Приключва |
-|---|---|---|---|---|---|
-| session_01UghxKZh8ft3pLYSmADWU4B | **Оркестратор 2** | всичко | 14.11 17:54 | нов по ОП-1, чете HANDOFF | по PROTOCOL §15 |
-| session_01UghxKaCSHuRxSL5TVEns92 | Програмист LAB-01 | #73/#75 корекция | 06.11 | F-73-01, FG-728, Р89–Р91 | след отчета; следващ кръг в нова сесия |
+Само BEG_Work. Личните и обектните сесии на Крум (сметки, наряди, NAS, дом) не са тук и не се пипат.
 
-## WAITING (без автоматично будене; спрени при паузата)
-| Сесия | Роля | Задача | Последно | Защо е отворена |
+## Работят сега
+| Сесия / агент | Роля | Задача | Състояние |
+|---|---|---|---|
+| session_01UghxKZh8ft3pLYSmADWU4B | **Оркестратор** (Р137) | всичко | работи |
+| агент в оркестратора | Програмист PR 3 | Р133 в `claude/pr3-materials-pnl` | тестове; commit-ите 989256a4/2216ee6b не са качени |
+
+## Спрени, не са архивирани
+| Сесия | Роля | PR | Къде е по Р129 | Какво чака |
 |---|---|---|---|---|
-| session_01UghxKYBSwr1mKUv5xSvtcK | Програмист | #84 INV-CN-01 | 14.11 17:13 | чака Q015 |
-| session_01UghxKaJf6FbnqneQdArRtq | Програмист | #90 SEC-03 | 14.11 16:59 | чака AUDIT/Codex; своята проверка на PR е спряна |
-| session_01UghxKZAcsMwqKnHJ6QLbuu | Програмист | #94 t49 | 14.11 | на пауза (потвърдено 17:43): FG-723/724/727 са готови; липсва складовият gate |
-| session_01UghxKYUf3x1ThVCYfSUQVp | Програмист | #93 t51 | 14.11 | на пауза (потвърдено 17:43) |
-| session_01UghxKZb6nGrVuwnvXzQ5P3 | AUDIT-2 | одит | 14.11 15:13 | следващ одит на #90, #73/#75, #84 |
-| session_01UghxKbySVZYp1kedZMoyvJ | FLOW Guard | канон | 14.11 17:22 | **периодичното будене е СПРЯНО** |
-| session_01UghxKZ3s59CKXFqWsBnC8i | Програмист | #83 CP-01 | 13.11 | чака „да“ |
-| session_01UghxKc2GQc1v1vqtgH8Da6 | Програмист | #89 OFF | 13.11 | чака „да“ |
-| session_01UghxKYEE8d2mj2aXyTYnMj | Програмист | #92 PWA | 14.11 02:07 | чака „да“ |
-| session_01UghxKaY4VudhTzwXsS1tog | Програмист | #91 MEDIA | 14.11 09:55 | чака тест на живо + „да“ |
-| session_01UghxKaBxGgLMujCt6AuTp7 | Програмист | #82 WH-REV-01 | 14.11 08:25 | чака #84 |
+| session_01UghxKYUf3x1ThVCYfSUQVp | Програмист PRIV-01 | #93 (draft) | PR 6 (стари PR-и) | W0 и складов gate; от 14.11 |
+| session_01UghxKZAcsMwqKnHJ6QLbuu | Програмист ASSET-REP-01 | #94 (draft) | PR 6 | складов gate; от 14.11 |
+| session_01UghxKc2GQc1v1vqtgH8Da6 | Програмист OFF-01 | — (#89 е слят) | — | няма работа; за архивиране |
+| session_01UghxKaiP6sNF3vkCTogHC1 | W0-03 Master Data и UI (на компютъра на Крум) | — | — | 3 въпроса от 28.11 към Крум (Р60–Р94 в main, #83, shadow на staging) |
 
-## CLOSED
-- session_01NxNxQry9bGT52NfYNjfAXi — Оркестратор 1 (06–14.11), приключен с handoff 14.11 17:55; не е архивиран, за да остане достъпен за Крум.
+## Архивирани; работата им чака в отворен PR
+Ще бъдат възложени наново в нова сесия, когато дойде редът им.
 
-### Архивирани на 14.11.2026 ~18:10, обратимо с unarchive)
-- Scheduler session_01UghxKcbyhKYFbcvD7dSpr1: периодичното будене е **СПРЯНО**, ролята е закрита.
-- Claude Audit (старият), Bot, SEC-SCAN.
-- Всички пакети от 06–09.11 със слети PR-и: PRJ-01, WH-FIX-01, ACT-01, SUB-ADV-01, OH-01, W0-04-C01, ST-02*, PAY-01*, SEC-01*, SEC-02, 5C-C18…C25, PM-01, RC-01, ST-01, AUTH-02.
+| PR | Пакет | Последна сесия | Бележка |
+|---|---|---|---|
+| #73, #75 | LAB-01/02 труд | session_01UghxKaCSHuRxSL5TVEns92 | PR 4 по Р129 |
+| #82 | WH-REV-01 сторно на получаване | session_01UghxKaBxGgLMujCt6AuTp7 | чака #84 |
+| #83 | CP-01 IBAN и контрагенти | session_01UghxKZ3s59CKXFqWsBnC8i | PR 6 |
+| #84 | INV-CN-01 кредитни известия | session_01UghxKYBSwr1mKUv5xSvtcK | Q015 решен (Р139/Р140); PR 6 |
+| #90 | SEC-03 махане на Emergent | session_01UghxKaJf6FbnqneQdArRtq | PR 6 |
+| #91 | MEDIA-SEC-01 | session_01UghxKaY4VudhTzwXsS1tog | PR 6; тест на живо |
+
+## Роли без собствена сесия
+- AUDIT-2: нов агент за всеки преглед. Старата сесия session_01UghxKZb6nGrVuwnvXzQ5P3 е архивирана.
+- FLOW Guard: сесията session_01UghxKbySVZYp1kedZMoyvJ е архивирана. Oracle файловете остават в `claude/flow-guard`; при въпрос се пуска агент.
+
+## Слети от 14.11 насам
+#89 OFF-02, #92 PWA-02, #95 PR 1, #96 PR 2, #97 CLAUDE.md v16.
+
+## Отворени стари draft PR-и (Codex и docs, 2026-10)
+#8, #11, #21, #23, #24, #28, #31, #44, #46, #47, #49, #51, #53, #54, #57, #64. Нямат сесия. Решението за тях влиза в PR 6.
 
 ## Автоматични събуждания
-| Тригер | Състояние |
-|---|---|
-| trig_01Cuh5bMwGHFoSSDhLC3WQN2, оркестратор, всеки час | **СПРЯН** 14.11 17:42 |
-| trig_018tQQEiNtmG9SwFe7cP1gjZ, FLOW Guard, на 2 ч | **СПРЯН** 14.11 17:42 |
-| trig_01YYmMMs1bKdm5BRu4pxUWh5, Scheduler, на 3 ч | **СПРЯН** 14.11 17:42 |
-| „Re-check PR #90“ (SEC-03) | вече не съществува |
-| „Утринен брифинг“ и „Машини на заем“ | лични на Крум, извън BEG_Work, не са пипани |
+Няма. Всички тригери са спрени от 14.11. Оркестраторът не създава нови.
