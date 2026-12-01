@@ -1,0 +1,92 @@
+# CI-01 (Р147) — legacy integration tests that call a LIVE server.
+#
+# They read REACT_APP_BACKEND_URL (from the environment or frontend/.env), use
+# the conftest `base_url` fixture (which reads REACT_APP_BACKEND_URL), or call
+# API_URL=http://localhost:8001. They need a running deployment with seed data
+# and were never part of the merge gates, so CI does not run them.
+#
+# This is the ONLY exception to "every backend/tests/test_*.py is in exactly one
+# gate" (ops/ci/gates.py coverage). The coverage gate refuses a name here that
+# does not call a live server, or that also matches a gate. Adding a name needs
+# the same reason; moving a file to an in-process TestClient removes it.
+test_activity_budgets.py
+test_admin_field_mode.py
+test_admin_set_password.py
+test_ai_calibration.py
+test_ai_calibration_notifications.py
+test_ai_offer_module.py
+test_alarms.py
+test_all_reports.py
+test_budget_labor.py
+test_budget_progress_flow.py
+test_cashflow_forecast.py
+test_change_password.py
+test_client_summary.py
+test_clients_module.py
+test_dashboard_finance.py
+test_data_module.py
+test_employee_detail.py
+test_employee_dossier.py
+test_employee_edit_hr.py
+test_excel_import_v2.py
+test_expected_actual.py
+test_extra_works.py
+test_extra_works_batch_ai.py
+test_finance_reports.py
+test_finance_revenue_split.py
+test_full_cost_flow.py
+test_historical_offers.py
+test_hr_position_akord.py
+test_hybrid_ai_proposal.py
+test_infrastructure.py
+test_inventory_dashboard.py
+test_invoice_payments.py
+test_invoice_workflow_p0.py
+test_kss_excel.py
+test_labor_smr_flow.py
+test_location_tree.py
+test_m10_billing.py
+test_m2_offers.py
+test_m5_finance.py
+test_m9_alerts.py
+test_m9_overhead.py
+test_material_smr_flow.py
+test_material_waste.py
+test_materials_baseline.py
+test_media_acl.py
+test_missing_smr.py
+test_missing_smr_flows.py
+test_mobile_integration.py
+test_morning_briefing.py
+test_new_employee_hr.py
+test_novo_smr_flow.py
+test_ocr_invoice.py
+test_offer_import_export.py
+test_offer_send_review.py
+test_overhead_realtime.py
+test_p0_recovery_hr_rates.py
+test_personnel_today.py
+test_phase3_pricing_materials.py
+test_platform_admin.py
+test_platform_bootstrap.py
+test_price_modifiers.py
+test_pricing_engine.py
+test_procurement.py
+test_project_details.py
+test_project_operations_page.py
+test_project_pnl.py
+test_project_smr_view.py
+test_revenue_expense.py
+test_revenue_snapshot_flow.py
+test_site_pulse.py
+test_smr_analysis.py
+test_smr_groups.py
+test_sub_projects.py
+test_subcontractor_flow.py
+test_subcontractor_performance.py
+test_technician.py
+test_two_stage_ai.py
+test_usage_limits.py
+test_warehouse_material_ledger.py
+test_weekly_matrix.py
+test_work_sessions.py

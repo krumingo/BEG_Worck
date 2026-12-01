@@ -1,7 +1,8 @@
 # CI-01 — BEG_Work tests without AI (PROTOCOL §2.7, §9, §21.8).
 #
 # Levels:
-#   fast  — every push to a PR: tenant guards, W0 (DB-free), frontend jest.
+#   fast  — every push to a PR: tenant guards, gate coverage, W0 (DB-free),
+#           frontend jest.
 #   full  — the pre-merge regression on real MongoDB, run when:
 #             * a PR is marked "Ready for review" (our merge step), or
 #             * a PR gets the label "ci-full", or
@@ -39,13 +40,14 @@ jobs:
     if: github.event.action != 'labeled' || github.event.label.name == 'ci-full'
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    # Diagnostic phase: w0 has failures on main whose baseline is not proven yet,
-    # so it reports (JUnit + log artifacts) without failing the whole run.
-    continue-on-error: ${{ matrix.gate == 'w0' }}
+    # w0 fails only on a failure that is not in ops/ci/w0_known_failures.txt
+    # (regenerated on main e7d55dff and checked to fail there as well).
+    # coverage: every backend/tests/test_*.py is in exactly one gate
+    # (ops/ci/gates.py) or in ops/ci/legacy_live_server_tests.txt.
     strategy:
       fail-fast: false
       matrix:
-        gate: [static, w0]
+        gate: [static, coverage, w0]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -101,10 +103,10 @@ jobs:
       (github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, 'ci-full'))
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    # Diagnostic phase: warehouse and tasks hang locally for an UNKNOWN reason
-    # (docs/ops/CI01_HANG_RECORD.md). They run in their own jobs with a time limit
-    # and upload logs, but do not fail the whole run until the cause is found.
-    continue-on-error: ${{ matrix.gate == 'warehouse' || matrix.gate == 'tasks' }}
+    # The earlier warehouse/tasks "hang" was MongoDB running out of open files
+    # (docs/ops/CI01_HANG_RECORD.md); ops/ci/start_mongo.sh now makes WiredTiger
+    # close idle handles. Every gate runs in its own job with a time limit and
+    # uploads JUnit, console, MongoDB log and open-file count.
     strategy:
       fail-fast: false
       matrix:
@@ -122,7 +124,7 @@ jobs:
         shell: bash -eo pipefail {0}
         env:
           PYTEST_ADDOPTS: "-v --durations=20"
-      - name: MongoDB log and memory (for hang diagnosis)
+      - name: MongoDB log, open files and memory
         if: always()
         run: |
           docker logs ci-mongo > "$CI_OUT/mongo.log" 2>&1 || true

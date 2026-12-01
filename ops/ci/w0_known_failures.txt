@@ -1,0 +1,25 @@
+# CI-01 — W0 failures known on main (ratchet: may only shrink; growing it needs
+# a decision in docs/ops/DECISIONS.md).
+#
+# Regenerated 01.12.2026 on main e7d55dff with the exact w0 gate command
+# (ops/ci/run_gate.sh w0, 38 files, DB-free): 15 failed, 1094 passed, 83 skipped.
+# The same 15 failed when the same pytest command was run in a clean worktree of
+# main e7d55dff. All 15 are in tests/test_w0_03e_legacy_routes.py and are
+# ORDER-DEPENDENT: that file alone passes (84 passed). In the gate they fail with
+# 403 TENANT_NOT_REGISTERED and an unexpected 'tenant registry' write, i.e. state
+# left by an earlier W0 file. Recorded as debt; not fixed here (test code).
+tests.test_w0_03e_legacy_routes::test_a_same_id_record_of_another_org_is_never_deleted[asset_items-off]
+tests.test_w0_03e_legacy_routes::test_a_same_id_record_of_another_org_is_never_deleted[asset_items-shadow]
+tests.test_w0_03e_legacy_routes::test_a_same_id_record_of_another_org_is_never_deleted[asset_units-off]
+tests.test_w0_03e_legacy_routes::test_a_same_id_record_of_another_org_is_never_deleted[asset_units-shadow]
+tests.test_w0_03e_legacy_routes::test_a_same_id_record_of_another_org_is_never_deleted[companies-off]
+tests.test_w0_03e_legacy_routes::test_a_same_id_record_of_another_org_is_never_deleted[companies-shadow]
+tests.test_w0_03e_legacy_routes::test_a_same_id_record_of_another_org_is_never_deleted[persons-off]
+tests.test_w0_03e_legacy_routes::test_a_same_id_record_of_another_org_is_never_deleted[persons-shadow]
+tests.test_w0_03e_legacy_routes::test_a_same_id_record_of_another_org_is_never_deleted[users-off]
+tests.test_w0_03e_legacy_routes::test_a_same_id_record_of_another_org_is_never_deleted[users-shadow]
+tests.test_w0_03e_legacy_routes::test_off_keeps_the_legacy_behaviour_and_touches_no_master_data[asset_items]
+tests.test_w0_03e_legacy_routes::test_off_keeps_the_legacy_behaviour_and_touches_no_master_data[asset_units]
+tests.test_w0_03e_legacy_routes::test_off_keeps_the_legacy_behaviour_and_touches_no_master_data[companies]
+tests.test_w0_03e_legacy_routes::test_off_keeps_the_legacy_behaviour_and_touches_no_master_data[persons]
+tests.test_w0_03e_legacy_routes::test_off_keeps_the_legacy_behaviour_and_touches_no_master_data[users]
