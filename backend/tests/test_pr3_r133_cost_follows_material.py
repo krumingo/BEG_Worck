@@ -473,3 +473,59 @@ async def test_r133_replay_of_a_committed_linked_delivery_after_cancel(
     with pytest.raises(InvoiceNotOfficialError):
         await _site_receipt(run, qty="1", invoice_line_id=LINE, idempotency_key="k-r133-new")
     assert await db.warehouse_transactions.count_documents({}) == before
+
+
+def _index_names(plan):
+    out = []
+    if isinstance(plan, dict):
+        if plan.get("indexName"):
+            out.append((plan.get("stage"), plan["indexName"]))
+        for v in plan.values():
+            out += _index_names(v)
+    elif isinstance(plan, list):
+        for v in plan:
+            out += _index_names(v)
+    return out
+
+
+async def test_replay_precheck_uses_the_partial_idempotency_index(
+        canonical_mongo_db, allow_always_gate, monkeypatch):
+    """AUDIT-2 round 4 I1: the replay pre-check's filter (idempotency_key with $type) is
+    answered by an IXSCAN on wh_movements_idempotency_key; the old filter (a bare key) can
+    not use that partial index."""
+    client, db = canonical_mongo_db
+    run = await _setup(monkeypatch, db, client, allow_always_gate)
+    await _line(db)
+    await _site_receipt(run, invoice_line_id=LINE, idempotency_key="k-r133-explain")
+    base = {"tenant_id": T, "action": "receive_from_supplier_to_project", "invoice_line_id": LINE}
+    new = await db.warehouse_transactions.find(dict(base, idempotency_key={
+        "$eq": "k-r133-explain", "$type": "string"})).explain()
+    old = await db.warehouse_transactions.find(dict(base, idempotency_key="k-r133-explain")).explain()
+    new_ix = _index_names(new["queryPlanner"]["winningPlan"])
+    old_ix = _index_names(old["queryPlanner"]["winningPlan"])
+    print("EXPLAIN new:", new_ix, "old:", old_ix or "COLLSCAN")
+    assert ("IXSCAN", "wh_movements_idempotency_key") in new_ix
+    assert "wh_movements_idempotency_key" not in [n for _s, n in old_ix]
+
+
+async def test_forbidden_invoice_cancelled_between_precheck_and_transaction(
+        canonical_mongo_db, allow_always_gate, monkeypatch):
+    """AUDIT-2 round 4 M1: the official-invoice check also runs INSIDE the transaction.
+    The invoice is official at the pre-check and cancelled before the transaction (right
+    after the rights check) → 422 INVOICE_NOT_OFFICIAL, nothing written."""
+    from app.services.warehouse_movements.errors import InvoiceNotOfficialError
+    from app.services.warehouse_movements.service import CommandService
+    client, db = canonical_mongo_db
+    run = await _setup(monkeypatch, db, client, allow_always_gate)
+    await _line(db)
+    real = CommandService._decide_rights
+
+    async def rights_then_cancel(self, *a, **kw):
+        out = await real(self, *a, **kw)
+        await db.invoices.update_one({"id": "inv-wh02"}, {"$set": {"status": "Cancelled"}})
+        return out
+    monkeypatch.setattr(CommandService, "_decide_rights", rights_then_cancel)
+    before = await db.warehouse_transactions.count_documents({})
+    with pytest.raises(InvoiceNotOfficialError):
+        await _site_receipt(run, invoice_line_id=LINE, idempotency_key="k-r133-race")
+    assert await db.warehouse_transactions.count_documents({}) == before
