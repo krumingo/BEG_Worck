@@ -13,8 +13,11 @@ Before: ``site_receipt_origin_values`` zeroed the transfer and the acceptance, s
 
 Read-time rule only (``canonical_material_cost``): no ledger row is written or rewritten.
 No document yet / „материал на възложителя" → 0 € on every site; a correction or a
-reopening (Р99) re-splits. Each moved part is rounded to the cent; the origin keeps the
-rest, so the sites add up to the document amount exactly.
+reopening (Р99) re-splits. Cents: the document amount of a receipt is handed down its
+FIFO layers with running totals in ledger order, so the sites (plus any stock) add up to
+the document amount exactly; which site gets a rounding cent follows the order of the
+takes from the layer (e.g. 3 for 100,00 €: 1 moved → P2 33,33 / P1 66,67; 1 consumed and
+then 1 moved → P2 33,34 / P1 66,66).
 
 Harness: the FIX-WH-02 canonical warehouse fixture (real replica set with
 W0_03_REAL_MONGO_URL / WAREHOUSE_CANONICAL_REQUIRE_REAL_MONGO).
@@ -224,7 +227,8 @@ async def test_r133_chain_p1_p2_p3(canonical_mongo_db, allow_always_gate, monkey
 @pytest.mark.parametrize("price", PRICES)
 async def test_r133_rounding_sums_to_the_document(canonical_mongo_db, allow_always_gate,
                                                   monkeypatch, price):
-    """3 bags for 100,00 € (33,333…/bag), 1 moved: P2 33,33, P1 keeps the rest 66,67."""
+    """3 bags for 100,00 € (33,333…/bag), 1 moved: P2 33,33, P1 66,67 — the running total
+    of the receipt's layer gives the first take round(33,333…) = 33,33."""
     client, db = canonical_mongo_db
     run = await _setup(monkeypatch, db, client, allow_always_gate)
     await _line(db, qty=3, value=100.0)
@@ -232,6 +236,21 @@ async def test_r133_rounding_sums_to_the_document(canonical_mongo_db, allow_alwa
     await _resolve_line(rec)
     await _move(run, "1")
     await _assert_sites({PROJECT: 66.67, PROJECT_B: 33.33})
+
+
+async def test_r133_rounding_cent_follows_the_order_of_takes(canonical_mongo_db,
+                                                            allow_always_gate, monkeypatch):
+    """AUDIT-2 round 3 F5 (the rule as it is): 3 for 100,00 €, 1 consumed on P1 (takes
+    33,33), then 1 moved (takes round(66,67) − 33,33 = 33,34) → P2 33,34, P1 66,66; the sum
+    is exactly 100,00."""
+    client, db = canonical_mongo_db
+    run = await _setup(monkeypatch, db, client, allow_always_gate)
+    await _line(db, qty=3, value=100.0)
+    rec = await _site_receipt(run, qty="3", price="0")
+    await _resolve_line(rec)
+    await run.consume("1")
+    await _move(run, "1")
+    await _assert_sites({PROJECT: 66.66, PROJECT_B: 33.34})
 
 
 @pytest.mark.parametrize("price", PRICES)
@@ -313,11 +332,21 @@ async def test_r133_cents_never_drift_return_then_piecewise_issues(
     await _assert_sites({PROJECT: 383.25, PROJECT_B: 127.75})
 
 
-async def test_r133_warehouse_issue_priced_as_it_carries_returned_site_goods(
+async def _legacy_issue_link(db, receipt_mid, wh_mid, project=PROJECT):
+    """A warehouse-issue decision written BEFORE round 3's refusal (legacy data)."""
+    await db.site_receipt_resolutions.insert_one({
+        "_id": f"{T}:{receipt_mid}:1", "id": f"srr_{receipt_mid}_1", "seq": 1, "org_id": T,
+        "movement_id": receipt_mid, "project_id": project, "kind": "warehouse_issue",
+        "warehouse_movement_id": wh_mid, "quantity": 10.0, "resolved_by": "legacy",
+        "resolved_at": "2026-11-20T10:00:00+00:00"})
+
+
+async def test_r133_issue_made_of_site_goods_is_refused_as_a_document_legacy_is_repriced(
         canonical_mongo_db, allow_always_gate, monkeypatch):
-    """AUDIT-2 #4: a warehouse issue W whose layers are RETURNED site goods (receipt price 0,
-    document 12,78 €/bag) is itself worth 12,78 €/bag: a site receipt R2 resolved to W and
-    moved on carries W's document price, not the worker's price 0."""
+    """AUDIT-2 round 3 F2: a warehouse issue W made of RETURNED site goods is no document →
+    the office link is refused 422 WAREHOUSE_ISSUE_FROM_SITE_RECEIPT, nothing written.
+    AUDIT-2 #4 on old data (such a link written before): W is valued as it carries itself,
+    its parts at THEIR document price (12,78 €/bag) — never the worker's price 0."""
     client, db = canonical_mongo_db
     run = await _setup(monkeypatch, db, client, allow_always_gate)
     await _line(db)
@@ -329,10 +358,101 @@ async def test_r133_warehouse_issue_priced_as_it_carries_returned_site_goods(
     r2 = await run(CanonicalAction.RECEIVE_FROM_SUPPLIER_TO_PROJECT, source=SUP,
                    destination=PRJ_C, project_id=PROJECT_C, quantity=Decimal("10"),
                    unit_value=Decimal("0"))
-    await _r126().resolve_receipt(OFFICE, _key(), r2.movement_id,
-                                  {"kind": "warehouse_issue", "warehouse_movement_id": w.movement_id})
+    before = await db.site_receipt_resolutions.count_documents({})
+    with pytest.raises(Exception) as exc:
+        await _r126().resolve_receipt(OFFICE, _key(), r2.movement_id, {
+            "kind": "warehouse_issue", "warehouse_movement_id": w.movement_id})
+    assert exc.value.status_code == 422
+    assert exc.value.detail["error_code"] == "WAREHOUSE_ISSUE_FROM_SITE_RECEIPT"
+    assert await db.site_receipt_resolutions.count_documents({}) == before
+    await _legacy_issue_link(db, r2.movement_id, w.movement_id, PROJECT_C)
     await _move(run, "5", src=PRJ_C, src_project=PROJECT_C)
     await _assert_sites({PROJECT: 383.40, PROJECT_C: 63.90, PROJECT_B: 63.90})
+
+
+async def _two_receipts_returned_and_reissued(run, prices):
+    """R1, R2 (10 each) on P1, both returned to free stock and issued back to P1 as W_a,
+    W_b (FIFO: W_a from R1, W_b from R2)."""
+    recs = []
+    for price in prices:
+        recs.append(await _site_receipt(run, qty="10", price=price))
+    await _return_to_free_stock(run, str(10 * len(prices)))
+    ws = []
+    for _ in prices:
+        ws.append(await run.accept(await run.dispatch("10"), "10"))
+    return recs, ws
+
+
+async def test_r133_cycle_is_deterministic_and_counts_once(canonical_mongo_db,
+                                                          allow_always_gate, monkeypatch):
+    """AUDIT-2 round 3 F1: R1 (10 @ 50) → W_b and R2 (10 @ 70) → W_a (old links that make a
+    loop, no real document). 10 moved P1 → P2. The loop has no document: 0 € on every site
+    (never 500 or 700 depending on the evaluation order); both sides of the move carry the
+    same value; the valuer gives the same numbers whichever receipt is evaluated first."""
+    from app.services.canonical_material_cost import _SiteDocumentValuer
+    client, db = canonical_mongo_db
+    run = await _setup(monkeypatch, db, client, allow_always_gate)
+    (r1, r2), (wa, wb) = await _two_receipts_returned_and_reissued(run, ["50", "70"])
+    await _legacy_issue_link(db, r1.movement_id, wb.movement_id)
+    await _legacy_issue_link(db, r2.movement_id, wa.movement_id)
+    acc = await _move(run, "10")
+    await _assert_sites({PROJECT: 0.0, PROJECT_B: 0.0})
+    p1, p2 = await run.cost(PROJECT), await run.cost(PROJECT_B)
+    [out] = [ln for ln in p1["lines"] if ln.get("movement_id") == acc.movement_id]
+    [inn] = [ln for ln in p2["lines"] if ln.get("movement_id") == acc.movement_id]
+    assert out["value"] == -inn["value"]
+    roots = [r1.movement_id, r2.movement_id]
+    seen = []
+    for order in (roots, roots[::-1]):
+        v = _SiteDocumentValuer(run.tenant_data, T)
+        await v.preload(order)
+        seen.append({r: v.tree(r) for r in order})
+    assert seen[0] == seen[1]
+
+
+async def test_r133_cycle_never_leaks_the_receivers_price(canonical_mongo_db,
+                                                         allow_always_gate, monkeypatch):
+    """AUDIT-2 round 3 F2: R1 (10 @ 99,99) on P1 with no document, returned, issued back to
+    P1 as W; an old link R1 → W; 10 moved to P2 → P2 0 € (was 999,90 with no document)."""
+    client, db = canonical_mongo_db
+    run = await _setup(monkeypatch, db, client, allow_always_gate)
+    (r1,), (w,) = await _two_receipts_returned_and_reissued(run, ["99.99"])
+    await _legacy_issue_link(db, r1.movement_id, w.movement_id)
+    await _move(run, "10")
+    await _assert_sites({PROJECT: 0.0, PROJECT_B: 0.0})
+
+
+@pytest.mark.parametrize("parts", [("7", "8"), ("12", "3")])
+async def test_r133_partial_acceptances_of_mixed_layers(canonical_mongo_db,
+                                                       allow_always_gate, monkeypatch, parts):
+    """AUDIT-2 round 3 F4: two receipts (10 + 10, price 0) with two documents — L1 12,78 €/bag
+    and L2 15,00 €/bag. 15 moved to P2 (10 from R1's layer, 5 from R2's) and accepted in two
+    parts (7 + 8, or 12 + 3: the second part then holds only L2's bags). Each part carries
+    its own layers' document value: P2 = 10 × 12,78 + 5 × 15 = 202,80 €; P1 keeps the rest of
+    1 111,20 €."""
+    client, db = canonical_mongo_db
+    run = await _setup(monkeypatch, db, client, allow_always_gate)
+    await _line(db)
+    await db.invoices.insert_one({"id": "inv-r133-l2", "org_id": T, "direction": "Received",
+                                  "kind": "Invoice", "status": "Sent", "lines": []})
+    await db.invoice_lines.insert_one({
+        "id": "il-r133-l2", "org_id": T, "invoice_id": "inv-r133-l2", "line_no": 1,
+        "description": "Лепило", "unit": "bag", "qty": 40, "unit_price": 15,
+        "line_total_ex_vat": 600.0, "vat_amount": 120.0, "cost_category": "Materials",
+        "created_at": "2026-11-22T10:00:00+00:00",
+        "allocations": [{"type": "project", "ref_id": PROJECT, "qty": 40}]})
+    for line_id in (LINE, "il-r133-l2"):
+        rec = await _site_receipt(run, qty="10", price="0")
+        await _resolve_line(rec, line_id)
+    tr = await run(CanonicalAction.TRANSFER_PROJECT_TO_PROJECT, source=PRJ, transfer_target=PRJ_B,
+                   quantity=Decimal("15"), project_id=PROJECT)
+    first, second = parts
+    await run.accept(tr, first, dest=PRJ_B, project=PROJECT_B)
+    q1 = float(first)
+    p2_first = round(min(q1, 10) * 12.78 + max(q1 - 10, 0) * 15, 2)
+    await _assert_sites({PROJECT: round(1111.20 - p2_first, 2), PROJECT_B: p2_first})
+    await run.accept(tr, second, dest=PRJ_B, project=PROJECT_B)
+    await _assert_sites({PROJECT: 908.40, PROJECT_B: 202.80})
 
 
 async def test_r133_replay_of_a_committed_linked_delivery_after_cancel(

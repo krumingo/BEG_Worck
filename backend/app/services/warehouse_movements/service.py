@@ -1851,24 +1851,27 @@ class CommandService:
             {"id": inp.invoice_line_id},
             {"_id": 0, "id": 1, "qty": 1, "unit": 1, "allocations": 1, "invoice_id": 1,
              "allocation_type": 1, "allocation_ref_id": 1}, session=session)
-        if line:
+        if line and session is None:
             # PR 3 (Р99 + Р128/Р130): only a line of an officially entered
             # supplier invoice is a price from a document. A Draft / Cancelled /
             # missing invoice → 422 INVOICE_NOT_OFFICIAL, nothing written (held
             # back until the rights check like every binding refusal, FG-55).
+            # The PRE-check only (session None): inside the transaction a replay
+            # can never be seen, and the line's invoice status is a document
+            # fact, not a quantity race.
             from app.services.official_invoice import official_invoice_ids
             from app.services.warehouse_movements.errors import InvoiceNotOfficialError
             # AUDIT-2 #3 (offline-first): a REPLAY of a delivery that was already
             # committed (same Idempotency-Key, response lost) answers with the
             # stored result even if the invoice was cancelled since — the check
-            # is for new deliveries only.
+            # is for new deliveries only. Index wh_movements_idempotency_key.
             replay = bool(inp.idempotency_key) and await tenant_collection.find_one(
-                {"idempotency_key": inp.idempotency_key,
+                {"tenant_id": inp.tenant_id, "idempotency_key": inp.idempotency_key,
                  "action": CanonicalAction.RECEIVE_FROM_SUPPLIER_TO_PROJECT.value,
                  "invoice_line_id": inp.invoice_line_id},
-                {"_id": 0, "movement_id": 1}, session=session) is not None
+                {"_id": 0, "movement_id": 1}) is not None
             if not replay and not await official_invoice_ids(
-                    tenant, inp.tenant_id, [line.get("invoice_id")], session=session):
+                    tenant, inp.tenant_id, [line.get("invoice_id")]):
                 raise InvoiceNotOfficialError(
                     "the invoice line's supplier invoice is not officially entered",
                     context={"invoice_line_id": inp.invoice_line_id})

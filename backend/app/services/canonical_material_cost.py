@@ -778,8 +778,10 @@ async def site_receipt_origin_parts(tenant, org_id: str, movement_ids: Iterable[
     todo = {m for m in movement_ids if m}
     while todo:
         asked |= todo
-        cursor = tenant.warehouse_transactions.find(
-            {"org_id": org_id, "movement_id": {"$in": sorted(todo)}},
+        cursor = tenant.warehouse_transactions.find(      # (tenant_id, movement_id) index
+            {"org_id": org_id, "tenant_id": org_id,
+             # the partial unique index (tenant_id, movement_id) needs $type in the query
+             "movement_id": {"$in": sorted(todo), "$type": "string"}},
             {"_id": 0, "movement_id": 1, "action": 1, "quantity": 1, "unit_value": 1,
              "total_value": 1, "layer_allocations": 1})
         found = [r async for r in cursor]
@@ -862,7 +864,16 @@ async def site_receipt_origin_parts(tenant, org_id: str, movement_ids: Iterable[
 # order, and an acceptance opens its layers with exactly the value its
 # dispatch took. So no cent is created or lost on any path (a return to a
 # warehouse and piecewise issues included): the sites plus the stock always
-# add up to the document amount; the remainder stays on the origin.
+# add up to the document amount exactly. Which site gets a rounding cent
+# follows the running total of the receipt's layer (the order of the takes),
+# e.g. 3 for 100,00 €, 1 consumed then 1 moved → the move gets 33,34, the
+# origin keeps 66,66.
+#
+# Cycles (AUDIT-2 round 3): a warehouse issue that is itself made of site
+# receipts is no document (new office links to one are refused 422); on old
+# data, a part of it that leads back to a receipt already on the path is
+# valued 0 € — never the receiver's own price (Р128) — and every value
+# depends only on (receipt, path), never on the order of evaluation.
 R133_RULE = "R133_cost_follows_the_material"
 
 #: Р133 — a row's sign comes from its KIND, never from its stored value (a
@@ -881,63 +892,119 @@ def _take(layer: list, q: float) -> float:
     return round(after - before, 2)
 
 
+_TREE_ROW_FIELDS = {"_id": 0, "movement_id": 1, "action": 1, "layer_allocations": 1,
+                    "dispatch_movement_id": 1, "ledger_sequence": 1, "recorded_at": 1}
+
+
 class _SiteDocumentValuer:
     """Р133 — the document value of every movement part that comes from a site
-    receipt, per receipt (one tree per receipt, cached for one read)."""
+    receipt. ``preload`` reads everything a set of receipts needs in a FEW
+    batched, indexed queries (the receipts, their decisions, their invoice
+    lines, every ledger row below them — ``wh_movements_layer_source``); the
+    trees are then computed in memory, memoised by (receipt, path)."""
 
     def __init__(self, tenant, org_id: str):
         self.tenant, self.org_id = tenant, org_id
-        self._trees: Dict[str, Dict[str, float]] = {}
-        self._info: Dict[str, Dict[str, Any]] = {}
-        self._stack: set = set()
+        self._roots: Dict[str, dict] = {}          # receipt → its ledger row
+        self._refs: Dict[str, Dict[str, Any]] = {}  # receipt → its document
+        self._rows: Dict[str, dict] = {}           # every ledger row below the receipts
+        self._issues: Dict[str, dict] = {}         # warehouse issue rows (documents)
+        self._issue_parts: Dict[str, Dict[str, Tuple[float, float]]] = {}
+        self._ordered: Optional[List[dict]] = None
+        self._memo: Dict[Tuple[str, frozenset], Dict[str, float]] = {}
 
-    async def info(self, root: str) -> Dict[str, Any]:
-        """{unit_price, kind, document} of a site receipt's document."""
-        if root in self._info:
-            return self._info[root]
+    async def preload(self, roots: Iterable[str]) -> None:
         from app.services import site_receipt_match as srm
-        row = await self.tenant.warehouse_transactions.find_one(
-            {"org_id": self.org_id, "movement_id": root},
-            {"_id": 0, "movement_id": 1, "invoice_line_id": 1})
-        head = (await srm.current_resolutions(self.tenant, self.org_id, [root])).get(root) or {}
-        ledger_line = (row or {}).get("invoice_line_id")
-        cand = {x for x in (ledger_line, head.get("invoice_line_id")
-                            if head.get("kind") == srm.KIND_INVOICE_LINE else None) if x}
-        bad = await srm.unofficial_line_ids(self.tenant, self.org_id, cand)
+        pending = sorted({r for r in roots if r and r not in self._roots})
+        while pending:
+            async for r in self.tenant.warehouse_transactions.find(
+                    {"tenant_id": self.org_id, "movement_id": {"$in": pending, "$type": "string"}},
+                    {"_id": 0, "movement_id": 1, "quantity": 1, "item_id": 1,
+                     "invoice_line_id": 1}):
+                self._roots[r["movement_id"]] = r
+            for rid in pending:
+                self._roots.setdefault(rid, {"movement_id": rid})
+            heads = await srm.current_resolutions(self.tenant, self.org_id, pending)
+            cand = set()
+            for rid in pending:
+                ll = self._roots[rid].get("invoice_line_id")
+                if ll:
+                    cand.add(ll)
+                h = heads.get(rid) or {}
+                if h.get("kind") == srm.KIND_INVOICE_LINE and h.get("invoice_line_id"):
+                    cand.add(h["invoice_line_id"])
+            bad = await srm.unofficial_line_ids(self.tenant, self.org_id, cand)
+            prices: Dict[str, float] = {}
+            good = sorted(cand - bad)
+            if good:
+                async for ln in self.tenant.invoice_lines.find(
+                        {"id": {"$in": good}}, {"_id": 0, "id": 1, "qty": 1,
+                                               "line_total_ex_vat": 1}):
+                    qty = _f(ln.get("qty"))
+                    prices[ln["id"]] = ((_f(ln.get("line_total_ex_vat")) or 0.0) / qty
+                                        if qty else 0.0)
+            new_issues = set()
+            for rid in pending:
+                ll = self._roots[rid].get("invoice_line_id")
+                h = heads.get(rid) or {}
+                if ll and ll not in bad:
+                    ref = {"kind": "invoice_line", "document": ll,
+                           "unit_price": prices.get(ll, 0.0)}
+                elif h.get("kind") == srm.KIND_INVOICE_LINE and h.get("invoice_line_id") \
+                        and h["invoice_line_id"] not in bad:
+                    ref = {"kind": "invoice_line", "document": h["invoice_line_id"],
+                           "unit_price": prices.get(h["invoice_line_id"], 0.0)}
+                elif h.get("kind") == srm.KIND_WAREHOUSE_ISSUE and h.get("warehouse_movement_id"):
+                    ref = {"kind": "warehouse_issue", "document": h["warehouse_movement_id"]}
+                    new_issues.add(h["warehouse_movement_id"])
+                elif h.get("kind") == srm.KIND_CLIENT_SUPPLIED:
+                    ref = {"kind": "client_supplied", "document": None, "unit_price": 0.0}
+                else:
+                    ref = {"kind": None, "document": None, "unit_price": 0.0}
+                self._refs[rid] = ref
+            # every ledger row below the receipts: one indexed query per LEVEL
+            frontier = set(pending)
+            while frontier:
+                found = set()
+                async for r in self.tenant.warehouse_transactions.find(
+                        {"tenant_id": self.org_id,
+                         "layer_allocations.source_movement_id": {"$in": sorted(frontier)}},
+                        _TREE_ROW_FIELDS):
+                    mid = r.get("movement_id")
+                    if mid and mid not in self._rows:
+                        self._rows[mid] = r
+                        found.add(mid)
+                frontier = found
+            self._ordered = None
+            # warehouse issues named as documents and the receipts they are made of
+            new_issues = sorted(new_issues - set(self._issues))
+            more: set = set()
+            if new_issues:
+                async for r in self.tenant.warehouse_transactions.find(
+                        {"tenant_id": self.org_id, "movement_id": {"$in": new_issues, "$type": "string"}},
+                        {"_id": 0, "movement_id": 1, "quantity": 1, "accepted_quantity": 1,
+                         "unit_value": 1, "total_value": 1, "layer_allocations": 1}):
+                    self._issues[r["movement_id"]] = r
+                parts = await site_receipt_origin_parts(self.tenant, self.org_id, new_issues)
+                for w in new_issues:
+                    self._issues.setdefault(w, {})
+                    self._issue_parts[w] = parts.get(w) or {}
+                    more |= set(self._issue_parts[w])
+            pending = sorted(r for r in more if r not in self._roots)
 
-        async def line_price(lid):
-            ln = await self.tenant.invoice_lines.find_one(
-                {"id": lid}, {"_id": 0, "qty": 1, "line_total_ex_vat": 1}) or {}
-            qty = _f(ln.get("qty"))
-            return (_f(ln.get("line_total_ex_vat")) or 0.0) / qty if qty else 0.0
+    def info(self, root: str) -> Dict[str, Any]:
+        return self._refs.get(root) or {"kind": None, "document": None, "unit_price": 0.0}
 
-        if ledger_line and ledger_line not in bad:
-            out = {"unit_price": await line_price(ledger_line), "kind": "invoice_line",
-                   "document": ledger_line}
-        elif head.get("kind") == srm.KIND_INVOICE_LINE and head.get("invoice_line_id") \
-                and head["invoice_line_id"] not in bad:
-            out = {"unit_price": await line_price(head["invoice_line_id"]),
-                   "kind": "invoice_line", "document": head["invoice_line_id"]}
-        elif head.get("kind") == srm.KIND_WAREHOUSE_ISSUE and head.get("warehouse_movement_id"):
-            out = {"unit_price": await self.issue_price(head["warehouse_movement_id"], root),
-                   "kind": "warehouse_issue", "document": head["warehouse_movement_id"]}
-        elif head.get("kind") == srm.KIND_CLIENT_SUPPLIED:
-            out = {"unit_price": 0.0, "kind": "client_supplied", "document": None}
-        else:
-            out = {"unit_price": 0.0, "kind": None, "document": None}
-        self._info[root] = out
-        return out
-
-    async def issue_price(self, wh_mid: str, for_root: str) -> float:
-        """AUDIT-2 #4: the per-unit value of a warehouse issue W as W itself
-        carries it — its layers that come from (returned) site receipts at
-        THEIR document price (Р133, the same re-pricing), the rest at the
-        ledger's FIFO value (Р32). A cycle (W's own layers from ``for_root``)
-        is read at the ledger value."""
-        r = await self.tenant.warehouse_transactions.find_one(
-            {"org_id": self.org_id, "movement_id": wh_mid},
-            {"_id": 0, "quantity": 1, "accepted_quantity": 1, "unit_value": 1,
-             "total_value": 1, "layer_allocations": 1}) or {}
+    def _unit_price(self, root: str, path: frozenset) -> float:
+        ref = self.info(root)
+        if ref["kind"] != "warehouse_issue":
+            return float(ref.get("unit_price") or 0.0)
+        # AUDIT-2 #4 + round 3 F1/F2: W as it carries itself — its parts from
+        # site receipts at THEIR document value, a part that leads back to a
+        # receipt on the path at 0 € (never the receiver's price), the rest at
+        # the ledger FIFO value (Р32).
+        w = ref["document"]
+        r = self._issues.get(w) or {}
         allocs = r.get("layer_allocations") or []
         if allocs:
             qty = sum(abs(_f(a.get("quantity")) or 0.0) for a in allocs)
@@ -949,71 +1016,55 @@ class _SiteDocumentValuer:
             value = abs(t) if t is not None else qty * abs(_f(r.get("unit_value")) or 0.0)
         if not qty:
             return 0.0
-        self._stack.add(for_root)
-        try:
-            parts = (await site_receipt_origin_parts(self.tenant, self.org_id, [wh_mid])).get(
-                wh_mid) or {}
-            for root, (_q, raw_v) in parts.items():
-                if root in self._stack:
-                    continue
-                value += (await self.tree(root)).get(wh_mid, 0.0) - raw_v
-        finally:
-            self._stack.discard(for_root)
+        for src in sorted(self._issue_parts.get(w) or {}):
+            _q, raw_v = self._issue_parts[w][src]
+            value -= raw_v
+            if src not in path:
+                value += self.tree(src, path).get(w, 0.0)
         return max(value, 0.0) / qty
 
-    async def tree(self, root: str) -> Dict[str, float]:
+    def _rows_in_order(self) -> List[dict]:
+        if self._ordered is None:
+            self._ordered = sorted(
+                (r for r in self._rows.values() if r.get("action") != "transit_discrepancy"),
+                key=lambda r: (int(r.get("ledger_sequence") or 0), r.get("recorded_at") or "",
+                               r.get("movement_id") or ""))
+        return self._ordered
+
+    def tree(self, root: str, path: frozenset = frozenset()) -> Dict[str, float]:
         """{movement_id: document value of its parts from ``root``}: the
         acceptances (the layers they open) and the outbound takes (consume,
-        write-off, dispatch) along every path of the receipt's quantity."""
-        if root in self._trees:
-            return self._trees[root]
-        self._trees[root] = {}                               # cycle guard
-        info = await self.info(root)
-        rrow = await self.tenant.warehouse_transactions.find_one(
-            {"org_id": self.org_id, "movement_id": root},
-            {"_id": 0, "quantity": 1, "item_id": 1}) or {}
-        qty_r = abs(_f(rrow.get("quantity")) or 0.0)
-        layers: Dict[Tuple[str, int], list] = {
-            (root, 1): [qty_r, round(info["unit_price"] * qty_r, 2), 0.0]}
-        rows: Dict[str, dict] = {}
-        frontier, seen = {root}, {root}
-        while frontier:
-            flt: Dict[str, Any] = {"org_id": self.org_id,
-                                   "layer_allocations.source_movement_id": {"$in": sorted(frontier)}}
-            if rrow.get("item_id"):
-                flt["item_id"] = rrow["item_id"]
-            frontier = set()
-            async for r in self.tenant.warehouse_transactions.find(
-                    flt, {"_id": 0, "movement_id": 1, "action": 1, "layer_allocations": 1,
-                          "dispatch_movement_id": 1, "ledger_sequence": 1, "recorded_at": 1}):
-                mid = r.get("movement_id")
-                if mid and mid not in seen:
-                    seen.add(mid)
-                    rows[mid] = r
-                    frontier.add(mid)
-        ordered = sorted(rows.values(), key=lambda r: (int(r.get("ledger_sequence") or 0),
-                                                       r.get("recorded_at") or "",
-                                                       r.get("movement_id") or ""))
-        takes: Dict[Tuple[str, int], Tuple[float, float]] = {}
+        write-off, dispatch) along every path of the receipt's quantity.
+        Depends only on (root, path) — deterministic."""
+        key = (root, path)
+        if key in self._memo:
+            return self._memo[key]
+        price = self._unit_price(root, path | {root})
+        qty_r = abs(_f((self._roots.get(root) or {}).get("quantity")) or 0.0)
+        layers: Dict[Tuple[str, int], list] = {(root, 1): [qty_r, round(price * qty_r, 2), 0.0]}
+        # what each dispatch took, per source layer: its acceptances (one or
+        # several partial ones) are handed exactly that, with running totals
+        took: Dict[Tuple[str, Tuple[str, int]], list] = {}
         out: Dict[str, float] = {}
-        for r in ordered:
+        for r in self._rows_in_order():
             mid, disp = r["movement_id"], r.get("dispatch_movement_id")
             for n, a in enumerate(r.get("layer_allocations") or [], start=1):
                 src = (str(a.get("source_movement_id")), int(a.get("layer_sequence") or 1))
                 if src not in layers:
                     continue
                 q = abs(_f(a.get("quantity")) or 0.0)
-                taken = takes.get((disp, n)) if disp else None
-                if taken is not None:
-                    # an acceptance opens its layer with what its dispatch took
-                    value = taken[1] if abs(taken[0] - q) <= 1e-9 or not taken[0] \
-                        else round(taken[1] * q / taken[0], 2)
+                held = took.get((disp, src)) if disp else None
+                if held is not None:
+                    value = _take(held, q)               # acceptance of its dispatch's take
                 else:
                     value = _take(layers[src], q)
-                    takes[(mid, n)] = (q, value)
+                    if not disp:
+                        t = took.setdefault((mid, src), [0.0, 0.0, 0.0])
+                        t[0] += q
+                        t[1] = round(t[1] + value, 2)
                 layers[(mid, n)] = [q, value, 0.0]
                 out[mid] = round(out.get(mid, 0.0) + value, 2)
-        self._trees[root] = out
+        self._memo[key] = out
         return out
 
 
@@ -1063,13 +1114,14 @@ async def project_material_cost(tenant, org_id: str, project_id: str) -> Dict[st
     site_parts = await site_receipt_origin_parts(
         tenant, org_id, [r.get("movement_id") for r in rows])
     valuer = _SiteDocumentValuer(tenant, org_id)
+    await valuer.preload({root for m, p in site_parts.items() for root in p if root != m})
     site_values = {m: sum(v for _q, v in p.values()) for m, p in site_parts.items()}
     doc_values: Dict[str, float] = {}
     for m, p in site_parts.items():
         total = 0.0
-        for root in p:
+        for root in sorted(p):
             if root != m:                    # the receipt row itself is quantity only
-                total += (await valuer.tree(root)).get(m, 0.0)
+                total += valuer.tree(root).get(m, 0.0)
         doc_values[m] = round(total, 2)
     moved_in_value = moved_out_value = 0.0
     site_receipt_qty = 0.0

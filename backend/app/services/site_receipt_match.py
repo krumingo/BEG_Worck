@@ -754,6 +754,15 @@ async def _check_warehouse_issue(tenant, receipt: dict, wh_mid: str, movement_id
             acc.get("item_id") != receipt.get("item_id"):
         raise _refuse(422, "WAREHOUSE_ISSUE_MISMATCH",
                       "Изписването е за друг обект или друг материал")
+    # PR 3 (AUDIT-2 round 3 F2, Р128 / Р130 / Р133): an issue that is itself
+    # made of material received on a site (returned and issued again) is no
+    # document for a price — it would bring back a receiver's price, or close
+    # a loop. The office links the original document (the invoice line) instead.
+    from app.services.canonical_material_cost import site_receipt_origin_parts
+    if (await site_receipt_origin_parts(tenant, tenant.org_id, [wh_mid])).get(wh_mid):
+        raise _refuse(422, "WAREHOUSE_ISSUE_FROM_SITE_RECEIPT",
+                      "Изписването е от материал, приет на обект — то не е документ за "
+                      "цена. Закачете фактурата на този материал")
     acc_qty = _f(acc.get("accepted_quantity")) or _f(acc.get("quantity")) or 0.0
     taken = 0.0
     async for d in tenant.collection(RESOLUTIONS).find(
