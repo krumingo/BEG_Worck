@@ -49,7 +49,12 @@ jobs:
       matrix:
         gate: [static, coverage, w0]
     steps:
+      # Full history: several tests read older commits (`git show <rev>:…`,
+      # `git diff <rev>`, e.g. the W0-03E-A1 inventory and WH-FIX-01), which a
+      # shallow clone does not have.
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ env.PYTHON_VERSION }}
@@ -112,7 +117,12 @@ jobs:
       matrix:
         gate: [r0, sec, pay, warehouse, tasks, release]
     steps:
+      # Full history: several tests read older commits (`git show <rev>:…`,
+      # `git diff <rev>`, e.g. the W0-03E-A1 inventory and WH-FIX-01), which a
+      # shallow clone does not have.
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ env.PYTHON_VERSION }}
