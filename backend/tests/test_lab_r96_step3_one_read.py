@@ -155,7 +155,8 @@ def test_pnl_counts_clock_visibly_revenue_expense_does_not(monkeypatch, backend)
 
 
 # ═══════════════════════════════════════════════════════════════════ one formula
-@pytest.mark.parametrize("wid,cost", [(W0, 108.0), (W1, 110.0), (W2, 100.0)])
+# FIX-PAY-04 / Р110: monthly 9 h = 9 × (2200 ÷ 22 ÷ 8) = 112.50 (was 100: a full day)
+@pytest.mark.parametrize("wid,cost", [(W0, 108.0), (W1, 110.0), (W2, 112.5)])
 def test_nine_hour_day_one_number_everywhere(monkeypatch, backend, wid, cost):
     """One approved 9 h line: pay run earned == P&L == „Приходи/разходи" == activity budget
     summary == burn == activities overview == financial results (reported value)."""

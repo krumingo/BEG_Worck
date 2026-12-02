@@ -190,7 +190,7 @@ from app.services.labor_cost_reader import (  # noqa: E402  (FIX-PAY-03)
 
 # FIX-PAY-03: what a pay run row records so the reader costs its lines as it paid them.
 FIX_PAY_03_ROW_FIELDS = ("day_rate_dates", "already_paid_dates", "akord_line_amounts", "blocked_lines",
-                         "overtime_rule", "overtime_premium")
+                         "overtime_rule", "overtime_premium", "salary_rule")
 
 
 def _fix_pay_03_fields(e: dict, blocked: list) -> dict:
@@ -201,6 +201,8 @@ def _fix_pay_03_fields(e: dict, blocked: list) -> dict:
            "overtime_premium": e.get("overtime_premium", 0)}
     if "akord_line_amounts" in e:
         out["akord_line_amounts"] = e["akord_line_amounts"]
+    if e.get("salary_rule"):                                # FIX-PAY-04 / Р110
+        out["salary_rule"] = e["salary_rule"]
     return out
 
 

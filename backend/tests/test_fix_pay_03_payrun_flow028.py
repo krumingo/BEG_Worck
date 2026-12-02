@@ -2,8 +2,9 @@
 FIX-PAY-03 — two pay-run defects against FLOW-028.
 
 A. "един отчетен ред не може да бъде платен два пъти" / "Pay Run използва само одобрени и
-   неплатени source records": a Daily / Monthly worker's day rate is earned ONCE per worker ×
-   calendar day across all pay runs. Lines of one day on two projects, the second approved
+   неплатени source records": a Daily worker's day rate (надница) is earned ONCE per worker ×
+   calendar day across all pay runs (FIX-PAY-04 / Р110: Monthly is paid per hour, no longer by
+   this rule — see ``test_fix_pay_04_monthly_hourly.py``). Lines of one day on two projects, the second approved
    after pay run 1 paid the first → pay run 2 offers nothing more for that day (paying it again
    is refused as overpayment); the day amount is split over the projects by hours in the
    reader / P&L. Hourly is unchanged.
@@ -64,7 +65,9 @@ async def by_project(wid):
 
 
 # ═══════════════════════════════════════════════════════════════════ A — day rate once
-@pytest.mark.parametrize("wid,day", [(W1, 110.0), (W2, 100.0)], ids=["daily", "monthly"])
+# FIX-PAY-04 / Р110: the "monthly" case is gone — a monthly salary is paid per hour
+# (6 h → 75, then 2 h → 25), covered in test_fix_pay_04_monthly_hourly.py
+@pytest.mark.parametrize("wid,day", [(W1, 110.0)], ids=["daily"])
 def test_day_rate_is_paid_once_across_two_pay_runs(monkeypatch, backend, wid, day):
     """Line P 6 h approved → pay run 1 pays the day. Line P2 2 h of the SAME day approved later
     → generate: earned 0, the day marked already paid; paying the day again → refused; a
