@@ -4,7 +4,7 @@ LAB-R96 step 3b — the remaining labor readers on the ONE reader (Р100 "P&L, �
 плащат"; Р101 old clock records kept as their own component; Р102 reported = forecast).
 
 For each moved reader, one approved 9 h day of an hourly (W0, 12 €/h), a daily (W1, 110 €/d)
-and a monthly (W2, 2200 €/22 d) worker gives the pay run's hours and cost (108 / 110 / 100);
+and a monthly (W2, 2200 €/22 d) worker gives the pay run's hours and cost (108 / 110 / 112.5, Р110);
 a reported (Submitted, not approved) line of another worker on the same day is NOT cost; a
 ``labor_entries`` row ("ръчен ред", 5 h / 500 €) is NOT counted; a second tenant with the same
 project id, worker ids and line shapes never reaches ORG's figures.
@@ -37,7 +37,9 @@ EXTRA_ROUTERS = ("activity_budgets", "financial_results", "full_cost", "projects
                  "expected_actual", "centralized_reports")
 SERVICES = ("alarm_engine", "pulse_generator", "morning_briefing", "centralized_reports",
             "expected_actual", "labor_cost_reader")
-NINE = {W0: 108.0, W1: 110.0, W2: 100.0}      # the pay run's earned for one 9 h day
+NINE = {W0: 108.0, W1: 110.0, W2: 112.5}      # the pay run's earned for one 9 h day
+# PR 4 merge: W2 112.5 = 2200 × 9 ÷ (22 × 8) — FIX-PAY-04 / Р110 (monthly per hour) and FIX-PAY-06 /
+# Р113 (exact rate), merged after step 3b branched off; was 100 (the pre-Р110 day rule).
 CHILD = "prj-lab-child"
 PKG = "ep-lab-a"
 OTHER_ORG = "ORG-LABR96-OTHER"
