@@ -970,7 +970,7 @@
  ],
  "mongo": "local replica set (oplog)",
  "outbound_http": "closed local port",
- "seconds": 246.1,
+ "seconds": 237.3,
  "rows": [
   {
    "mode": "off",
@@ -11305,7 +11305,13 @@
    "foreign_ids": false,
    "actual_keys": [
     "actual_cost",
+    "clock_legacy_cost",
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -11332,7 +11338,13 @@
    "foreign_ids": false,
    "actual_keys": [
     "actual_cost",
+    "clock_legacy_cost",
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -11389,7 +11401,13 @@
    "foreign_ids": false,
    "actual_keys": [
     "actual_cost",
+    "clock_legacy_cost",
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -11451,7 +11469,12 @@
    "written": [],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -11472,7 +11495,12 @@
    "written": [],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -11517,7 +11545,12 @@
    "written": [],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -11575,7 +11608,13 @@
    "foreign_ids": false,
    "actual_keys": [
     "actual_cost",
+    "clock_legacy_cost",
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -11602,7 +11641,13 @@
    "foreign_ids": false,
    "actual_keys": [
     "actual_cost",
+    "clock_legacy_cost",
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -11659,7 +11704,13 @@
    "foreign_ids": false,
    "actual_keys": [
     "actual_cost",
+    "clock_legacy_cost",
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -11721,7 +11772,12 @@
    "written": [],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -11742,7 +11798,12 @@
    "written": [],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -11787,7 +11848,12 @@
    "written": [],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -11846,6 +11912,7 @@
    "actual_keys": [
     "burn_pct_total",
     "clean_labor_cost",
+    "clock_legacy_cost",
     "labor_cost_with_overhead"
    ],
    "worker_detail": [],
@@ -11865,6 +11932,7 @@
    "actual_keys": [
     "burn_pct_total",
     "clean_labor_cost",
+    "clock_legacy_cost",
     "labor_cost_with_overhead"
    ],
    "worker_detail": [],
@@ -11911,6 +11979,7 @@
    "actual_keys": [
     "burn_pct_total",
     "clean_labor_cost",
+    "clock_legacy_cost",
     "labor_cost_with_overhead"
    ],
    "worker_detail": [],
@@ -17424,6 +17493,9 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "earned_approved",
+    "earned_clock_legacy",
+    "earned_forecast",
     "total",
     "total_earned"
    ],
@@ -17441,6 +17513,9 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "earned_approved",
+    "earned_clock_legacy",
+    "earned_forecast",
     "total",
     "total_earned"
    ],
@@ -17486,6 +17561,9 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "earned_approved",
+    "earned_clock_legacy",
+    "earned_forecast",
     "total",
     "total_earned"
    ],
@@ -18507,11 +18585,17 @@
    "foreign_ids": false,
    "money_keys": [
     "budget_snapshot",
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_budget",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "hidden_budget_keys": [],
    "sites_with_money": [
@@ -18520,10 +18604,16 @@
    ],
    "leaks_7777": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -18545,11 +18635,17 @@
    "foreign_ids": false,
    "money_keys": [
     "budget_snapshot",
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_budget",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "hidden_budget_keys": [],
    "sites_with_money": [
@@ -18558,10 +18654,16 @@
    ],
    "leaks_7777": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -18630,11 +18732,17 @@
    "foreign_ids": false,
    "money_keys": [
     "budget_snapshot",
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_budget",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "hidden_budget_keys": [],
    "sites_with_money": [
@@ -18643,10 +18751,16 @@
    ],
    "leaks_7777": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -18852,19 +18966,31 @@
    "foreign_ids": false,
    "money_keys": [
     "budget_snapshot",
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_budget",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "hidden_budget_keys": [],
    "leaks_7777": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -18886,19 +19012,31 @@
    "foreign_ids": false,
    "money_keys": [
     "budget_snapshot",
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_budget",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "hidden_budget_keys": [],
    "leaks_7777": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -18963,19 +19101,31 @@
    "foreign_ids": false,
    "money_keys": [
     "budget_snapshot",
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_budget",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "hidden_budget_keys": [],
    "leaks_7777": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -19057,19 +19207,31 @@
    "foreign_ids": false,
    "money_keys": [
     "budget_snapshot",
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_budget",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "hidden_budget_keys": [],
    "leaks_7777": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -19091,19 +19253,31 @@
    "foreign_ids": false,
    "money_keys": [
     "budget_snapshot",
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_budget",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "hidden_budget_keys": [],
    "leaks_7777": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -19165,19 +19339,31 @@
    "foreign_ids": false,
    "money_keys": [
     "budget_snapshot",
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_budget",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "hidden_budget_keys": [],
    "leaks_7777": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -19614,10 +19800,16 @@
    ],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -19638,10 +19830,16 @@
    ],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -19691,10 +19889,16 @@
    ],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -19751,10 +19955,16 @@
    ],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -19775,10 +19985,16 @@
    ],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -19823,10 +20039,16 @@
    ],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -23439,6 +23661,8 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "cost",
+    "forecast_cost",
     "total_cost",
     "totals"
    ],
@@ -23456,6 +23680,8 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "cost",
+    "forecast_cost",
     "total_cost",
     "totals"
    ],
@@ -23501,6 +23727,8 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "cost",
+    "forecast_cost",
     "total_cost",
     "totals"
    ],
@@ -23560,6 +23788,8 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "cost",
+    "forecast_cost",
     "total_cost",
     "totals"
    ],
@@ -23577,6 +23807,8 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "cost",
+    "forecast_cost",
     "total_cost",
     "totals"
    ],
@@ -23622,6 +23854,8 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "cost",
+    "forecast_cost",
     "total_cost",
     "totals"
    ],
@@ -37739,7 +37973,13 @@
    "foreign_ids": false,
    "actual_keys": [
     "actual_cost",
+    "clock_legacy_cost",
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -37766,7 +38006,13 @@
    "foreign_ids": false,
    "actual_keys": [
     "actual_cost",
+    "clock_legacy_cost",
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -37823,7 +38069,13 @@
    "foreign_ids": false,
    "actual_keys": [
     "actual_cost",
+    "clock_legacy_cost",
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -37885,7 +38137,12 @@
    "written": [],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -37906,7 +38163,12 @@
    "written": [],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -37951,7 +38213,12 @@
    "written": [],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -38009,7 +38276,13 @@
    "foreign_ids": false,
    "actual_keys": [
     "actual_cost",
+    "clock_legacy_cost",
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -38036,7 +38309,13 @@
    "foreign_ids": false,
    "actual_keys": [
     "actual_cost",
+    "clock_legacy_cost",
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -38093,7 +38372,13 @@
    "foreign_ids": false,
    "actual_keys": [
     "actual_cost",
+    "clock_legacy_cost",
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -38155,7 +38440,12 @@
    "written": [],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -38176,7 +38466,12 @@
    "written": [],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -38221,7 +38516,12 @@
    "written": [],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -38280,6 +38580,7 @@
    "actual_keys": [
     "burn_pct_total",
     "clean_labor_cost",
+    "clock_legacy_cost",
     "labor_cost_with_overhead"
    ],
    "worker_detail": [],
@@ -38299,6 +38600,7 @@
    "actual_keys": [
     "burn_pct_total",
     "clean_labor_cost",
+    "clock_legacy_cost",
     "labor_cost_with_overhead"
    ],
    "worker_detail": [],
@@ -38345,6 +38647,7 @@
    "actual_keys": [
     "burn_pct_total",
     "clean_labor_cost",
+    "clock_legacy_cost",
     "labor_cost_with_overhead"
    ],
    "worker_detail": [],
@@ -43858,6 +44161,9 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "earned_approved",
+    "earned_clock_legacy",
+    "earned_forecast",
     "total",
     "total_earned"
    ],
@@ -43875,6 +44181,9 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "earned_approved",
+    "earned_clock_legacy",
+    "earned_forecast",
     "total",
     "total_earned"
    ],
@@ -43920,6 +44229,9 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "earned_approved",
+    "earned_clock_legacy",
+    "earned_forecast",
     "total",
     "total_earned"
    ],
@@ -44941,11 +45253,17 @@
    "foreign_ids": false,
    "money_keys": [
     "budget_snapshot",
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_budget",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "hidden_budget_keys": [],
    "sites_with_money": [
@@ -44954,10 +45272,16 @@
    ],
    "leaks_7777": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -44979,11 +45303,17 @@
    "foreign_ids": false,
    "money_keys": [
     "budget_snapshot",
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_budget",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "hidden_budget_keys": [],
    "sites_with_money": [
@@ -44992,10 +45322,16 @@
    ],
    "leaks_7777": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -45064,11 +45400,17 @@
    "foreign_ids": false,
    "money_keys": [
     "budget_snapshot",
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_budget",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "hidden_budget_keys": [],
    "sites_with_money": [
@@ -45077,10 +45419,16 @@
    ],
    "leaks_7777": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -45286,19 +45634,31 @@
    "foreign_ids": false,
    "money_keys": [
     "budget_snapshot",
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_budget",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "hidden_budget_keys": [],
    "leaks_7777": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -45320,19 +45680,31 @@
    "foreign_ids": false,
    "money_keys": [
     "budget_snapshot",
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_budget",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "hidden_budget_keys": [],
    "leaks_7777": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -45397,19 +45769,31 @@
    "foreign_ids": false,
    "money_keys": [
     "budget_snapshot",
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_budget",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "hidden_budget_keys": [],
    "leaks_7777": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -45491,19 +45875,31 @@
    "foreign_ids": false,
    "money_keys": [
     "budget_snapshot",
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_budget",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "hidden_budget_keys": [],
    "leaks_7777": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -45525,19 +45921,31 @@
    "foreign_ids": false,
    "money_keys": [
     "budget_snapshot",
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_budget",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "hidden_budget_keys": [],
    "leaks_7777": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -45599,19 +46007,31 @@
    "foreign_ids": false,
    "money_keys": [
     "budget_snapshot",
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_budget",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "hidden_budget_keys": [],
    "leaks_7777": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -46048,10 +46468,16 @@
    ],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -46072,10 +46498,16 @@
    ],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -46125,10 +46557,16 @@
    ],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -46185,10 +46623,16 @@
    ],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -46209,10 +46653,16 @@
    ],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -46257,10 +46707,16 @@
    ],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -49873,6 +50329,8 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "cost",
+    "forecast_cost",
     "total_cost",
     "totals"
    ],
@@ -49890,6 +50348,8 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "cost",
+    "forecast_cost",
     "total_cost",
     "totals"
    ],
@@ -49935,6 +50395,8 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "cost",
+    "forecast_cost",
     "total_cost",
     "totals"
    ],
@@ -49994,6 +50456,8 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "cost",
+    "forecast_cost",
     "total_cost",
     "totals"
    ],
@@ -50011,6 +50475,8 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "cost",
+    "forecast_cost",
     "total_cost",
     "totals"
    ],
@@ -50056,6 +50522,8 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "cost",
+    "forecast_cost",
     "total_cost",
     "totals"
    ],
@@ -55292,7 +55760,12 @@
    "written": [],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -55313,7 +55786,12 @@
    "written": [],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -55370,7 +55848,12 @@
    "written": [],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -55391,7 +55874,12 @@
    "written": [],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -56191,19 +56679,31 @@
    "foreign_ids": false,
    "money_keys": [
     "budget_snapshot",
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_budget",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "hidden_budget_keys": [],
    "leaks_7777": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -56225,19 +56725,31 @@
    "foreign_ids": false,
    "money_keys": [
     "budget_snapshot",
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_budget",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "hidden_budget_keys": [],
    "leaks_7777": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -56408,10 +56920,16 @@
    ],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -56432,10 +56950,16 @@
    ],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -56744,6 +57268,8 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "cost",
+    "forecast_cost",
     "total_cost",
     "totals"
    ],
@@ -56761,6 +57287,8 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "cost",
+    "forecast_cost",
     "total_cost",
     "totals"
    ],
@@ -67619,7 +68147,13 @@
    "foreign_ids": false,
    "actual_keys": [
     "actual_cost",
+    "clock_legacy_cost",
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -67646,7 +68180,13 @@
    "foreign_ids": false,
    "actual_keys": [
     "actual_cost",
+    "clock_legacy_cost",
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -67703,7 +68243,13 @@
    "foreign_ids": false,
    "actual_keys": [
     "actual_cost",
+    "clock_legacy_cost",
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -67765,7 +68311,12 @@
    "written": [],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -67786,7 +68337,12 @@
    "written": [],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -67831,7 +68387,12 @@
    "written": [],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -67889,7 +68450,13 @@
    "foreign_ids": false,
    "actual_keys": [
     "actual_cost",
+    "clock_legacy_cost",
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -67916,7 +68483,13 @@
    "foreign_ids": false,
    "actual_keys": [
     "actual_cost",
+    "clock_legacy_cost",
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -67973,7 +68546,13 @@
    "foreign_ids": false,
    "actual_keys": [
     "actual_cost",
+    "clock_legacy_cost",
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -68035,7 +68614,12 @@
    "written": [],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -68056,7 +68640,12 @@
    "written": [],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -68101,7 +68690,12 @@
    "written": [],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -68160,6 +68754,7 @@
    "actual_keys": [
     "burn_pct_total",
     "clean_labor_cost",
+    "clock_legacy_cost",
     "labor_cost_with_overhead"
    ],
    "worker_detail": [],
@@ -68179,6 +68774,7 @@
    "actual_keys": [
     "burn_pct_total",
     "clean_labor_cost",
+    "clock_legacy_cost",
     "labor_cost_with_overhead"
    ],
    "worker_detail": [],
@@ -68225,6 +68821,7 @@
    "actual_keys": [
     "burn_pct_total",
     "clean_labor_cost",
+    "clock_legacy_cost",
     "labor_cost_with_overhead"
    ],
    "worker_detail": [],
@@ -73738,6 +74335,9 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "earned_approved",
+    "earned_clock_legacy",
+    "earned_forecast",
     "total",
     "total_earned"
    ],
@@ -73755,6 +74355,9 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "earned_approved",
+    "earned_clock_legacy",
+    "earned_forecast",
     "total",
     "total_earned"
    ],
@@ -73800,6 +74403,9 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "earned_approved",
+    "earned_clock_legacy",
+    "earned_forecast",
     "total",
     "total_earned"
    ],
@@ -74821,11 +75427,17 @@
    "foreign_ids": false,
    "money_keys": [
     "budget_snapshot",
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_budget",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "hidden_budget_keys": [],
    "sites_with_money": [
@@ -74834,10 +75446,16 @@
    ],
    "leaks_7777": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -74859,11 +75477,17 @@
    "foreign_ids": false,
    "money_keys": [
     "budget_snapshot",
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_budget",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "hidden_budget_keys": [],
    "sites_with_money": [
@@ -74872,10 +75496,16 @@
    ],
    "leaks_7777": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -74944,11 +75574,17 @@
    "foreign_ids": false,
    "money_keys": [
     "budget_snapshot",
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_budget",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "hidden_budget_keys": [],
    "sites_with_money": [
@@ -74957,10 +75593,16 @@
    ],
    "leaks_7777": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -75166,19 +75808,31 @@
    "foreign_ids": false,
    "money_keys": [
     "budget_snapshot",
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_budget",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "hidden_budget_keys": [],
    "leaks_7777": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -75200,19 +75854,31 @@
    "foreign_ids": false,
    "money_keys": [
     "budget_snapshot",
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_budget",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "hidden_budget_keys": [],
    "leaks_7777": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -75277,19 +75943,31 @@
    "foreign_ids": false,
    "money_keys": [
     "budget_snapshot",
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_budget",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "hidden_budget_keys": [],
    "leaks_7777": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -75371,19 +76049,31 @@
    "foreign_ids": false,
    "money_keys": [
     "budget_snapshot",
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_budget",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "hidden_budget_keys": [],
    "leaks_7777": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -75405,19 +76095,31 @@
    "foreign_ids": false,
    "money_keys": [
     "budget_snapshot",
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_budget",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "hidden_budget_keys": [],
    "leaks_7777": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -75479,19 +76181,31 @@
    "foreign_ids": false,
    "money_keys": [
     "budget_snapshot",
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_budget",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "hidden_budget_keys": [],
    "leaks_7777": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -75928,10 +76642,16 @@
    ],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -75952,10 +76672,16 @@
    ],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -76005,10 +76731,16 @@
    ],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -76065,10 +76797,16 @@
    ],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -76089,10 +76827,16 @@
    ],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -76137,10 +76881,16 @@
    ],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -79753,6 +80503,8 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "cost",
+    "forecast_cost",
     "total_cost",
     "totals"
    ],
@@ -79770,6 +80522,8 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "cost",
+    "forecast_cost",
     "total_cost",
     "totals"
    ],
@@ -79815,6 +80569,8 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "cost",
+    "forecast_cost",
     "total_cost",
     "totals"
    ],
@@ -79874,6 +80630,8 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "cost",
+    "forecast_cost",
     "total_cost",
     "totals"
    ],
@@ -79891,6 +80649,8 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "cost",
+    "forecast_cost",
     "total_cost",
     "totals"
    ],
@@ -79936,6 +80696,8 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "cost",
+    "forecast_cost",
     "total_cost",
     "totals"
    ],
@@ -94053,7 +94815,13 @@
    "foreign_ids": false,
    "actual_keys": [
     "actual_cost",
+    "clock_legacy_cost",
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -94080,7 +94848,13 @@
    "foreign_ids": false,
    "actual_keys": [
     "actual_cost",
+    "clock_legacy_cost",
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -94137,7 +94911,13 @@
    "foreign_ids": false,
    "actual_keys": [
     "actual_cost",
+    "clock_legacy_cost",
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -94199,7 +94979,12 @@
    "written": [],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -94220,7 +95005,12 @@
    "written": [],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -94265,7 +95055,12 @@
    "written": [],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -94323,7 +95118,13 @@
    "foreign_ids": false,
    "actual_keys": [
     "actual_cost",
+    "clock_legacy_cost",
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -94350,7 +95151,13 @@
    "foreign_ids": false,
    "actual_keys": [
     "actual_cost",
+    "clock_legacy_cost",
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -94407,7 +95214,13 @@
    "foreign_ids": false,
    "actual_keys": [
     "actual_cost",
+    "clock_legacy_cost",
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -94469,7 +95282,12 @@
    "written": [],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -94490,7 +95308,12 @@
    "written": [],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -94535,7 +95358,12 @@
    "written": [],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -94594,6 +95422,7 @@
    "actual_keys": [
     "burn_pct_total",
     "clean_labor_cost",
+    "clock_legacy_cost",
     "labor_cost_with_overhead"
    ],
    "worker_detail": [],
@@ -94613,6 +95442,7 @@
    "actual_keys": [
     "burn_pct_total",
     "clean_labor_cost",
+    "clock_legacy_cost",
     "labor_cost_with_overhead"
    ],
    "worker_detail": [],
@@ -94659,6 +95489,7 @@
    "actual_keys": [
     "burn_pct_total",
     "clean_labor_cost",
+    "clock_legacy_cost",
     "labor_cost_with_overhead"
    ],
    "worker_detail": [],
@@ -100172,6 +101003,9 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "earned_approved",
+    "earned_clock_legacy",
+    "earned_forecast",
     "total",
     "total_earned"
    ],
@@ -100189,6 +101023,9 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "earned_approved",
+    "earned_clock_legacy",
+    "earned_forecast",
     "total",
     "total_earned"
    ],
@@ -100234,6 +101071,9 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "earned_approved",
+    "earned_clock_legacy",
+    "earned_forecast",
     "total",
     "total_earned"
    ],
@@ -101255,11 +102095,17 @@
    "foreign_ids": false,
    "money_keys": [
     "budget_snapshot",
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_budget",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "hidden_budget_keys": [],
    "sites_with_money": [
@@ -101268,10 +102114,16 @@
    ],
    "leaks_7777": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -101293,11 +102145,17 @@
    "foreign_ids": false,
    "money_keys": [
     "budget_snapshot",
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_budget",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "hidden_budget_keys": [],
    "sites_with_money": [
@@ -101306,10 +102164,16 @@
    ],
    "leaks_7777": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -101378,11 +102242,17 @@
    "foreign_ids": false,
    "money_keys": [
     "budget_snapshot",
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_budget",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "hidden_budget_keys": [],
    "sites_with_money": [
@@ -101391,10 +102261,16 @@
    ],
    "leaks_7777": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -101600,19 +102476,31 @@
    "foreign_ids": false,
    "money_keys": [
     "budget_snapshot",
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_budget",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "hidden_budget_keys": [],
    "leaks_7777": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -101634,19 +102522,31 @@
    "foreign_ids": false,
    "money_keys": [
     "budget_snapshot",
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_budget",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "hidden_budget_keys": [],
    "leaks_7777": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -101711,19 +102611,31 @@
    "foreign_ids": false,
    "money_keys": [
     "budget_snapshot",
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_budget",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "hidden_budget_keys": [],
    "leaks_7777": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -101805,19 +102717,31 @@
    "foreign_ids": false,
    "money_keys": [
     "budget_snapshot",
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_budget",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "hidden_budget_keys": [],
    "leaks_7777": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -101839,19 +102763,31 @@
    "foreign_ids": false,
    "money_keys": [
     "budget_snapshot",
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_budget",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "hidden_budget_keys": [],
    "leaks_7777": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -101913,19 +102849,31 @@
    "foreign_ids": false,
    "money_keys": [
     "budget_snapshot",
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_budget",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "hidden_budget_keys": [],
    "leaks_7777": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -102362,10 +103310,16 @@
    ],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -102386,10 +103340,16 @@
    ],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -102439,10 +103399,16 @@
    ],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -102499,10 +103465,16 @@
    ],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -102523,10 +103495,16 @@
    ],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -102571,10 +103549,16 @@
    ],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -106187,6 +107171,8 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "cost",
+    "forecast_cost",
     "total_cost",
     "totals"
    ],
@@ -106204,6 +107190,8 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "cost",
+    "forecast_cost",
     "total_cost",
     "totals"
    ],
@@ -106249,6 +107237,8 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "cost",
+    "forecast_cost",
     "total_cost",
     "totals"
    ],
@@ -106308,6 +107298,8 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "cost",
+    "forecast_cost",
     "total_cost",
     "totals"
    ],
@@ -106325,6 +107317,8 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "cost",
+    "forecast_cost",
     "total_cost",
     "totals"
    ],
@@ -106370,6 +107364,8 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "cost",
+    "forecast_cost",
     "total_cost",
     "totals"
    ],
@@ -111606,7 +112602,12 @@
    "written": [],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -111627,7 +112628,12 @@
    "written": [],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -111684,7 +112690,12 @@
    "written": [],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -111705,7 +112716,12 @@
    "written": [],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -112505,19 +113521,31 @@
    "foreign_ids": false,
    "money_keys": [
     "budget_snapshot",
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_budget",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "hidden_budget_keys": [],
    "leaks_7777": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -112539,19 +113567,31 @@
    "foreign_ids": false,
    "money_keys": [
     "budget_snapshot",
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_budget",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "hidden_budget_keys": [],
    "leaks_7777": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -112722,10 +113762,16 @@
    ],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -112746,10 +113792,16 @@
    ],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -113058,6 +114110,8 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "cost",
+    "forecast_cost",
     "total_cost",
     "totals"
    ],
@@ -113075,6 +114129,8 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "cost",
+    "forecast_cost",
     "total_cost",
     "totals"
    ],
@@ -123943,7 +124999,13 @@
    "foreign_ids": false,
    "actual_keys": [
     "actual_cost",
+    "clock_legacy_cost",
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -123970,7 +125032,13 @@
    "foreign_ids": false,
    "actual_keys": [
     "actual_cost",
+    "clock_legacy_cost",
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -124027,7 +125095,13 @@
    "foreign_ids": false,
    "actual_keys": [
     "actual_cost",
+    "clock_legacy_cost",
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -124089,7 +125163,12 @@
    "written": [],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -124110,7 +125189,12 @@
    "written": [],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -124155,7 +125239,12 @@
    "written": [],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -124213,7 +125302,13 @@
    "foreign_ids": false,
    "actual_keys": [
     "actual_cost",
+    "clock_legacy_cost",
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -124240,7 +125335,13 @@
    "foreign_ids": false,
    "actual_keys": [
     "actual_cost",
+    "clock_legacy_cost",
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -124297,7 +125398,13 @@
    "foreign_ids": false,
    "actual_keys": [
     "actual_cost",
+    "clock_legacy_cost",
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -124359,7 +125466,12 @@
    "written": [],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -124380,7 +125492,12 @@
    "written": [],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -124425,7 +125542,12 @@
    "written": [],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -124484,6 +125606,7 @@
    "actual_keys": [
     "burn_pct_total",
     "clean_labor_cost",
+    "clock_legacy_cost",
     "labor_cost_with_overhead"
    ],
    "worker_detail": [],
@@ -124503,6 +125626,7 @@
    "actual_keys": [
     "burn_pct_total",
     "clean_labor_cost",
+    "clock_legacy_cost",
     "labor_cost_with_overhead"
    ],
    "worker_detail": [],
@@ -124549,6 +125673,7 @@
    "actual_keys": [
     "burn_pct_total",
     "clean_labor_cost",
+    "clock_legacy_cost",
     "labor_cost_with_overhead"
    ],
    "worker_detail": [],
@@ -130092,6 +131217,9 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "earned_approved",
+    "earned_clock_legacy",
+    "earned_forecast",
     "total",
     "total_earned"
    ],
@@ -130109,6 +131237,9 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "earned_approved",
+    "earned_clock_legacy",
+    "earned_forecast",
     "total",
     "total_earned"
    ],
@@ -130154,6 +131285,9 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "earned_approved",
+    "earned_clock_legacy",
+    "earned_forecast",
     "total",
     "total_earned"
    ],
@@ -131175,11 +132309,17 @@
    "foreign_ids": false,
    "money_keys": [
     "budget_snapshot",
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_budget",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "hidden_budget_keys": [],
    "sites_with_money": [
@@ -131188,10 +132328,16 @@
    ],
    "leaks_7777": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -131213,11 +132359,17 @@
    "foreign_ids": false,
    "money_keys": [
     "budget_snapshot",
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_budget",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "hidden_budget_keys": [],
    "sites_with_money": [
@@ -131226,10 +132378,16 @@
    ],
    "leaks_7777": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -131298,11 +132456,17 @@
    "foreign_ids": false,
    "money_keys": [
     "budget_snapshot",
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_budget",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "hidden_budget_keys": [],
    "sites_with_money": [
@@ -131311,10 +132475,16 @@
    ],
    "leaks_7777": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -131520,19 +132690,31 @@
    "foreign_ids": false,
    "money_keys": [
     "budget_snapshot",
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_budget",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "hidden_budget_keys": [],
    "leaks_7777": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -131554,19 +132736,31 @@
    "foreign_ids": false,
    "money_keys": [
     "budget_snapshot",
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_budget",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "hidden_budget_keys": [],
    "leaks_7777": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -131631,19 +132825,31 @@
    "foreign_ids": false,
    "money_keys": [
     "budget_snapshot",
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_budget",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "hidden_budget_keys": [],
    "leaks_7777": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -131725,19 +132931,31 @@
    "foreign_ids": false,
    "money_keys": [
     "budget_snapshot",
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_budget",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "hidden_budget_keys": [],
    "leaks_7777": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -131759,19 +132977,31 @@
    "foreign_ids": false,
    "money_keys": [
     "budget_snapshot",
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_budget",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "hidden_budget_keys": [],
    "leaks_7777": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -131833,19 +133063,31 @@
    "foreign_ids": false,
    "money_keys": [
     "budget_snapshot",
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_budget",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "hidden_budget_keys": [],
    "leaks_7777": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -132282,10 +133524,16 @@
    ],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -132306,10 +133554,16 @@
    ],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -132361,10 +133615,16 @@
    ],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -132427,10 +133687,16 @@
    ],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -132451,10 +133717,16 @@
    ],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -132503,10 +133775,16 @@
    ],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -136393,6 +137671,8 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "cost",
+    "forecast_cost",
     "total_cost",
     "totals"
    ],
@@ -136410,6 +137690,8 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "cost",
+    "forecast_cost",
     "total_cost",
     "totals"
    ],
@@ -136455,6 +137737,8 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "cost",
+    "forecast_cost",
     "total_cost",
     "totals"
    ],
@@ -136514,6 +137798,8 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "cost",
+    "forecast_cost",
     "total_cost",
     "totals"
    ],
@@ -136531,6 +137817,8 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "cost",
+    "forecast_cost",
     "total_cost",
     "totals"
    ],
@@ -136576,6 +137864,8 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "cost",
+    "forecast_cost",
     "total_cost",
     "totals"
    ],
@@ -150733,7 +152023,13 @@
    "foreign_ids": false,
    "actual_keys": [
     "actual_cost",
+    "clock_legacy_cost",
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -150760,7 +152056,13 @@
    "foreign_ids": false,
    "actual_keys": [
     "actual_cost",
+    "clock_legacy_cost",
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -150817,7 +152119,13 @@
    "foreign_ids": false,
    "actual_keys": [
     "actual_cost",
+    "clock_legacy_cost",
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -150879,7 +152187,12 @@
    "written": [],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -150900,7 +152213,12 @@
    "written": [],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -150945,7 +152263,12 @@
    "written": [],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -151003,7 +152326,13 @@
    "foreign_ids": false,
    "actual_keys": [
     "actual_cost",
+    "clock_legacy_cost",
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -151030,7 +152359,13 @@
    "foreign_ids": false,
    "actual_keys": [
     "actual_cost",
+    "clock_legacy_cost",
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -151087,7 +152422,13 @@
    "foreign_ids": false,
    "actual_keys": [
     "actual_cost",
+    "clock_legacy_cost",
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -151149,7 +152490,12 @@
    "written": [],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -151170,7 +152516,12 @@
    "written": [],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -151215,7 +152566,12 @@
    "written": [],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -151274,6 +152630,7 @@
    "actual_keys": [
     "burn_pct_total",
     "clean_labor_cost",
+    "clock_legacy_cost",
     "labor_cost_with_overhead"
    ],
    "worker_detail": [],
@@ -151293,6 +152650,7 @@
    "actual_keys": [
     "burn_pct_total",
     "clean_labor_cost",
+    "clock_legacy_cost",
     "labor_cost_with_overhead"
    ],
    "worker_detail": [],
@@ -151339,6 +152697,7 @@
    "actual_keys": [
     "burn_pct_total",
     "clean_labor_cost",
+    "clock_legacy_cost",
     "labor_cost_with_overhead"
    ],
    "worker_detail": [],
@@ -156882,6 +158241,9 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "earned_approved",
+    "earned_clock_legacy",
+    "earned_forecast",
     "total",
     "total_earned"
    ],
@@ -156899,6 +158261,9 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "earned_approved",
+    "earned_clock_legacy",
+    "earned_forecast",
     "total",
     "total_earned"
    ],
@@ -156944,6 +158309,9 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "earned_approved",
+    "earned_clock_legacy",
+    "earned_forecast",
     "total",
     "total_earned"
    ],
@@ -157965,11 +159333,17 @@
    "foreign_ids": false,
    "money_keys": [
     "budget_snapshot",
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_budget",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "hidden_budget_keys": [],
    "sites_with_money": [
@@ -157978,10 +159352,16 @@
    ],
    "leaks_7777": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -158003,11 +159383,17 @@
    "foreign_ids": false,
    "money_keys": [
     "budget_snapshot",
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_budget",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "hidden_budget_keys": [],
    "sites_with_money": [
@@ -158016,10 +159402,16 @@
    ],
    "leaks_7777": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -158088,11 +159480,17 @@
    "foreign_ids": false,
    "money_keys": [
     "budget_snapshot",
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_budget",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "hidden_budget_keys": [],
    "sites_with_money": [
@@ -158101,10 +159499,16 @@
    ],
    "leaks_7777": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -158310,19 +159714,31 @@
    "foreign_ids": false,
    "money_keys": [
     "budget_snapshot",
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_budget",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "hidden_budget_keys": [],
    "leaks_7777": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -158344,19 +159760,31 @@
    "foreign_ids": false,
    "money_keys": [
     "budget_snapshot",
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_budget",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "hidden_budget_keys": [],
    "leaks_7777": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -158421,19 +159849,31 @@
    "foreign_ids": false,
    "money_keys": [
     "budget_snapshot",
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_budget",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "hidden_budget_keys": [],
    "leaks_7777": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -158515,19 +159955,31 @@
    "foreign_ids": false,
    "money_keys": [
     "budget_snapshot",
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_budget",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "hidden_budget_keys": [],
    "leaks_7777": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -158549,19 +160001,31 @@
    "foreign_ids": false,
    "money_keys": [
     "budget_snapshot",
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_budget",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "hidden_budget_keys": [],
    "leaks_7777": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -158623,19 +160087,31 @@
    "foreign_ids": false,
    "money_keys": [
     "budget_snapshot",
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_budget",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "hidden_budget_keys": [],
    "leaks_7777": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -159072,10 +160548,16 @@
    ],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -159096,10 +160578,16 @@
    ],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -159151,10 +160639,16 @@
    ],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -159217,10 +160711,16 @@
    ],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -159241,10 +160741,16 @@
    ],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -159293,10 +160799,16 @@
    ],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -163183,6 +164695,8 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "cost",
+    "forecast_cost",
     "total_cost",
     "totals"
    ],
@@ -163200,6 +164714,8 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "cost",
+    "forecast_cost",
     "total_cost",
     "totals"
    ],
@@ -163245,6 +164761,8 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "cost",
+    "forecast_cost",
     "total_cost",
     "totals"
    ],
@@ -163304,6 +164822,8 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "cost",
+    "forecast_cost",
     "total_cost",
     "totals"
    ],
@@ -163321,6 +164841,8 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "cost",
+    "forecast_cost",
     "total_cost",
     "totals"
    ],
@@ -163366,6 +164888,8 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "cost",
+    "forecast_cost",
     "total_cost",
     "totals"
    ],
@@ -168632,7 +170156,12 @@
    "written": [],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -168653,7 +170182,12 @@
    "written": [],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -168710,7 +170244,12 @@
    "written": [],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -168731,7 +170270,12 @@
    "written": [],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "overtime_cost",
+    "paid_cost",
     "total_actual_cost",
+    "unpaid_cost",
     "variance_cost"
    ],
    "worker_detail": [],
@@ -169531,19 +171075,31 @@
    "foreign_ids": false,
    "money_keys": [
     "budget_snapshot",
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_budget",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "hidden_budget_keys": [],
    "leaks_7777": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -169565,19 +171121,31 @@
    "foreign_ids": false,
    "money_keys": [
     "budget_snapshot",
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_budget",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "hidden_budget_keys": [],
    "leaks_7777": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -169748,10 +171316,16 @@
    ],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -169772,10 +171346,16 @@
    ],
    "foreign_ids": false,
    "actual_keys": [
+    "cost",
+    "forecast_cost",
+    "forecast_labor_cost",
+    "overtime_cost",
+    "paid_cost",
     "remaining",
     "total_labor_cost",
     "total_material_cost",
-    "total_spent"
+    "total_spent",
+    "unpaid_cost"
    ],
    "worker_detail": [
     "workers"
@@ -170102,6 +171682,8 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "cost",
+    "forecast_cost",
     "total_cost",
     "totals"
    ],
@@ -170119,6 +171701,8 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "cost",
+    "forecast_cost",
     "total_cost",
     "totals"
    ],
@@ -170815,7 +172399,7 @@
    "status": 200,
    "legacy_role": "Admin",
    "user_id": "18e2072c-c072-5aa6-9d53-a81d983b56a4",
-   "expected_tenant": "07b7012f-ca81-4c2e-afec-413bfc1b1747",
+   "expected_tenant": "69449e64-4c87-45bb-a136-9058eac534de",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 6,
    "events": [
@@ -170824,13 +172408,13 @@
      "result": "success",
      "retention_class": "R1",
      "source_flow": "FLOW-023",
-     "tenant_id": "07b7012f-ca81-4c2e-afec-413bfc1b1747",
+     "tenant_id": "69449e64-4c87-45bb-a136-9058eac534de",
      "actor_id": "18e2072c-c072-5aa6-9d53-a81d983b56a4",
      "actor_type": "human",
      "entity_type": "price_modifiers_config",
      "entity_id": "pm01probe-A-pm-org",
      "scope_type": "company",
-     "scope_id": "07b7012f-ca81-4c2e-afec-413bfc1b1747",
+     "scope_id": "69449e64-4c87-45bb-a136-9058eac534de",
      "structured_diff": {
       "before": {
        "modifiers": {},
@@ -170846,7 +172430,7 @@
      "tool_or_endpoint": "PUT /api/price-modifiers/org",
      "idempotency_key": "sec02f-off-admin-org",
      "sequence": 17,
-     "integrity_hash": "4d9cda9bd6c3dba7b714a09025237b1a242dcda9675f5b311cf2628b7c67e141"
+     "integrity_hash": "5903b71cfa10149665e57e2f792f0210bf2787f9d8e9da25af875464870907f4"
     }
    ]
   },
@@ -170857,7 +172441,7 @@
    "status": 200,
    "legacy_role": "Admin",
    "user_id": "18e2072c-c072-5aa6-9d53-a81d983b56a4",
-   "expected_tenant": "07b7012f-ca81-4c2e-afec-413bfc1b1747",
+   "expected_tenant": "69449e64-4c87-45bb-a136-9058eac534de",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 7,
    "events": [
@@ -170866,7 +172450,7 @@
      "result": "success",
      "retention_class": "R1",
      "source_flow": "FLOW-023",
-     "tenant_id": "07b7012f-ca81-4c2e-afec-413bfc1b1747",
+     "tenant_id": "69449e64-4c87-45bb-a136-9058eac534de",
      "actor_id": "18e2072c-c072-5aa6-9d53-a81d983b56a4",
      "actor_type": "human",
      "entity_type": "price_modifiers_config",
@@ -170891,7 +172475,7 @@
      "tool_or_endpoint": "PUT /api/price-modifiers/project/6bd62732-cb67-5522-8b76-c2efbe56ed29",
      "idempotency_key": "sec02f-off-admin-project",
      "sequence": 18,
-     "integrity_hash": "04b427731bf47354822d148f323936218e49f811ab345b4fd411fb4e4d57a1b1"
+     "integrity_hash": "813310d08588c8e6fbe4405cb3535c49a926a859eec8af389d758cbced7cc885"
     }
    ]
   },
@@ -170902,7 +172486,7 @@
    "status": 403,
    "legacy_role": "Accountant",
    "user_id": "369712bd-f368-5d8d-bf43-0851f544db32",
-   "expected_tenant": "07b7012f-ca81-4c2e-afec-413bfc1b1747",
+   "expected_tenant": "69449e64-4c87-45bb-a136-9058eac534de",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 8,
    "events": []
@@ -170914,7 +172498,7 @@
    "status": 200,
    "legacy_role": "Accountant",
    "user_id": "369712bd-f368-5d8d-bf43-0851f544db32",
-   "expected_tenant": "07b7012f-ca81-4c2e-afec-413bfc1b1747",
+   "expected_tenant": "69449e64-4c87-45bb-a136-9058eac534de",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 9,
    "events": [
@@ -170923,7 +172507,7 @@
      "result": "success",
      "retention_class": "R1",
      "source_flow": "FLOW-023",
-     "tenant_id": "07b7012f-ca81-4c2e-afec-413bfc1b1747",
+     "tenant_id": "69449e64-4c87-45bb-a136-9058eac534de",
      "actor_id": "369712bd-f368-5d8d-bf43-0851f544db32",
      "actor_type": "human",
      "entity_type": "price_modifiers_config",
@@ -170949,7 +172533,7 @@
      "tool_or_endpoint": "PUT /api/price-modifiers/project/6bd62732-cb67-5522-8b76-c2efbe56ed29",
      "idempotency_key": "sec02f-off-accountant-project",
      "sequence": 19,
-     "integrity_hash": "4174c142d5fddd43f3f25348b09b4a46795d0c3eb36b75cfd9ea6f0ba8da1764"
+     "integrity_hash": "0cff50ad77f3f9f1096b8c031a2a713cb872e2d92d859054dc1dacf149babdd7"
     }
    ]
   },
@@ -170960,7 +172544,7 @@
    "status": 403,
    "legacy_role": "Viewer",
    "user_id": "97e68a39-31af-5487-ab45-b21e80bceddc",
-   "expected_tenant": "07b7012f-ca81-4c2e-afec-413bfc1b1747",
+   "expected_tenant": "69449e64-4c87-45bb-a136-9058eac534de",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 10,
    "events": []
@@ -170972,7 +172556,7 @@
    "status": 403,
    "legacy_role": "Viewer",
    "user_id": "97e68a39-31af-5487-ab45-b21e80bceddc",
-   "expected_tenant": "07b7012f-ca81-4c2e-afec-413bfc1b1747",
+   "expected_tenant": "69449e64-4c87-45bb-a136-9058eac534de",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 11,
    "events": []
@@ -170984,7 +172568,7 @@
    "status": 200,
    "legacy_role": "Admin",
    "user_id": "18e2072c-c072-5aa6-9d53-a81d983b56a4",
-   "expected_tenant": "07b7012f-ca81-4c2e-afec-413bfc1b1747",
+   "expected_tenant": "69449e64-4c87-45bb-a136-9058eac534de",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 12,
    "events": [
@@ -170993,13 +172577,13 @@
      "result": "success",
      "retention_class": "R1",
      "source_flow": "FLOW-023",
-     "tenant_id": "07b7012f-ca81-4c2e-afec-413bfc1b1747",
+     "tenant_id": "69449e64-4c87-45bb-a136-9058eac534de",
      "actor_id": "18e2072c-c072-5aa6-9d53-a81d983b56a4",
      "actor_type": "human",
      "entity_type": "price_modifiers_config",
      "entity_id": "pm01probe-A-pm-org",
      "scope_type": "company",
-     "scope_id": "07b7012f-ca81-4c2e-afec-413bfc1b1747",
+     "scope_id": "69449e64-4c87-45bb-a136-9058eac534de",
      "structured_diff": {
       "before": {
        "modifiers": {
@@ -171017,7 +172601,7 @@
      "tool_or_endpoint": "PUT /api/price-modifiers/org",
      "idempotency_key": "sec02f-shadow-admin-org",
      "sequence": 20,
-     "integrity_hash": "4bef8aa0b9165ee9aeee00e90ae604acfeaa22eed4cc166a2297cbbade6315cc"
+     "integrity_hash": "e144e7fb32db31803175a83b931815b4d1cecf452e9d347d8d48e84db2025ef2"
     }
    ]
   },
@@ -171028,7 +172612,7 @@
    "status": 200,
    "legacy_role": "Admin",
    "user_id": "18e2072c-c072-5aa6-9d53-a81d983b56a4",
-   "expected_tenant": "07b7012f-ca81-4c2e-afec-413bfc1b1747",
+   "expected_tenant": "69449e64-4c87-45bb-a136-9058eac534de",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 13,
    "events": [
@@ -171037,7 +172621,7 @@
      "result": "success",
      "retention_class": "R1",
      "source_flow": "FLOW-023",
-     "tenant_id": "07b7012f-ca81-4c2e-afec-413bfc1b1747",
+     "tenant_id": "69449e64-4c87-45bb-a136-9058eac534de",
      "actor_id": "18e2072c-c072-5aa6-9d53-a81d983b56a4",
      "actor_type": "human",
      "entity_type": "price_modifiers_config",
@@ -171063,7 +172647,7 @@
      "tool_or_endpoint": "PUT /api/price-modifiers/project/6bd62732-cb67-5522-8b76-c2efbe56ed29",
      "idempotency_key": "sec02f-shadow-admin-project",
      "sequence": 21,
-     "integrity_hash": "85d61a29b0b5120b58a561e82c5a70f32b0d3f564450c6eb84c63d5af24d60da"
+     "integrity_hash": "dae79176e68d8b2d3609d0e8004b4adbf69c97e7e0a15694422cf6b5191684c4"
     }
    ]
   },
@@ -171074,7 +172658,7 @@
    "status": 403,
    "legacy_role": "Accountant",
    "user_id": "369712bd-f368-5d8d-bf43-0851f544db32",
-   "expected_tenant": "07b7012f-ca81-4c2e-afec-413bfc1b1747",
+   "expected_tenant": "69449e64-4c87-45bb-a136-9058eac534de",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 14,
    "events": []
@@ -171086,7 +172670,7 @@
    "status": 200,
    "legacy_role": "Accountant",
    "user_id": "369712bd-f368-5d8d-bf43-0851f544db32",
-   "expected_tenant": "07b7012f-ca81-4c2e-afec-413bfc1b1747",
+   "expected_tenant": "69449e64-4c87-45bb-a136-9058eac534de",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 15,
    "events": [
@@ -171095,7 +172679,7 @@
      "result": "success",
      "retention_class": "R1",
      "source_flow": "FLOW-023",
-     "tenant_id": "07b7012f-ca81-4c2e-afec-413bfc1b1747",
+     "tenant_id": "69449e64-4c87-45bb-a136-9058eac534de",
      "actor_id": "369712bd-f368-5d8d-bf43-0851f544db32",
      "actor_type": "human",
      "entity_type": "price_modifiers_config",
@@ -171121,7 +172705,7 @@
      "tool_or_endpoint": "PUT /api/price-modifiers/project/6bd62732-cb67-5522-8b76-c2efbe56ed29",
      "idempotency_key": "sec02f-shadow-accountant-project",
      "sequence": 22,
-     "integrity_hash": "fc774f6f3efc099e29e4cf40f5b04846a10505edb88d127dcf9d454b8b4a6549"
+     "integrity_hash": "d950abdb81535008f68c54df080127845c69bf667f3f6f3d24ddc15ddf064bae"
     }
    ]
   },
@@ -171132,7 +172716,7 @@
    "status": 403,
    "legacy_role": "Viewer",
    "user_id": "97e68a39-31af-5487-ab45-b21e80bceddc",
-   "expected_tenant": "07b7012f-ca81-4c2e-afec-413bfc1b1747",
+   "expected_tenant": "69449e64-4c87-45bb-a136-9058eac534de",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 16,
    "events": []
@@ -171144,7 +172728,7 @@
    "status": 403,
    "legacy_role": "Viewer",
    "user_id": "97e68a39-31af-5487-ab45-b21e80bceddc",
-   "expected_tenant": "07b7012f-ca81-4c2e-afec-413bfc1b1747",
+   "expected_tenant": "69449e64-4c87-45bb-a136-9058eac534de",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 17,
    "events": []
@@ -171156,7 +172740,7 @@
    "status": 200,
    "legacy_role": "Admin",
    "user_id": "18e2072c-c072-5aa6-9d53-a81d983b56a4",
-   "expected_tenant": "07b7012f-ca81-4c2e-afec-413bfc1b1747",
+   "expected_tenant": "69449e64-4c87-45bb-a136-9058eac534de",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 18,
    "events": [
@@ -171165,13 +172749,13 @@
      "result": "success",
      "retention_class": "R1",
      "source_flow": "FLOW-023",
-     "tenant_id": "07b7012f-ca81-4c2e-afec-413bfc1b1747",
+     "tenant_id": "69449e64-4c87-45bb-a136-9058eac534de",
      "actor_id": "18e2072c-c072-5aa6-9d53-a81d983b56a4",
      "actor_type": "human",
      "entity_type": "price_modifiers_config",
      "entity_id": "pm01probe-A-pm-org",
      "scope_type": "company",
-     "scope_id": "07b7012f-ca81-4c2e-afec-413bfc1b1747",
+     "scope_id": "69449e64-4c87-45bb-a136-9058eac534de",
      "structured_diff": {
       "before": {
        "modifiers": {
@@ -171189,7 +172773,7 @@
      "tool_or_endpoint": "PUT /api/price-modifiers/org",
      "idempotency_key": "sec02f-enforce-admin-org",
      "sequence": 23,
-     "integrity_hash": "4fb9106cd1fdb54d62f70bb8d73129d6e8213f4f1c9f8225e4c142defd7a9666"
+     "integrity_hash": "fb8364746e01494036bd53668446c887247fdc7c08af11e88f02cea707897998"
     }
    ]
   },
@@ -171200,7 +172784,7 @@
    "status": 200,
    "legacy_role": "Admin",
    "user_id": "18e2072c-c072-5aa6-9d53-a81d983b56a4",
-   "expected_tenant": "07b7012f-ca81-4c2e-afec-413bfc1b1747",
+   "expected_tenant": "69449e64-4c87-45bb-a136-9058eac534de",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 19,
    "events": [
@@ -171209,7 +172793,7 @@
      "result": "success",
      "retention_class": "R1",
      "source_flow": "FLOW-023",
-     "tenant_id": "07b7012f-ca81-4c2e-afec-413bfc1b1747",
+     "tenant_id": "69449e64-4c87-45bb-a136-9058eac534de",
      "actor_id": "18e2072c-c072-5aa6-9d53-a81d983b56a4",
      "actor_type": "human",
      "entity_type": "price_modifiers_config",
@@ -171235,7 +172819,7 @@
      "tool_or_endpoint": "PUT /api/price-modifiers/project/6bd62732-cb67-5522-8b76-c2efbe56ed29",
      "idempotency_key": "sec02f-enforce-admin-project",
      "sequence": 24,
-     "integrity_hash": "c69b7b97751e14ac33c919b7e527789ee45886ee137ba9728081a2c42ce5c4b9"
+     "integrity_hash": "94bd2df0f734b450e1f765505afc341289720aa7b0ae6061f33a73af9b915464"
     }
    ]
   },
@@ -171246,7 +172830,7 @@
    "status": 403,
    "legacy_role": "Accountant",
    "user_id": "369712bd-f368-5d8d-bf43-0851f544db32",
-   "expected_tenant": "07b7012f-ca81-4c2e-afec-413bfc1b1747",
+   "expected_tenant": "69449e64-4c87-45bb-a136-9058eac534de",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 20,
    "events": []
@@ -171258,7 +172842,7 @@
    "status": 200,
    "legacy_role": "Accountant",
    "user_id": "369712bd-f368-5d8d-bf43-0851f544db32",
-   "expected_tenant": "07b7012f-ca81-4c2e-afec-413bfc1b1747",
+   "expected_tenant": "69449e64-4c87-45bb-a136-9058eac534de",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 21,
    "events": [
@@ -171267,7 +172851,7 @@
      "result": "success",
      "retention_class": "R1",
      "source_flow": "FLOW-023",
-     "tenant_id": "07b7012f-ca81-4c2e-afec-413bfc1b1747",
+     "tenant_id": "69449e64-4c87-45bb-a136-9058eac534de",
      "actor_id": "369712bd-f368-5d8d-bf43-0851f544db32",
      "actor_type": "human",
      "entity_type": "price_modifiers_config",
@@ -171293,7 +172877,7 @@
      "tool_or_endpoint": "PUT /api/price-modifiers/project/6bd62732-cb67-5522-8b76-c2efbe56ed29",
      "idempotency_key": "sec02f-enforce-accountant-project",
      "sequence": 26,
-     "integrity_hash": "ecb56a422608608ee786d07dc0e492ff841176eb4bab8464b9511656f0fe8047"
+     "integrity_hash": "3967176a33c665dec8274f987869f53c5ca001f60649bc58284fe8b1fedb4bd6"
     }
    ]
   },
@@ -171304,7 +172888,7 @@
    "status": 403,
    "legacy_role": "Viewer",
    "user_id": "97e68a39-31af-5487-ab45-b21e80bceddc",
-   "expected_tenant": "07b7012f-ca81-4c2e-afec-413bfc1b1747",
+   "expected_tenant": "69449e64-4c87-45bb-a136-9058eac534de",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 22,
    "events": []
@@ -171316,7 +172900,7 @@
    "status": 403,
    "legacy_role": "Viewer",
    "user_id": "97e68a39-31af-5487-ab45-b21e80bceddc",
-   "expected_tenant": "07b7012f-ca81-4c2e-afec-413bfc1b1747",
+   "expected_tenant": "69449e64-4c87-45bb-a136-9058eac534de",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 23,
    "events": []
@@ -171607,8 +173191,8 @@
    ],
    "budget_snapshot": {
     "total_budget": 5000,
-    "total_spent": 6200,
-    "remaining": -1200,
+    "total_spent": 6200.0,
+    "remaining": -1200.0,
     "burn_pct": 124.0,
     "status": "over_budget"
    }
@@ -171638,8 +173222,8 @@
    ],
    "budget_snapshot": {
     "total_budget": 5000,
-    "total_spent": 6200,
-    "remaining": -1200,
+    "total_spent": 6200.0,
+    "remaining": -1200.0,
     "burn_pct": 124.0,
     "status": "over_budget"
    }
@@ -171767,8 +173351,8 @@
    ],
    "budget_snapshot": {
     "total_budget": 5000,
-    "total_spent": 6200,
-    "remaining": -1200,
+    "total_spent": 6200.0,
+    "remaining": -1200.0,
     "burn_pct": 124.0,
     "status": "over_budget"
    }
@@ -171798,8 +173382,8 @@
    ],
    "budget_snapshot": {
     "total_budget": 5000,
-    "total_spent": 6200,
-    "remaining": -1200,
+    "total_spent": 6200.0,
+    "remaining": -1200.0,
     "burn_pct": 124.0,
     "status": "over_budget"
    }
@@ -171927,8 +173511,8 @@
    ],
    "budget_snapshot": {
     "total_budget": 5000,
-    "total_spent": 6200,
-    "remaining": -1200,
+    "total_spent": 6200.0,
+    "remaining": -1200.0,
     "burn_pct": 124.0,
     "status": "over_budget"
    }
@@ -171958,8 +173542,8 @@
    ],
    "budget_snapshot": {
     "total_budget": 5000,
-    "total_spent": 6200,
-    "remaining": -1200,
+    "total_spent": 6200.0,
+    "remaining": -1200.0,
     "burn_pct": 124.0,
     "status": "over_budget"
    }
@@ -172842,8 +174426,8 @@
    "generate_status": 200,
    "snapshot": {
     "total_budget": 5000,
-    "total_spent": 6200,
-    "remaining": -1200,
+    "total_spent": 6200.0,
+    "remaining": -1200.0,
     "burn_pct": 124.0,
     "status": "over_budget"
    },
@@ -173023,8 +174607,8 @@
    "generate_status": 200,
    "snapshot": {
     "total_budget": 5000,
-    "total_spent": 6700,
-    "remaining": -1700,
+    "total_spent": 6700.0,
+    "remaining": -1700.0,
     "burn_pct": 134.0,
     "status": "over_budget"
    },
@@ -173174,8 +174758,8 @@
    "generate_status": 200,
    "snapshot": {
     "total_budget": 5000,
-    "total_spent": 6200,
-    "remaining": -1200,
+    "total_spent": 6200.0,
+    "remaining": -1200.0,
     "burn_pct": 124.0,
     "status": "over_budget"
    },
@@ -173355,8 +174939,8 @@
    "generate_status": 200,
    "snapshot": {
     "total_budget": 5000,
-    "total_spent": 6700,
-    "remaining": -1700,
+    "total_spent": 6700.0,
+    "remaining": -1700.0,
     "burn_pct": 134.0,
     "status": "over_budget"
    },
@@ -173506,8 +175090,8 @@
    "generate_status": 200,
    "snapshot": {
     "total_budget": 5000,
-    "total_spent": 6200,
-    "remaining": -1200,
+    "total_spent": 6200.0,
+    "remaining": -1200.0,
     "burn_pct": 124.0,
     "status": "over_budget"
    },
@@ -173687,8 +175271,8 @@
    "generate_status": 200,
    "snapshot": {
     "total_budget": 5000,
-    "total_spent": 6700,
-    "remaining": -1700,
+    "total_spent": 6700.0,
+    "remaining": -1700.0,
     "burn_pct": 134.0,
     "status": "over_budget"
    },
