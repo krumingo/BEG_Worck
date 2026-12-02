@@ -58,6 +58,50 @@ def _employee_name(row: dict) -> str:
 # (no payout_rule) carry nothing.
 PAYOUT_RULE = "R113"
 
+# ── FIX-PAY-06 / Р115: the month closes with remainder 0, rounded UP for the worker ──
+# Krum 28.11.2026: „Закръгля се нагоре". In the pay run whose period ends on the last day of a
+# calendar month (and starts in that month), the worker's sub-euro remainder is rounded UP to a
+# whole euro: payable_now = the due amount rounded UP. When that is paid, the difference is the
+# row's visible line „закръгляне" (``roundup_amount``) — labor cost, split over the run's lines
+# (``roundup_line_amounts``, read by labor_cost_reader) — and the remainder carried out is 0, so
+# the next month starts at 0. A period that crosses a month boundary (e.g. 29.11–05.12) gets no
+# round-up (Р113 carry only) — how to split it is an open question for Krum.
+# Still one cash movement: the salary Outflow of mark-paid (FLOW-006) pays paid_now_amount.
+ROUNDUP_RULE = "R115"
+ROUNDUP_TITLE = "закръгляне"
+
+
+def euros_up(amount) -> int:
+    """``amount`` (euros, cents precision) rounded UP to a whole euro; never below 0."""
+    cents = int(round(_money_float(amount) * 100))
+    return max(-(-cents // 100), 0)
+
+
+def closes_month(period_start: str, period_end: str) -> bool:
+    """Р115: does this pay run period end on the last day of a calendar month, within it?"""
+    try:
+        start = datetime.strptime(period_start, "%Y-%m-%d")
+        end = datetime.strptime(period_end, "%Y-%m-%d")
+    except (TypeError, ValueError):
+        return False
+    return (start <= end and (start.year, start.month) == (end.year, end.month)
+            and (end + timedelta(days=1)).month != end.month)
+
+
+def _roundup_fields(row: dict, due: float, paid_now: float) -> dict:
+    """Р115: the round-up line of a month-end row — paid_now above the due amount (at most the
+    due rounded UP, see _validate_no_overpayment) is the „закръгляне", split over the row's
+    lines by hours. Not a month-end row, or nothing above the due amount → no line."""
+    if not row.get("month_end_roundup"):
+        return {}
+    out = {"roundup_rule": ROUNDUP_RULE, "roundup_amount": 0.0, "roundup_line_amounts": {}}
+    extra = round(paid_now - due, 2)
+    if paid_now > 0 and 0 < extra < 1:
+        weights = [(ln["report_id"], ln.get("hours") or 0) for ln in _build_report_lines(row)
+                   if ln.get("report_id")]
+        out.update(roundup_amount=extra, roundup_line_amounts=allocate(extra, weights))
+    return out
+
 
 def whole_euros(amount) -> int:
     """``amount`` (euros, cents precision) rounded DOWN to a whole euro; never below 0."""
@@ -70,6 +114,7 @@ def row_carry_out(row: dict) -> float:
     previously paid − paid now) — its carry_in excluded, so carries are never counted twice."""
     return round(_money_float(row.get("earned_amount")) + _money_float(row.get("bonuses_amount"))
                  - _money_float(row.get("deductions_amount")) - _money_float(row.get("previously_paid"))
+                 + _money_float(row.get("roundup_amount"))           # FIX-PAY-06 / Р115
                  - _money_float(row.get("paid_now_amount")), 2)
 
 
@@ -156,7 +201,11 @@ def _validate_no_overpayment(row_or_rows):
         # the cents stay as the worker's remainder for the next pay run.
         if paid_now != math.floor(paid_now):
             _raise("Р113: заплатата се плаща в цели евро, без стотинки")
-        if paid_now > whole_euros(remaining_before_payment):
+        if row.get("month_end_roundup"):
+            # FIX-PAY-06 / Р115: the month-end run may round the remainder UP (for the worker)
+            if paid_now > euros_up(remaining_before_payment):
+                _raise("paid_now_amount exceeds the due amount rounded up to whole euros (Р115)")
+        elif paid_now > whole_euros(remaining_before_payment):
             _raise("paid_now_amount exceeds the due amount rounded down to whole euros (Р113)")
     elif round(paid_now - remaining_before_payment, 2) > 0.01:
         _raise("paid_now_amount exceeds remaining_before_payment")
@@ -245,11 +294,14 @@ def _build_report_lines(employee_row: dict) -> list:
 # „Приходи/разходи", activity budgets and this pay run compute through ONE function.
 from app.services.labor_cost_reader import calc_earned, pay_run_lines  # noqa: E402,F401
 from app.services.labor_cost_reader import (  # noqa: E402  (FIX-PAY-03)
-    AKORD, STATE_APPROVED, STATE_BATCHED, STATE_PAID, pay_type_of, run_earned)
+    AKORD, STATE_APPROVED, STATE_BATCHED, STATE_PAID, allocate, pay_type_of, run_earned)
 
 # FIX-PAY-03: what a pay run row records so the reader costs its lines as it paid them.
 FIX_PAY_03_ROW_FIELDS = ("day_rate_dates", "already_paid_dates", "akord_line_amounts", "blocked_lines",
-                         "overtime_rule", "overtime_premium", "salary_rule")
+                         "overtime_rule", "overtime_premium", "salary_rule",
+                         # FIX-PAY-06 / Р113: the exact rate and its split over the lines
+                         "rate_rule", "frozen_monthly_salary", "frozen_working_days",
+                         "salary_line_amounts")
 
 
 def _fix_pay_03_fields(e: dict, blocked: list) -> dict:
@@ -262,6 +314,10 @@ def _fix_pay_03_fields(e: dict, blocked: list) -> dict:
         out["akord_line_amounts"] = e["akord_line_amounts"]
     if e.get("salary_rule"):                                # FIX-PAY-04 / Р110
         out["salary_rule"] = e["salary_rule"]
+    for k in ("rate_rule", "frozen_monthly_salary", "frozen_working_days",
+              "salary_line_amounts"):                       # FIX-PAY-06 / Р113
+        if k in e:
+            out[k] = e[k]
     return out
 
 
@@ -488,11 +544,13 @@ async def _row_for_selected_reports(tenant: TenantData, org_id: str, row: dict, 
         "earned_amount": e["earned"],
         "earned_formula": e.get("formula", ""),
         "remaining_after_payment": round(e["earned"] + row.get("carry_in", 0) - prev_paid, 2),
-        "payable_now": whole_euros(e["earned"] + row.get("carry_in", 0) - prev_paid),
+        "payable_now": (euros_up if row.get("month_end_roundup") else whole_euros)(   # Р113 / Р115
+            e["earned"] + row.get("carry_in", 0) - prev_paid),
         "sites": sorted({s for dc in day_cells for s in dc["sites"]}),
         "day_cells": day_cells,
     })
     out.pop("akord_line_amounts", None)
+    out.pop("salary_line_amounts", None)   # FIX-PAY-06: recomputed for the selection below
     out.update(_fix_pay_03_fields(e, row.get("blocked_lines", [])))
     return out
 
@@ -606,6 +664,7 @@ async def generate_pay_run(
 
     period_days = (datetime.strptime(period_end, "%Y-%m-%d") - datetime.strptime(period_start, "%Y-%m-%d")).days + 1
     carry = await _carry_in(tenant, org_id, list(by_emp))   # FIX-PAY-05 / Р113
+    month_end = closes_month(period_start, period_end)       # FIX-PAY-06 / Р115
 
     rows = []
     # Open advances per employee → surfaced so Корекции can auto-suggest the deduction
@@ -770,7 +829,11 @@ async def generate_pay_run(
             # (before bonuses / deductions, which the create / update adds)
             "payout_rule": PAYOUT_RULE,
             "carry_in": carry_in,
-            "payable_now": whole_euros(remaining),
+            "payable_now": euros_up(remaining) if month_end else whole_euros(remaining),
+            # FIX-PAY-06 / Р115: the month-end run rounds the remainder UP; the line it adds
+            "month_end_roundup": month_end,
+            "roundup_preview": (round(euros_up(remaining) - max(remaining, 0), 2)
+                                if month_end and remaining > 0 else 0.0),
             "open_advances": adv_by_user.get(wid, []),
             "sites": sites,
             "day_cells": day_cells,
@@ -859,14 +922,15 @@ async def create_pay_run(data: PayRunCreateInput, user: dict = Depends(get_curre
             "previously_paid": row.get("previously_paid", 0),
             "carry_in": row.get("carry_in", 0),          # FIX-PAY-05 / Р113
             "payout_rule": PAYOUT_RULE,
+            "month_end_roundup": row.get("month_end_roundup"),   # FIX-PAY-06 / Р115
             "paid_now_amount": paid_now,
         })
 
         # FIX-PAY-05 / Р113: remaining = the worker's remainder carried out (incl. carry_in)
-        remaining = round(
-            row["earned_amount"] + total_bonuses - total_deductions + row.get("carry_in", 0)
-            - row["previously_paid"] - paid_now, 2
-        )
+        due = round(row["earned_amount"] + total_bonuses - total_deductions + row.get("carry_in", 0)
+                    - row["previously_paid"], 2)
+        roundup = _roundup_fields(row, due, paid_now)             # FIX-PAY-06 / Р115
+        remaining = round(due + roundup.get("roundup_amount", 0) - paid_now, 2)
 
         frozen_row = {
             "employee_id": eid,
@@ -891,6 +955,7 @@ async def create_pay_run(data: PayRunCreateInput, user: dict = Depends(get_curre
             "paid_now_amount": round(paid_now, 2),
             "remaining_after_payment": remaining,
             **_r113_fields(row),
+            **roundup,                                     # FIX-PAY-06 / Р115
             "sites": row.get("sites", []),
             "day_cells": row.get("day_cells", []),
             "notes": notes,
@@ -905,6 +970,7 @@ async def create_pay_run(data: PayRunCreateInput, user: dict = Depends(get_curre
         grand["deductions"] += total_deductions
         grand["paid"] += paid_now
         grand["remaining"] += remaining
+        grand["roundup"] = grand.get("roundup", 0) + roundup.get("roundup_amount", 0)
 
         # Generate payment slip
         report_lines = _build_report_lines(frozen_row)
@@ -937,6 +1003,7 @@ async def create_pay_run(data: PayRunCreateInput, user: dict = Depends(get_curre
             "paid_now_amount": round(paid_now, 2),
             "remaining_after_payment": remaining,
             **_r113_fields(row),
+            **{k: v for k, v in roundup.items() if k != "roundup_line_amounts"},   # Р115
             "sites": row.get("sites", []),
             "selected_report_ids": frozen_row.get("selected_report_ids", []),
             "report_lines": report_lines,
@@ -966,6 +1033,7 @@ async def create_pay_run(data: PayRunCreateInput, user: dict = Depends(get_curre
             "deductions": round(grand["deductions"], 2),
             "paid": round(grand["paid"], 2),
             "remaining": round(grand["remaining"], 2),
+            "roundup": round(grand.get("roundup", 0), 2),        # FIX-PAY-06 / Р115
         },
         "note": data.note,
         "created_by": user["id"],
@@ -1508,9 +1576,12 @@ async def update_pay_run(run_id: str, data: PayRunCreateInput, user: dict = Depe
                 total_deductions += a.amount
         # R0-05: no amount sent → 0 (never the whole remaining amount).
         paid_now = round(_money_float(ovr.paid_now_amount), 2)
-        remaining = round(row["earned_amount"] + total_bonuses - total_deductions + row.get("carry_in", 0)
-                          - row["previously_paid"] - paid_now, 2)   # FIX-PAY-05 / Р113
+        due = round(row["earned_amount"] + total_bonuses - total_deductions + row.get("carry_in", 0)
+                    - row["previously_paid"], 2)                    # FIX-PAY-05 / Р113
         existing_row = existing_row_map.get(eid, {}) or {}
+        roundup = _roundup_fields(dict(row, day_cells=row.get("day_cells") or existing_row.get("day_cells") or []),
+                                  due, paid_now)                    # FIX-PAY-06 / Р115
+        remaining = round(due + roundup.get("roundup_amount", 0) - paid_now, 2)
         day_cells = row.get("day_cells") or existing_row.get("day_cells") or []
 
         frozen_row = {
@@ -1531,18 +1602,22 @@ async def update_pay_run(run_id: str, data: PayRunCreateInput, user: dict = Depe
             "paid_now_amount": round(paid_now, 2),
             "remaining_after_payment": remaining,
             **_r113_fields(row),
+            "month_end_roundup": bool(row.get("month_end_roundup")),   # for the validation below
+            **roundup,                                     # FIX-PAY-06 / Р115
             "sites": row.get("sites", []), "notes": ovr.notes,
             "day_cells": day_cells,
             "selected_report_ids": selected_report_ids,
             **_frozen_fix_pay_03(row),   # FIX-PAY-03: day-rate dates / akord amounts / blocked
         }
         _validate_no_overpayment(frozen_row)
+        frozen_row.pop("month_end_roundup", None)
         employee_rows.append(frozen_row)
         grand["earned"] += row["earned_amount"]
         grand["bonuses"] += total_bonuses
         grand["deductions"] += total_deductions
         grand["paid"] += paid_now
         grand["remaining"] += remaining
+        grand["roundup"] = grand.get("roundup", 0) + roundup.get("roundup_amount", 0)
 
     new_version = (run.get("version") or 1) + 1
     history_entry = {
@@ -1578,6 +1653,7 @@ async def update_pay_run(run_id: str, data: PayRunCreateInput, user: dict = Depe
                 "deductions": round(grand["deductions"], 2),
                 "paid": round(grand["paid"], 2),
                 "remaining": round(grand["remaining"], 2),
+                "roundup": round(grand.get("roundup", 0), 2),    # FIX-PAY-06 / Р115
             },
             "note": data.note,
             "updated_at": now,
@@ -1617,7 +1693,8 @@ async def update_pay_run(run_id: str, data: PayRunCreateInput, user: dict = Depe
                 "previously_paid": er.get("previously_paid", 0),
                 "paid_now_amount": er["paid_now_amount"],
                 "remaining_after_payment": er["remaining_after_payment"],
-                **{k: er[k] for k in ("payout_rule", "carry_in") if k in er},   # Р113
+                **{k: er[k] for k in ("payout_rule", "carry_in", "roundup_rule", "roundup_amount")
+                   if k in er},   # Р113 / Р115
                 "sites": er.get("sites", []),
                 "selected_report_ids": er.get("selected_report_ids", []),
                 "report_lines": report_lines,

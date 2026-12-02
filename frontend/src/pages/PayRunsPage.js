@@ -490,7 +490,16 @@ export default function PayRunsPage() {
   // the cents stay as the worker's remainder for the next pay run.
   const getEmpCarry = (row) => row.carry_in || 0;
   const getEmpDue = (row) => Math.round((getEmpNet(row) + getEmpCarry(row)) * 100) / 100;
-  const getEmpPayable = (row) => Math.max(0, Math.floor(Math.round(getEmpDue(row) * 100) / 100));
+  // FIX-PAY-06 / Р115: the month-end run rounds the remainder UP (in the worker's favour) — the
+  // difference is the visible line „закръгляне", the month closes with remainder 0.
+  const getEmpPayable = (row) => {
+    const cents = Math.round(getEmpDue(row) * 100);
+    return Math.max(0, row.month_end_roundup ? Math.ceil(cents / 100) : Math.floor(cents / 100));
+  };
+  const getEmpRoundup = (row, paid) => {
+    const extra = Math.round((paid - getEmpDue(row)) * 100) / 100;
+    return row.month_end_roundup && paid > 0 && extra > 0 && extra < 1 ? extra : 0;
+  };
 
   const totalSelectedPay = (preview?.rows || [])
     .filter(r => selectedEmps.has(r.employee_id))
@@ -542,7 +551,8 @@ export default function PayRunsPage() {
     const rows = (preview?.rows || []).filter(r => paySelected.has(r.employee_id));
     const net = rows.reduce((s, r) => s + getEmpDue(r), 0);
     const paid = rows.reduce((s, r) => s + (paidAmounts[r.employee_id] ?? 0), 0);
-    return { count: rows.length, net: Math.round(net * 100) / 100, paid: Math.round(paid * 100) / 100, carry: Math.round((net - paid) * 100) / 100 };
+    const roundup = rows.reduce((s, r) => s + getEmpRoundup(r, paidAmounts[r.employee_id] ?? 0), 0);
+    return { count: rows.length, net: Math.round(net * 100) / 100, paid: Math.round(paid * 100) / 100, roundup: Math.round(roundup * 100) / 100, carry: Math.round((net + roundup - paid) * 100) / 100 };
   })();
 
   const handleSaveDraft = async () => {
@@ -1044,6 +1054,7 @@ export default function PayRunsPage() {
                   <div className="flex items-center gap-4 text-xs">
                     <span>Избрани: <strong className="text-foreground">{payTotals.count}</strong></span>
                     <span>Дължимо: <strong className="text-primary font-mono">{payTotals.net.toFixed(2)}</strong></span>
+                    {payTotals.roundup > 0 && <span>Закръгляне: <strong className="font-mono" data-testid="pay-roundup-total">{payTotals.roundup.toFixed(2)}</strong></span>}
                     <span>Платено: <strong className="text-emerald-400 font-mono">{payTotals.paid.toFixed(0)}</strong></span>
                     <span className={payTotals.carry > 0 ? "text-amber-400" : "text-emerald-400"}>Остатък: <strong className="font-mono">{payTotals.carry.toFixed(2)}</strong></span>
                   </div>
@@ -1068,7 +1079,8 @@ export default function PayRunsPage() {
                       const carryIn = getEmpCarry(row);
                       const isPay = paySelected.has(eid);
                       const paid = paidAmounts[eid] ?? getEmpPayable(row);
-                      const remain = Math.round((getEmpDue(row) - paid) * 100) / 100;
+                      const roundup = getEmpRoundup(row, paid);   // FIX-PAY-06 / Р115
+                      const remain = Math.round((getEmpDue(row) + roundup - paid) * 100) / 100;
                       return (
                         <TableRow key={eid} className={isPay ? "" : "opacity-40"}>
                           <TableCell><input type="checkbox" checked={isPay} onChange={() => { const s = new Set(paySelected); if (s.has(eid)) s.delete(eid); else s.add(eid); setPaySelected(s); }} className="rounded" /></TableCell>
@@ -1085,6 +1097,7 @@ export default function PayRunsPage() {
                           </TableCell>
                           <TableCell className={`text-center text-sm font-mono font-bold bg-primary/5 ${remain > 0 ? "text-amber-400" : remain < 0 ? "text-red-400" : "text-emerald-400"}`} data-testid={`carry-out-${eid}`}>
                             {remain.toFixed(2)}
+                            {roundup > 0 && <span className="text-[8px] block text-muted-foreground" data-testid={`roundup-${eid}`}>закръгляне +{roundup.toFixed(2)} (край на месеца)</span>}
                             {remain < 0 && <span className="text-[8px] block text-red-400">надплащане</span>}
                           </TableCell>
                         </TableRow>
@@ -1528,6 +1541,7 @@ export default function PayRunsPage() {
                     <TableHead className="text-[10px] text-center">Изработено</TableHead>
                     <TableHead className="text-[10px] text-center">Корекции</TableHead>
                     <TableHead className="text-[10px] text-center">Остатък от преди</TableHead>
+                    <TableHead className="text-[10px] text-center">Закръгляне</TableHead>
                     <TableHead className="text-[10px] text-center">Платено</TableHead>
                     <TableHead className="text-[10px] text-center bg-primary/5">Остатък</TableHead>
                     <TableHead className="text-[10px]">Статус</TableHead>
@@ -1551,6 +1565,7 @@ export default function PayRunsPage() {
                           )) : <span className="text-[10px] text-muted-foreground">—</span>}
                         </TableCell>
                         <TableCell className="text-center text-xs font-mono text-muted-foreground">{(r.carry_in || 0).toFixed(2)}</TableCell>
+                        <TableCell className="text-center text-xs font-mono text-muted-foreground" data-testid={`run-roundup-${r.employee_id}`}>{r.roundup_amount > 0 ? `+${r.roundup_amount.toFixed(2)}` : "—"}</TableCell>
                         <TableCell className="text-center text-xs font-mono text-emerald-400">{r.paid_now_amount?.toFixed(0)}</TableCell>
                         <TableCell className={`text-center text-xs font-mono font-bold bg-primary/5 ${r.remaining_after_payment > 0 ? "text-amber-400" : r.remaining_after_payment < 0 ? "text-red-400" : "text-emerald-400"}`}>{r.remaining_after_payment?.toFixed(2)}</TableCell>
                         <TableCell>
@@ -1720,6 +1735,7 @@ export default function PayRunsPage() {
                 {detailSlip.deductions_amount > 0 && <div className="flex justify-between text-red-400"><span>- Удръжки</span><span className="font-mono">-{detailSlip.deductions_amount?.toFixed(2)} €</span></div>}
                 {detailSlip.previously_paid > 0 && <div className="flex justify-between text-muted-foreground"><span>- Вече платено</span><span className="font-mono">-{detailSlip.previously_paid?.toFixed(2)} €</span></div>}
                 {detailSlip.carry_in > 0 && <div className="flex justify-between text-muted-foreground"><span>+ Остатък от преди</span><span className="font-mono">+{detailSlip.carry_in?.toFixed(2)} €</span></div>}
+                {detailSlip.roundup_amount > 0 && <div className="flex justify-between text-muted-foreground"><span>+ Закръгляне (край на месеца)</span><span className="font-mono">+{detailSlip.roundup_amount?.toFixed(2)} €</span></div>}
                 <div className="flex justify-between font-bold text-sm pt-1 border-t border-border"><span>Платено сега</span><span className="font-mono text-primary">{detailSlip.paid_now_amount?.toFixed(2)} €</span></div>
                 <div className="flex justify-between"><span>Остатък</span><span className={`font-mono font-bold ${detailSlip.remaining_after_payment > 0 ? "text-amber-400" : "text-emerald-400"}`}>{detailSlip.remaining_after_payment?.toFixed(2)} €</span></div>
               </div>
