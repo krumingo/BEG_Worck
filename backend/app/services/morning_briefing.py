@@ -88,13 +88,14 @@ async def build_morning_briefing(org_id: str, date: str = None, *,
 
     invoices = await tenant.invoices.find(
         {"org_id": org_id, "status": {"$in": ["Sent", "PartiallyPaid"]}},
-        {"_id": 0, "id": 1, "invoice_number": 1, "counterparty_name": 1, "project_id": 1, "due_date": 1, "total": 1, "paid_amount": 1},
+        {"_id": 0, "id": 1, "invoice_number": 1, "counterparty_name": 1, "project_id": 1, "due_date": 1, "total": 1, "paid_amount": 1, "advance_offset_amount": 1},
     ).to_list(200)
 
     payments = []
     for inv in invoices:
         due = inv.get("due_date", "")
-        unpaid = round((inv.get("total", 0) or 0) - (inv.get("paid_amount", 0) or 0), 2)
+        from app.services.advance_offset import amount_due   # FIX-INV-01
+        unpaid = amount_due(inv)
         if unpaid <= 0:
             continue
         if due and due < today:

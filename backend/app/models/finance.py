@@ -140,3 +140,16 @@ class AllocationInput(BaseModel):
 
 class AllocatePaymentRequest(BaseModel):
     allocations: List[AllocationInput]
+
+
+class AdvanceOffsetCreate(BaseModel):
+    """FIX-INV-01 (FLOW-008 „прихванат аванс“): the proforma whose PAID advance this final
+    invoice offsets, and how much of it (с ДДС). Not a payment (FLOW-006 untouched)."""
+    proforma_id: str
+    amount: float
+    note: Optional[str] = None
+
+    @field_validator("amount", mode="before")
+    @classmethod
+    def _amount_is_number(cls, v):
+        return _strict_number(v)

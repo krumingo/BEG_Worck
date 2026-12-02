@@ -75,6 +75,18 @@ async def _unless_linked(tenant: TenantData, line_id: str, write, *,
         raise HTTPException(status_code=409, detail=exc.detail())
 
 
+async def _r126_push(tenant: TenantData, line_id: str) -> None:
+    """FIX-WH-02 (Р126): after an allocation is committed — ask the office
+    „това ли е?" (a pending site receipt matches) or give the project's
+    technician the check task. Push only; the lists are computed."""
+    from app.services.site_receipt_match import after_line_allocation
+    try:
+        await after_line_allocation(tenant, line_id)
+    except Exception:                          # noqa: BLE001 — push only
+        import logging
+        logging.getLogger("r126").exception("invoice line notification failed")
+
+
 def finance_permission(user: dict) -> bool:
     """Check if user has finance access"""
     return user["role"] in ["Admin", "Owner", "Accountant"]
@@ -498,7 +510,8 @@ async def create_invoice_line(data: InvoiceLineCreate, user: dict = Depends(requ
     await ensure_chain_index(tenant._db)
     await run_transaction(tenant, _body)
     line = await tenant.invoice_lines.find_one({"id": line["id"]}, {"_id": 0}) or line
-    
+    await _r126_push(tenant, line["id"])
+
     return {k: v for k, v in line.items() if k != "_id"}
 
 
@@ -588,6 +601,8 @@ async def create_invoice_lines_bulk(data: InvoiceLineBulkCreate, user: dict = De
         from app.audit.store import ensure_chain_index
         await ensure_chain_index(tenant._db)
         await run_transaction(tenant, _body)
+        for created in created_lines:
+            await _r126_push(tenant, created["id"])
     
     return {"ok": True, "count": len(created_lines), "lines": [{k: v for k, v in l.items() if k != "_id"} for l in created_lines]}
 
@@ -703,6 +718,8 @@ async def update_invoice_line(line_id: str, data: InvoiceLineUpdate, user: dict 
         await ensure_chain_index(tenant._db)  # WH-FIX-01 A2 #4: record_event runs in the tx
         await _unless_linked(tenant, line_id, _write,
                              refuse_if_linked=any(k in update for k in LOCKED_WHEN_LINKED))
+        if any(k in update for k in ("allocations", "allocation_type", "allocation_ref_id")):
+            await _r126_push(tenant, line_id)
 
     result = await tenant.invoice_lines.find_one({"id": line_id}, {"_id": 0})
     result = normalize_allocations(result)
@@ -828,6 +845,7 @@ async def allocate_invoice_line(line_id: str, data: InvoiceLineAllocationsUpdate
 
     await log_audit(user["org_id"], user["id"], user["email"], "invoice_line_allocated", "invoice_line", line_id,
                     {"allocations_count": len(allocs), "total_allocated": total_allocated})
+    await _r126_push(tenant, line_id)
     
     result = await tenant.invoice_lines.find_one({"id": line_id}, {"_id": 0})
     result = normalize_allocations(result)
@@ -912,11 +930,16 @@ async def get_lines_by_project(
     ]
     
     lines = await tenant.invoice_lines.aggregate(pipeline).to_list(1000)
-    
+
     # Calculate totals based on allocated qty proportion
+    # FIX-MAT-02 (Р99): every allocated line stays listed, with its invoice's
+    # status; only lines of an officially entered invoice are in the totals.
+    from app.services.official_invoice import official_invoice_ids
+    official = await official_invoice_ids(tenant, user["org_id"],
+                                          (ln.get("invoice_id") for ln in lines))
     total_ex_vat = 0
     total_vat = 0
-    
+
     for line in lines:
         # Proportional cost based on allocated qty
         alloc_qty = line.get("allocated_qty", 0)
@@ -929,17 +952,20 @@ async def get_lines_by_project(
         line["allocated_value_ex_vat"] = line_value
         line["allocated_vat"] = line_vat
         line["allocated_value_inc_vat"] = round(line_value + line_vat, 2)
-        
-        total_ex_vat += line_value
-        total_vat += line_vat
-        
+        line["in_result"] = line.get("invoice_id") in official
+
+        if line["in_result"]:
+            total_ex_vat += line_value
+            total_vat += line_vat
+
         # Get invoice info
-        invoice = await tenant.invoices.find_one({"id": line["invoice_id"]}, {"_id": 0, "invoice_no": 1, "issue_date": 1, "direction": 1})
+        invoice = await tenant.invoices.find_one({"id": line["invoice_id"]}, {"_id": 0, "invoice_no": 1, "issue_date": 1, "direction": 1, "status": 1})
         if invoice:
             line["invoice_no"] = invoice["invoice_no"]
             line["invoice_date"] = invoice["issue_date"]
             line["invoice_direction"] = invoice["direction"]
-        
+            line["invoice_status"] = invoice.get("status")
+
         # Get purchaser name
         if line.get("purchased_by_user_id"):
             buyer = await tenant.users.find_one({"id": line["purchased_by_user_id"]}, {"_id": 0, "first_name": 1, "last_name": 1})

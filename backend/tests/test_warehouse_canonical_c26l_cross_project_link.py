@@ -11,6 +11,10 @@ D-04 (one lot is cost once), fail-closed:
      destination; the covered quantity leaves P's Path B;
      PATH_B_LINK_PROJECT_CONFLICT on both P and Q (integrity screen);
   3. true separate lots (no link) still sum to 200.
+FIX-WH-02 / Р128 (Крум 29.11.2026): a site receipt (direct delivery) is
+quantity only — Q's delivery counts 0, the invoice line counts where it is
+allocated (P); the conflict warnings stay on both. Points 2 and 3 now give
+P 100 / Q 0.
 Real Mongo (replica set).
 """
 from __future__ import annotations
@@ -131,14 +135,16 @@ async def test_split_line_delivers_each_part_to_its_project(
 # ═══════════════════════════ 2. legacy conflicts ═══════════════════════════
 
 @pytest.mark.parametrize("dest", [Q_LOC, QS_LOC], ids=["project-Q", "subproject-of-Q"])
-@pytest.mark.parametrize("qty,want_p,want_q", [("10", 0.0, 100.0), ("4", 60.0, 40.0)],
+# Р128: was (0, 100) / (60, 40) — the delivery on Q counted, P lost the cover.
+@pytest.mark.parametrize("qty,want_p,want_q", [("10", 100.0, 0.0), ("4", 100.0, 0.0)],
                          ids=["full", "partial"])
 async def test_legacy_cross_project_link_counts_the_lot_once_and_warns_on_both(
         canonical_mongo_db, allow_always_gate, monkeypatch, dest, qty, want_p, want_q):
     """A delivery made while L was allocated to Q, then L re-allocated to P
     (POST /allocate) — the conflicting state Codex reproduced. The lot counts
-    once, on Q; only the covered quantity leaves P's Path B; both projects
-    show PATH_B_LINK_PROJECT_CONFLICT. Live and after rebuild ×2."""
+    once: Р128, on P (the invoice line's allocation; the delivery on Q is
+    quantity only); both projects show PATH_B_LINK_PROJECT_CONFLICT. Live and
+    after rebuild ×2."""
     client, db = canonical_mongo_db
     run = await _setup(client, allow_always_gate, db, monkeypatch,
                        [{"type": "project", "ref_id": Q, "qty": 10}])
@@ -174,4 +180,5 @@ async def test_no_link_two_lots_still_sum(canonical_mongo_db, allow_always_gate,
     for i in range(3):
         if i:
             await rebuild_from_ledger(db, tenant_id=T)
-        assert await _costs(run) == (pytest.approx(100.0), pytest.approx(100.0), [], [])
+        # Р128: the unlinked delivery on Q is quantity only (was 100 + 100).
+        assert await _costs(run) == (pytest.approx(100.0), pytest.approx(0.0), [], [])

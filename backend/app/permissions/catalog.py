@@ -292,6 +292,17 @@ PAYMENT_APPROVAL_ACTIONS: Set[str] = {"finance.payment_approval.approve",
                                       "finance.payment_approval_reject.execute"}
 PAYMENT_APPROVAL_LIMIT_ACTIONS: Set[str] = {"finance.payment_approval_limit.update"}
 
+# FIX-WH-02 (Р126, Krum 29.11.2026): the office resolves a site receipt that has no
+# invoice line (link to an invoice line / warehouse issue / other explanation) and
+# reads its inbox — the finance roles: Owner/Admin (full set) and Accountant. The
+# technician's check of an invoice line (Р126 (б)) is decided by project membership
+# in the handler (services/site_receipt_match.technician_project_ids), not here.
+R126_OFFICE_ACTIONS: Set[str] = {
+    "material.site_receipt_resolve.execute",
+    "material.site_receipt_inbox.read",
+}
+ACTIONS |= R126_OFFICE_ACTIONS
+
 # SEC-01-C01 (R16, Krum 06.11.2026): labor entries and material waste. Owner/Admin/
 # Accountant everywhere (company scope, above); SiteManager and Technician ONLY on the
 # projects they are members of — granted on the project-scope assignment that mirrors
@@ -417,7 +428,9 @@ CANONICAL_ROLES: Dict[str, dict] = {
                                                                       # second person (not the limit)
                                                                       *SUBCONTRACTOR_PAYMENT_REVERSE_ACTIONS,
                                                                       *SUBCONTRACTOR_ADVANCE_REVERSE_ACTIONS,
-                                                                      *PAYMENT_APPROVAL_ACTIONS}},
+                                                                      *PAYMENT_APPROVAL_ACTIONS,
+                                                                      # FIX-WH-02 (Р126): the office inbox
+                                                                      *R126_OFFICE_ACTIONS}},
     "warehouse":       {"label_bg": "Склад",                  "actions": {"asset_intake.submit",
                                                                       "master_data.pending.propose",
                                                                       "master_data.entity.read",

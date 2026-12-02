@@ -53,6 +53,15 @@ async def _invoice_line(db, *, line_id=IL, qty=10, value=100.0, unit="bag",
     if deprecated:
         row.update(allocation_type="project", allocation_ref_id=PROJECT)
     await db["invoice_lines"].insert_one(row)
+    # FIX-MAT-02 (Р99): a line is Path B cost only while its invoice is
+    # officially entered — the line now has its (Sent) supplier invoice, as
+    # routes/invoice_lines always does (a line is only ever added to an
+    # existing invoice). A test that needs another status sets it itself.
+    await db["invoices"].update_one(
+        {"id": "inv-c26", "org_id": tenant},
+        {"$setOnInsert": {"id": "inv-c26", "org_id": tenant, "direction": "Received",
+                          "kind": "Invoice", "status": "Sent", "lines": []}},
+        upsert=True)
 
 
 def _project_level(reports):
@@ -218,7 +227,8 @@ async def test_canon_wins_only_the_quantity_it_covers(
 async def test_direct_delivery_of_the_line_counts_once(
         canonical_mongo_db, allow_always_gate, monkeypatch):
     """Direct supplier delivery to the project that carries the line, 10 × 10:
-    one lot, 100 (C25 probe kept, now quantity-exact)."""
+    one lot, 100 (C25 probe kept, now quantity-exact). FIX-WH-02 / Р128: the
+    100 is the invoice line (the site receipt is quantity only)."""
     client, db = canonical_mongo_db
     _patch_dbs(monkeypatch, db)
     await _seed(db)
@@ -229,7 +239,7 @@ async def test_direct_delivery_of_the_line_counts_once(
               project_id=PROJECT, invoice_line_id=IL)
     cost = await run.cost()
     assert cost["total_cost"] == pytest.approx(100.0)
-    assert cost["invoice_cost"] == 0
+    assert cost["invoice_cost"] == pytest.approx(100.0)
     _all_equal(await _all_reports(), 100.0)
 
 
@@ -353,10 +363,11 @@ def test_path_b_split_rule_table():
     s = path_b_split(line, "P", [wh])
     assert s["counted_value"] == pytest.approx(60.0)
     assert s["warning"] == "PATH_B_LINK_AMBIGUOUS"
-    # Direct delivery of the line to P covers P exactly.
+    # FIX-WH-02 / Р128: a direct delivery (site receipt) of the line to P is
+    # quantity only — it never covers; the line counts (was: covered → 0).
     direct = {"action": "receive_from_supplier_to_project", "quantity": "6",
               "unit": "bag", "destination": {"location_type": "project", "location_id": "P"}}
-    assert path_b_split(line, "P", [direct])["counted_value"] == 0
+    assert path_b_split(line, "P", [direct])["counted_value"] == pytest.approx(60.0)
     assert path_b_split(line, "Q", [direct])["counted_value"] == pytest.approx(40.0)
     # A non-receipt reference proves the link but not the quantity.
     disp = {"action": "dispatch_warehouse_to_project", "quantity": "1", "unit": "bag"}

@@ -138,6 +138,9 @@ from app.routes.warehouse_canonical_queries import router as warehouse_canonical
 from app.routes.warehouse_migration import router as warehouse_migration_router
 api_router.include_router(warehouse_canonical_router)
 api_router.include_router(warehouse_canonical_queries_router)
+# FIX-WH-02 (Р126) — site receipt ↔ invoice line: office inbox + technician check.
+from app.routes.site_receipt_match import router as site_receipt_match_router
+api_router.include_router(site_receipt_match_router)
 api_router.include_router(warehouse_migration_router)
 from app.routes.sales import router as sales_router
 api_router.include_router(sales_router)

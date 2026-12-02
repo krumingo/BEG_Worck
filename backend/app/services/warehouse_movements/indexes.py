@@ -189,6 +189,23 @@ REQUIRED_INDEXES: List[RequiredIndex] = [
             ("ledger_sequence", 1),
         ],
     ),
+    # PR 3 — Р133 (AUDIT-2 round 3 F3): the rows BELOW a site receipt are found
+    # through their FIFO layer sources (``canonical_material_cost``
+    # ``_SiteDocumentValuer.preload``, one query per level) — tenant-scoped,
+    # multikey on the layer allocations. Non-unique, read-only use.
+    RequiredIndex(
+        name="wh_movements_layer_source",
+        collection=MOVEMENTS_COLLECTION,
+        keys=[("tenant_id", 1), ("layer_allocations.source_movement_id", 1)],
+    ),
+    # PR 3 (AUDIT-2 round 3 F6): the replay pre-check of a linked direct
+    # delivery (same Idempotency-Key already committed) reads by key.
+    RequiredIndex(
+        name="wh_movements_idempotency_key",
+        collection=MOVEMENTS_COLLECTION,
+        keys=[("tenant_id", 1), ("idempotency_key", 1)],
+        partial_filter={"idempotency_key": {"$type": "string"}},
+    ),
     # --- audit idempotency ---
     RequiredIndex(
         name="wh_idempotency_unique_claim",

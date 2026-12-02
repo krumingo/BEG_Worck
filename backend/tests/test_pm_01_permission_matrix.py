@@ -701,6 +701,10 @@ def _r67_routes():
 
 
 ENFORCE_EXTRA_WRITES.update({route: "denial" for route in _r67_routes()})
+# FIX-WH-02 (Р126, Krum 29.11.2026): the office resolution of a site receipt refuses every
+# non-finance role in all three modes (require_money_write); in enforce the refusal of the
+# write is audited, like SEC-01's. (The inbox GET is a read: a read denial is not audited.)
+ENFORCE_EXTRA_WRITES[("POST", "/api/material-matching/receipts/{movement_id}/resolve")] = "denial"
 
 
 def test_enforce_answers_like_off_and_differs_only_by_audit_and_role_sync_writes():

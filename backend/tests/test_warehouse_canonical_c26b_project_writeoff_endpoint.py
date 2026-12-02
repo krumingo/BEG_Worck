@@ -168,6 +168,10 @@ async def test_pnl_input_vat_follows_allocations(canonical_mongo_db, allow_alway
     client, db = canonical_mongo_db
     _patch_dbs(monkeypatch, db)
     await _seed(db)
+    # PR 3 — FIX-MAT-02 (Р99): a line is project cost / input VAT only while its
+    # supplier invoice is officially entered — the lines get their (Sent) invoice.
+    await db["invoices"].insert_one({"id": "inv-c26b", "org_id": T, "direction": "Received",
+                                     "kind": "Invoice", "status": "Sent", "lines": []})
     base = {"org_id": T, "invoice_id": "inv-c26b", "unit": "bag", "qty": 10,
             "line_total_ex_vat": 100.0, "created_at": "2026-11-01T10:00:00+00:00"}
     await db["invoice_lines"].insert_many([

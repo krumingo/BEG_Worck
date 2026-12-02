@@ -1849,8 +1849,36 @@ class CommandService:
         tenant = TenantData.for_resolved_org(tenant_db, inp.tenant_id)
         line = await tenant.invoice_lines.find_one(
             {"id": inp.invoice_line_id},
-            {"_id": 0, "id": 1, "qty": 1, "unit": 1, "allocations": 1,
+            {"_id": 0, "id": 1, "qty": 1, "unit": 1, "allocations": 1, "invoice_id": 1,
              "allocation_type": 1, "allocation_ref_id": 1}, session=session)
+        if line:
+            # PR 3 (Р99 + Р128/Р130): only a line of an officially entered
+            # supplier invoice is a price from a document. A Draft / Cancelled /
+            # missing invoice → 422 INVOICE_NOT_OFFICIAL, nothing written (held
+            # back until the rights check like every binding refusal, FG-55).
+            # Checked before the rights check AND again inside the transaction
+            # (the decision that counts, against the committed invoice).
+            from app.services.official_invoice import official_invoice_ids
+            from app.services.warehouse_movements.errors import InvoiceNotOfficialError
+            replay = False
+            if session is None and inp.idempotency_key:
+                # AUDIT-2 #3 (offline-first): a REPLAY of a delivery that was
+                # already committed (same Idempotency-Key, response lost) answers
+                # with the stored result even if the invoice was cancelled since.
+                # Pre-check only: a replay never reaches the transaction. The
+                # $type lets the planner use the PARTIAL index
+                # wh_movements_idempotency_key (AUDIT-2 round 4 I1).
+                replay = await tenant_collection.find_one(
+                    {"tenant_id": inp.tenant_id,
+                     "idempotency_key": {"$eq": inp.idempotency_key, "$type": "string"},
+                     "action": CanonicalAction.RECEIVE_FROM_SUPPLIER_TO_PROJECT.value,
+                     "invoice_line_id": inp.invoice_line_id},
+                    {"_id": 0, "movement_id": 1}) is not None
+            if not replay and not await official_invoice_ids(
+                    tenant, inp.tenant_id, [line.get("invoice_id")], session=session):
+                raise InvoiceNotOfficialError(
+                    "the invoice line's supplier invoice is not officially entered",
+                    context={"invoice_line_id": inp.invoice_line_id})
         mine = [a for a in effective_allocations(line or {})
                 if a["type"] == "project" and a["ref_id"] == inp.project_id]
         if not mine:
@@ -1869,6 +1897,13 @@ class CommandService:
             if inp.idempotency_key and row.get("idempotency_key") == inp.idempotency_key:
                 return        # a replay of this very delivery — idempotency answers
             delivered += Decimal(str(row.get("quantity") or "0"))
+        # FIX-WH-02 (Р126): site receipts the office linked to this line for
+        # this project are deliveries of it too.
+        from app.services.site_receipt_match import resolution_links
+        for head in (await resolution_links(tenant, inp.tenant_id, [inp.invoice_line_id],
+                                            session=session)).get(inp.invoice_line_id) or []:
+            if head.get("project_id") == inp.project_id:
+                delivered += Decimal(str(head.get("quantity") or "0"))
         if delivered + Decimal(str(inp.quantity)) > allocated:
             raise InvoiceLineProjectMismatchError(
                 "the delivery exceeds the invoice line's allocation to the project",
@@ -1975,6 +2010,11 @@ class CommandService:
                 return        # a replay of this very receipt — idempotency answers
             if unit == "" or _norm_unit(row.get("unit")) in ("", unit):
                 linked += Decimal(str(row.get("quantity") or "0"))
+        # FIX-WH-02 (Р126): site receipts the office linked to this line
+        # (current resolutions) cover the same lot.
+        from app.services.site_receipt_match import resolution_linked_qty
+        linked += Decimal(str(await resolution_linked_qty(
+            tenant, inp.invoice_line_id, session=session)))
         context = {"invoice_line_id": inp.invoice_line_id,
                    "line_qty": None if line_qty is None else str(line_qty),
                    "line_unit": line.get("unit"), "linked": str(linked),

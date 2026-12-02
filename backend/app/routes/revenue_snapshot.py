@@ -133,12 +133,13 @@ async def get_profit_by_period(
         {"_id": 0, "act_date": 1, "subtotal": 1}
     ).to_list(200)
 
-    # Billed by month (invoices)
-    invoices = await tenant.invoices.find(
-        {"org_id": org_id, "project_id": project_id, "direction": "Issued",
-         "status": {"$nin": ["Draft", "Cancelled"]}},
-        {"_id": 0, "issue_date": 1, "subtotal": 1, "total": 1, "paid_amount": 1}
-    ).to_list(500)
+    # FIX-PNL-02 (PARI-08; Р86, Р89, Р90): "фактурирано" by ISSUE month (finals − credit
+    # notes, no proforma) and "получено" by PAYMENT month (FLOW-006 ledger, без ДДС) — the
+    # one shared rule. The month's revenue is only what was received in it: an act (earned)
+    # or an invoice (billed) in another month is shown there, never as that month's revenue.
+    from app.services.revenue_documents import (received_revenue, REVENUE_LABEL,
+                                                INVOICED_LABEL, RECEIVED_LABEL)
+    _rec = await received_revenue(tenant, org_id, [project_id])
 
     # Labor by month
     labor_entries = await tenant.labor_entries.find(
@@ -182,12 +183,14 @@ async def get_profit_by_period(
         pk = (a.get("act_date") or "")[:7]
         if pk: ensure_period(pk); periods[pk]["earned"] += a.get("subtotal", 0)
 
-    for inv in invoices:
-        pk = (inv.get("issue_date") or "")[:7]
+    for pk, amount in _rec["invoiced_by_month_net"].items():
         if pk:
             ensure_period(pk)
-            periods[pk]["billed"] += inv.get("subtotal", 0) or inv.get("total", 0)
-            periods[pk]["collected"] += inv.get("paid_amount", 0)
+            periods[pk]["billed"] += amount
+    for pk, amount in _rec["received_by_month_net"].items():
+        if pk:
+            ensure_period(pk)
+            periods[pk]["collected"] += amount
 
     for le in labor_entries:
         pk = (le.get("date") or "")[:7]
@@ -212,6 +215,16 @@ async def get_profit_by_period(
             ensure_period(pk)
             periods[pk]["subcontract"] += sa.get("certified_total", 0)
 
+    # FIX-PNL-01 (PARI-03 / SKLAD-03): a subcontractor's invoice line left the material
+    # periods; without a subcontractor package it is the subcontract cost of its month.
+    from app.services.subcontract_cost import subcontract_invoice_fallback
+    _sub_inv = await subcontract_invoice_fallback(tenant, org_id, project_id, mat=mat_cost)
+    for ln in _sub_inv["lines"]:
+        pk = ln.get("period")
+        if pk:
+            ensure_period(pk)
+            periods[pk]["subcontract"] += ln.get("value") or 0
+
     for oh in oh_allocs:
         pk = oh.get("period", "")
         if pk:
@@ -232,13 +245,21 @@ async def get_profit_by_period(
         # FG-116 (R38): the same two fields as every other overhead reader, per month
         from app.services.overhead_lifecycle import recalculating_fields
         p.update(recalculating_fields(p.get("overhead_recalculating", False)))
-        rev = p["earned"] if p["earned"] > 0 else p["billed"]
-        p["gross_profit"] = round(rev - gross_cost, 2) if rev > 0 else None
-        p["net_profit"] = round(rev - p["total_cost"], 2) if rev > 0 else None
+        # FIX-PNL-02 (PARI-08, Р89): the revenue of the month = received in it (once);
+        # "earned" (актувано) and "billed" (фактурирано) are their own columns
+        rev = p["collected"]
+        p["revenue"] = rev
+        p["gross_profit"] = round(rev - gross_cost, 2)
+        p["net_profit"] = round(rev - p["total_cost"], 2)
 
     result = sorted(periods.values(), key=lambda x: x["period"], reverse=True)
     undated = mat_by_period.get(None) or {}
     return {"project_id": project_id, "currency": "EUR", "periods": result,
+            # FIX-PNL-02 (Р89): what each column means
+            "revenue_basis": _rec["revenue_basis"],
+            "labels": {"revenue": REVENUE_LABEL, "earned": "Актувано (без ДДС)",
+                       "billed": INVOICED_LABEL, "collected": RECEIVED_LABEL},
+            "awaiting_payment": _rec["awaiting_payment_net"],
             # 5C-C23 F-14 — Σ periods.material + material_undated ==
             # consumption_cost, Σ periods.waste + waste_undated == waste_cost,
             # and the two together == the project material total every other
@@ -269,32 +290,33 @@ async def get_cash_vs_earned(
     ).to_list(200)
     earned = sum(a.get("subtotal", 0) for a in acts)
 
-    # Billed
-    invoices = await tenant.invoices.find(
-        {"org_id": org_id, "project_id": project_id, "direction": "Issued",
-         "status": {"$nin": ["Draft", "Cancelled"]}},
-        {"_id": 0, "subtotal": 1, "total": 1, "paid_amount": 1, "remaining_amount": 1}
-    ).to_list(500)
-    billed = sum(i.get("subtotal", 0) or i.get("total", 0) for i in invoices)
-    collected = sum(i.get("paid_amount", 0) for i in invoices)
+    # FIX-PNL-02 (Р89, Р90): "фактурирано" = finals − credit notes, no proforma; "получено"
+    # = the money received (FLOW-006 ledger), без ДДС for the comparison with "заработено"
+    # (acts, без ДДС); the cash (с ДДС) stays the cash position.
+    from app.services.revenue_documents import received_revenue, INVOICED_LABEL, RECEIVED_LABEL
+    _rec = await received_revenue(tenant, org_id, [project_id])
+    billed = _rec["invoiced_net"]
+    collected = _rec["received_net"]
+    collected_cash = _rec["received_gross"]
 
-    # Costs paid (outflows)
-    sub_payments = await tenant.subcontractor_payments.find(
-        {"org_id": org_id, "project_id": project_id, "status": "completed"},
-        {"_id": 0, "amount": 1}
-    ).to_list(200)
-    costs_paid = sum(p.get("amount", 0) for p in sub_payments)
+    # Costs paid (outflows) — PR 3: the ONE subcontractor cash-out reader, so a
+    # partly reversed advance (PR 2, Р131) counts its ``kept_amount`` here too, as in
+    # /financial-results (1000 given, 600 back → 400 paid; a full reversal → 0).
+    from app.services.subcontract_cost import subcontractor_cash_out
+    costs_paid = await subcontractor_cash_out(tenant, org_id, project_id)
 
     collected_vs_earned = round(collected - earned, 2) if earned > 0 else None
     collected_vs_billed = round(collected - billed, 2) if billed > 0 else None
-    cash_position = round(collected - costs_paid, 2)
+    cash_position = round(collected_cash - costs_paid, 2)
 
     return {
         "project_id": project_id,
         "currency": "EUR",
         "earned_revenue": round(earned, 2),
         "billed_revenue": round(billed, 2),
-        "collected_cash": round(collected, 2),
+        "collected_cash": round(collected_cash, 2),          # с ДДС (money)
+        "received_revenue": round(collected, 2),             # без ДДС — приход (Р89)
+        "awaiting_payment": _rec["awaiting_payment_net"],    # фактурирано, чака плащане (Р86)
         "costs_paid_cash": round(costs_paid, 2),
         "cash_position": cash_position,
         "gaps": {
@@ -306,7 +328,9 @@ async def get_cash_vs_earned(
         "basis_labels": {
             "earned": "client_acts_accepted",
             "billed": "invoices_issued",
-            "collected": "invoice_payments",
+            "collected": "payment_ledger_received_net",
+            "billed_label": INVOICED_LABEL,
+            "collected_label": RECEIVED_LABEL,
             "costs_paid": "subcontractor_payments",
         },
     }
