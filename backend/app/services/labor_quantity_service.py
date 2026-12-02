@@ -61,12 +61,15 @@ from fastapi import HTTPException
 
 from app.db import db
 from app.services import labor_report_service as lrs
+from app.services.labor_cost_reader import line_fingerprint
 from app.tenancy import project_team
 from app.tenancy.data_access import TenantData
 
 SOURCE_FLOW = "FLOW-028"
 AKORD = "Akord"
 PENDING, APPROVED, REJECTED, SUPERSEDED = "pending", "approved", "rejected", "superseded"
+VOIDED = "voided"            # AUDIT-2 M1: the line changed (reset) after the quantity was entered
+DOWNTIME_ACTIVE = "active"   # labor_line_classifications (Р151) — read here for AUDIT-2 M2
 OFFICE_ROLES = ("Admin", "Owner", "Accountant")
 FINANCE_ROLES = ("Owner", "Admin", "Accountant")
 APPROVER_ROLES = ("Admin", "Owner", "SiteManager")
@@ -97,6 +100,23 @@ def _positive(value: Any, what: str) -> float:
 
 def slot_of(line: dict) -> str:
     return "%s|%s|%s" % (line["id"], "", int(line.get("report_version") or 0))
+
+
+def fingerprint_of(line: dict) -> str:
+    """AUDIT-2 M1: what an approved quantity is bound to — the same line fingerprint as the
+    downtime classification (worker, day, project, activity, hours, line approval)."""
+    return line_fingerprint(line.get("worker_id"), line.get("date"), line.get("project_id"),
+                            line.get("smr_type"), line.get("hours"), line.get("approved_at"))
+
+
+async def refuse_if_downtime(tenant: TenantData, org_id: str, line: dict) -> None:
+    """AUDIT-2 M2 (FLOW-019: „потвърденият престой не увеличава изпълненото количество"): a line
+    classified as downtime carries no akord quantity — 409 until the classification is voided."""
+    if await tenant.labor_line_classifications.find_one(
+            {"org_id": org_id, "line_id": line["id"], "status": DOWNTIME_ACTIVE}, {"_id": 0, "id": 1}):
+        raise _err(409, "LINE_IS_DOWNTIME",
+                   "Редът е отбелязан като престой — престоят не носи изпълнено количество. "
+                   "Първо отменете престоя.")
 
 
 def is_finance(user: dict) -> bool:
@@ -233,7 +253,8 @@ async def require_approver(user: dict, rec: dict, line: dict) -> None:
 def _public(rec: Optional[dict], finance: bool) -> Optional[dict]:
     if rec is None:
         return None
-    out = {k: v for k, v in rec.items() if k not in ("_id", "pending_slot", "approved_slot", "idempotency_key")}
+    out = {k: v for k, v in rec.items()
+           if k not in ("_id", "pending_slot", "approved_slot", "idempotency_key", "line_fingerprint")}
     if not finance:                                   # R31: no price for non-finance roles
         out.pop("piece_rate", None)
     return out
@@ -256,6 +277,7 @@ async def enter_quantity(user: dict, data: dict, key: Optional[str]) -> dict:
             raise _err(409, "LINE_NOT_SUBMITTED", "Количество се въвежда по подаден или одобрен ред")
         if await worker_pay_type(tenant, org_id, line["worker_id"]) != AKORD:
             raise _err(422, "NOT_AKORD", "Работникът не е на акорд — количество не се въвежда")
+        await refuse_if_downtime(tenant, org_id, line)               # AUDIT-2 M2
         pkg = await package_of(tenant, org_id, data.get("execution_package_id"), line.get("project_id"))
         slot = slot_of(line)
         recs = await records_of(tenant, org_id, [line["id"]])
@@ -320,6 +342,7 @@ async def approve_quantity(user: dict, rec_id: str, data: dict, key: Optional[st
             raise _err(409, "LINE_NOT_APPROVED", "Първо се одобряват часовете на реда, после количеството")
         if rec.get("slot") != slot_of(line):
             raise _err(409, "LINE_CHANGED", "Редът е променен след въвеждането на количеството — въведете го отново")
+        await refuse_if_downtime(tenant, org_id, line)               # AUDIT-2 M2
         pkg = await package_of(tenant, org_id, data.get("execution_package_id") or rec.get("execution_package_id"),
                                line.get("project_id"))
         rate = (pkg or {}).get("labor_piece_rate")
@@ -342,7 +365,10 @@ async def approve_quantity(user: dict, rec_id: str, data: dict, key: Optional[st
                "execution_package_id": (pkg or {}).get("id"), "unit": rec.get("unit") or (pkg or {}).get("unit") or "",
                # the agreed unit labor price at the moment of approval (a later change does not touch it)
                "piece_rate": rate, "labor_terms_version": int((pkg or {}).get("labor_terms_version") or 0),
-               "labor_pay_type": AKORD, "approve_idempotency_key": k}
+               "labor_pay_type": AKORD, "approve_idempotency_key": k,
+               # AUDIT-2 M1: bound to the line as approved now; a reset / edit / re-approval of
+               # the line no longer matches → not paid (labor_cost_reader.akord_approval_holds)
+               "line_fingerprint": fingerprint_of(line)}
         try:
             res = await tenant.labor_quantity_approvals.update_one(
                 {"org_id": org_id, "id": rec["id"], "status": PENDING},
@@ -412,6 +438,34 @@ async def reject_quantity(user: dict, rec_id: str, data: dict, key: Optional[str
         return _public(await _get(tenant, org_id, ref), is_finance(user))
 
     return await idempotent(user, key, "labor_quantity.reject", {"id": rec_id, **data}, perform, replay)
+
+
+# ═══════════════════════════════════════════════════════════════════ 3b. the line changed
+async def void_for_line_change(actor: dict, line: dict, reason: str) -> List[str]:
+    """AUDIT-2 M1: a reset of the approved line (the way it is returned for an edit) voids its
+    pending / approved akord quantity — kept (status ``voided``, who, when, why) with an
+    AuditEvent; the quantity is entered and approved again on the changed line. The reader
+    also refuses a stale approval by its fingerprint (fail closed)."""
+    if not line or not line.get("id"):
+        return []
+    tenant, org_id = _tenant(actor), actor["org_id"]
+    now, done = _now(), []
+    recs = await tenant.labor_quantity_approvals.find(
+        {"org_id": org_id, "report_id": line["id"], "status": {"$in": [PENDING, APPROVED]}},
+        {"_id": 0}).to_list(None)
+    for rec in recs:
+        res = await tenant.labor_quantity_approvals.update_one(
+            {"org_id": org_id, "id": rec["id"], "status": rec["status"]},
+            {"$set": {"status": VOIDED, "status_before_void": rec["status"], "voided_at": now,
+                      "voided_by": actor["id"], "void_reason": reason},
+             "$unset": {"pending_slot": "", "approved_slot": ""}})
+        if res.modified_count:
+            done.append(rec["id"])
+            await audit(actor, "labor_quantity.voided", "labor_quantity_approval", rec["id"],
+                        version=rec.get("quantity_version"), before={"status": rec["status"]},
+                        after={"status": VOIDED, "line_id": line["id"]}, reason=reason,
+                        endpoint="line change", key=None, project_id=line.get("project_id"))
+    return done
 
 
 # ═══════════════════════════════════════════════════════════════════ 4. the screen

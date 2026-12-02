@@ -63,7 +63,9 @@ async def fetch_normalized_report_lines(
         else:
             q_new["payroll_status"] = {"$in": payroll_filter}
 
-    new_docs = await tenant.employee_daily_reports.find(q_new, {"_id": 0}).to_list(5000)
+    # AUDIT-2 M3: every matching line — the former to_list(5000) cut the read silently, so a
+    # large tenant / period under-counted P&L and the pay run. The query is already filtered.
+    new_docs = await tenant.employee_daily_reports.find(q_new, {"_id": 0}).to_list(None)
 
     for d in new_docs:
         reg = d.get("regular_hours")
@@ -112,7 +114,13 @@ async def fetch_normalized_report_lines(
             return state not in [f[1:] for f in payroll_filter if f.startswith("!")]
         return state in payroll_filter
 
-    old_docs = await tenant.employee_daily_reports.find(q_old, {"_id": 0}).to_list(5000)
+    # AUDIT-2 M3: the worker / date filters go into the query (they were applied in Python
+    # AFTER a silent cut at 5000 reports of the whole tenant); no cap.
+    if worker_id:
+        q_old["employee_id"] = worker_id
+    if date_from and date_to:
+        q_old["report_date"] = {"$gte": date_from, "$lte": date_to}
+    old_docs = await tenant.employee_daily_reports.find(q_old, {"_id": 0}).to_list(None)
 
     for d in old_docs:
         emp_id = d.get("employee_id", "")

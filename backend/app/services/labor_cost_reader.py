@@ -122,6 +122,7 @@ AKORD_NO_QTY = "Акорд: няма одобрено количество"
 AKORD_NO_PRICE = "Акорд: няма договорена единична цена труд"
 AKORD_PENDING = " — количеството чака одобрение"      # LAB-AKORD-01
 AKORD_REJECTED = " — количеството е отказано: "
+AKORD_LINE_CHANGED = " — редът е променен след одобрението на количеството, въведете го отново"   # M1
 COST_LABOR = "LABOR"            # PR 4 / Р151 (FLOW-019): the cost type of a labor line
 COST_DOWNTIME = "DOWNTIME"      # approved line classified as downtime by an approver
 DOWNTIME_LABEL = "престой"
@@ -359,6 +360,13 @@ def _increment(profile: dict, prior_hours: float, hours: float, overtime=None) -
     return round(day_cost(profile, prior_hours + hours, overtime) - day_cost(profile, prior_hours), 2)
 
 
+def exact_hours(lines: Iterable[dict]) -> float:
+    """AUDIT-2 B1 (Р100, Р113 „изработеното се смята точно"): the EXACT sum of the lines' hours
+    (Decimal, so 0.1 + 0.2 is 0.3) — never rounded before the formula. Hours are rounded for
+    display only; money is rounded once, by ``calc_earned``."""
+    return float(sum((Decimal(str(ln.get("hours") or 0)) for ln in lines), Decimal(0)))
+
+
 def run_earned(profile: dict, lines: List[dict], period_days: int = 7,
                locked_hours: Optional[Dict[str, float]] = None) -> dict:
     """FIX-PAY-03: the earned amount of ONE worker's ``lines`` in ONE pay run.
@@ -372,7 +380,7 @@ def run_earned(profile: dict, lines: List[dict], period_days: int = 7,
     for), ``day_rate_dates``, ``already_paid_dates`` and, for akord, ``akord_line_amounts``."""
     locked_hours = locked_hours or {}
     pay = pay_type_of(profile)
-    total_hours = round(sum(ln["hours"] for ln in lines), 1)
+    total_hours = exact_hours(lines)   # AUDIT-2 B1: was round(Σ, 1) — 7.25 h paid as 7.2 h
     dates = sorted({ln["date"] for ln in lines})
     fresh = [d for d in dates if d not in locked_hours]
     topup = [d for d in dates if d in locked_hours]
@@ -386,7 +394,13 @@ def run_earned(profile: dict, lines: List[dict], period_days: int = 7,
     elif additive(profile):   # Hourly; FIX-PAY-04 / Р110: Monthly per hour
         e = calc_earned(profile, total_hours, len(dates), period_days, overtime=overtime_of(lines))
         e.update(approved_days=len(dates), day_rate_dates=dates)
-        if pay != "Hourly":
+        if pay == "Hourly":
+            # AUDIT-2 B1: the run's earned amount (rounded ONCE over all its hours) split over
+            # its lines by exact value, so the P&L of the paid lines is exactly what was paid
+            # (per-day rounding could differ by a cent)
+            e.update(rate_rule=RATE_RULE, salary_line_amounts=salary_line_amounts(
+                e["earned"], lines, Decimal(str(float(profile.get("hourly_rate") or 0)))))
+        else:
             e["salary_rule"] = SALARY_RULE
             topup = []   # Р110: no day rate to be "paid elsewhere" — every hour is its own
             if not profile.get(ROUNDED_DAY_RATE):   # FIX-PAY-06 / Р113: the exact rate
@@ -527,12 +541,13 @@ async def akord_terms(tenant: TenantData, org_id: str, lines: List[dict]) -> Dic
         by_key[(ln["report_id"], ln.get("entry_id") or "", int(ln.get("report_version") or 0))] = ln
     report_ids = sorted({k[0] for k in by_key if k[0]})
     chosen: Dict[str, dict] = {}
+    changed: set = set()
     open_by_line: Dict[str, List[dict]] = {}
     if report_ids:
         recs = await tenant.labor_quantity_approvals.find(
             {"org_id": org_id, "report_id": {"$in": report_ids},
              "status": {"$in": ["approved", "pending", "rejected"]}},
-            {"_id": 0}).to_list(len(by_key) * 20 + 10)
+            {"_id": 0}).to_list(None)                     # AUDIT-2 M3: no silent cap
         # LAB-AKORD-01: an open (pending) or rejected record only explains the block
         for r in sorted((r for r in recs if r.get("status") != "approved"),
                         key=lambda r: (int(r.get("quantity_version") or 0), str(r.get("entered_at") or ""))):
@@ -550,6 +565,9 @@ async def akord_terms(tenant: TenantData, org_id: str, lines: List[dict]) -> Dic
                 continue
             if r.get("worker_id") and r["worker_id"] != ln["worker_id"]:
                 continue
+            if not akord_approval_holds(r, ln):            # AUDIT-2 M1: the line changed since
+                changed.add(ln["line_id"])
+                continue
             chosen.setdefault(ln["line_id"], r)
     pkg_ids = sorted({r.get("execution_package_id") for r in chosen.values()
                       if r.get("execution_package_id") and not ((_num(r.get("piece_rate")) or 0) > 0)})
@@ -566,7 +584,8 @@ async def akord_terms(tenant: TenantData, org_id: str, lines: List[dict]) -> Dic
         t = {"approval_id": (r or {}).get("id"), "approved_quantity": qty,
              "unit": (r or {}).get("unit") or "", "piece_rate": None, "amount": 0.0, "blocked": None}
         if r is None or qty is None or qty <= 0:
-            t["blocked"] = AKORD_NO_QTY + _open_note(open_by_line.get(ln["line_id"]))
+            t["blocked"] = AKORD_NO_QTY + (AKORD_LINE_CHANGED if r is None and ln["line_id"] in changed
+                                           else _open_note(open_by_line.get(ln["line_id"])))
             out[ln["line_id"]] = t
             continue
         rate = _num(r.get("piece_rate"))
@@ -580,6 +599,21 @@ async def akord_terms(tenant: TenantData, org_id: str, lines: List[dict]) -> Dic
         t.update(piece_rate=rate, amount=round(qty * rate, 2))
         out[ln["line_id"]] = t
     return out
+
+
+def akord_approval_holds(rec: dict, ln: dict) -> bool:
+    """AUDIT-2 M1 (FLOW-028, CLAUDE.md §8 „Approval винаги сочи към exact version"): an approved
+    akord quantity counts only for the line it was approved on. The record keeps the line's
+    ``line_fingerprint`` (worker, day, project, activity, hours, line approval — as the
+    downtime classification, Р151); a line returned (reset), edited and approved again no longer
+    matches → the old quantity × old price is not paid (fail closed: blocked, enter it again).
+    A record without the fingerprint (the LAB-02 data model, written before LAB-AKORD-01's write
+    side) holds only while the line was not approved again after it."""
+    fp = rec.get("line_fingerprint")
+    if fp:
+        return fp == view_fingerprint(ln)
+    line_at = str(ln.get("approved_at") or "")
+    return not line_at or str(rec.get("approved_at") or "") >= line_at
 
 
 def line_fingerprint(worker_id: Any, date: Any, project_id: Any, activity: Any, hours: Any,
@@ -609,7 +643,7 @@ async def downtime_terms(tenant: TenantData, org_id: str, lines: List[dict]) -> 
     if not ids:
         return {}
     recs = await tenant.labor_line_classifications.find(
-        {"org_id": org_id, "line_id": {"$in": ids}, "status": "active"}, {"_id": 0}).to_list(len(ids) * 4 + 10)
+        {"org_id": org_id, "line_id": {"$in": ids}, "status": "active"}, {"_id": 0}).to_list(None)
     by_line: Dict[str, List[dict]] = defaultdict(list)
     for r in recs:
         by_line[r.get("line_id")].append(r)
@@ -739,7 +773,7 @@ async def labor_lines(org_id: str, *, project_id: Optional[str] = None,
     profiles = await _profiles(tenant, org_id, (v["worker_id"] for v in everything))
     runs = await _run_rows(tenant, org_id, (v["pay_run_id"] for v in everything))
     akord = await akord_terms(tenant, org_id, everything)
-    _cost(everything, profiles, runs, akord)
+    _cost(everything, profiles, runs, akord, await foreign_roundups(tenant, org_id, everything))
     _mark_cost_types(everything, await downtime_terms(tenant, org_id, everything))   # Р151
     return [v for v in everything if v["line_id"] in ids]
 
@@ -764,7 +798,8 @@ def _akord_cost(group: List[dict], row: Optional[dict], prof: dict, akord: Dict[
 
 
 def _cost(lines: List[dict], profiles: Dict[str, dict], runs: Dict[tuple, dict],
-          akord: Optional[Dict[str, dict]] = None) -> None:
+          akord: Optional[Dict[str, dict]] = None,
+          foreign_roundup: Optional[Dict[str, float]] = None) -> None:
     akord = akord or {}
     # normal / overtime per worker-day over every line of the day (frozen at approval)
     split = [dict(ln, id=ln["line_id"]) for ln in lines]
@@ -806,8 +841,9 @@ def _cost(lines: List[dict], profiles: Dict[str, dict], runs: Dict[tuple, dict],
                 # Р108: the approved-coefficient premium — for a paid / batched batch only when
                 # its run paid by that rule (``overtime_rule``): what was paid stays what was paid
                 ot = overtime_of(group) if (row is None or row.get("overtime_rule") == OT_RULE) else None
-                fixed = (row or {}).get("salary_line_amounts") if monthly_by_hours(prof) \
-                    and (row or {}).get("rate_rule") == RATE_RULE else None
+                fixed = (row or {}).get("salary_line_amounts") if (
+                    monthly_by_hours(prof) or pay_type_of(prof) == "Hourly") \
+                    and (row or {}).get("rate_rule") == RATE_RULE else None   # AUDIT-2 B1: Hourly too
                 if fixed is not None and all(g["line_id"] in fixed for g in group):
                     # FIX-PAY-06 / Р113: the exact-rate run's earned amount, as it split it
                     for g in group:
@@ -875,6 +911,39 @@ def _cost(lines: List[dict], profiles: Dict[str, dict], runs: Dict[tuple, dict],
         if extra:
             ln["roundup_cost"] = round(float(extra), 2)
             ln["cost"] = round(ln["cost"] + ln["roundup_cost"], 2)
+    # AUDIT-2 m4 / m5: the round-up of a month-closing row WITHOUT lines of its own (the worker
+    # had no lines in that week) is split over the lines that left the remainder — labor cost
+    # of those lines, so P&L == what was paid.
+    for ln in lines:
+        extra = (foreign_roundup or {}).get(ln["line_id"])
+        if extra and ln["state"] in (STATE_BATCHED, STATE_PAID):
+            ln["roundup_cost"] = round(float(ln.get("roundup_cost") or 0) + float(extra), 2)
+            ln["cost"] = round(ln["cost"] + float(extra), 2)
+
+
+ROUNDUP_COUNTED = ("confirmed", "paying", "paid", "payment_failed")   # the run holds its money
+
+
+async def foreign_roundups(tenant: TenantData, org_id: str, lines: List[dict]) -> Dict[str, float]:
+    """AUDIT-2 m4 / m5: {line id: round-up} written by month-closing rows of OTHER pay runs
+    (``roundup_line_ids`` / ``roundup_line_amounts`` of a row without lines of its own)."""
+    ids = sorted({ln["line_id"] for ln in lines if ln.get("state") in (STATE_BATCHED, STATE_PAID)})
+    if not ids:
+        return {}
+    runs = await tenant.pay_runs.find(
+        {"org_id": org_id, "status": {"$in": list(ROUNDUP_COUNTED)},
+         "employee_rows.roundup_line_ids": {"$in": ids}},
+        {"_id": 0, "id": 1, "employee_rows": 1}).to_list(None)
+    wanted, out = set(ids), {}
+    own = {ln["line_id"]: ln.get("pay_run_id") for ln in lines}
+    for run in runs:
+        for row in run.get("employee_rows") or []:
+            if row.get("row_status") == "reopened" or not row.get("roundup_line_ids"):
+                continue
+            for lid, amount in (row.get("roundup_line_amounts") or {}).items():
+                if lid in wanted and own.get(lid) != run["id"]:   # own run: counted above
+                    out[lid] = round(out.get(lid, 0.0) + float(amount or 0), 2)
+    return out
 
 
 async def pay_run_lines(org_id: str, date_from: str, date_to: str, *, worker_id: Optional[str] = None,
@@ -909,7 +978,7 @@ async def clock_sessions(org_id: str, *, project_id: Optional[str] = None,
             q["started_at"]["$gte"] = started_from
         if started_before:
             q["started_at"]["$lt"] = started_before
-    rows = await tenant.work_sessions.find(q, {"_id": 0}).to_list(5000)
+    rows = await tenant.work_sessions.find(q, {"_id": 0}).to_list(None)   # AUDIT-2 M3: no silent cap
     if activity is not None:
         key = norm_activity(activity)
         rows = [s for s in rows if norm_activity(s.get("smr_type_id")) == key]
@@ -1067,7 +1136,7 @@ async def manual_entries(org_id: str, *, project_id: Optional[str] = None,
     if package_id:
         q["execution_package_id"] = package_id
     rows = await tenant.labor_entries.find(q, {"_id": 0, "hours": 1, "labor_cost": 1, "date": 1,
-                                               "execution_package_id": 1}).to_list(5000)
+                                               "execution_package_id": 1}).to_list(None)   # AUDIT-2 M3
     return {"counted": False, "entries": len(rows),
             "hours": round(sum(float(r.get("hours") or 0) for r in rows), 2),
             "cost": round(sum(float(r.get("labor_cost") or 0) for r in rows), 2),

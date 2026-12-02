@@ -108,7 +108,14 @@ def _roundup_fields(row: dict, due: float, paid_now: float) -> dict:
     if paid_now > 0 and 0 < extra < 1:
         weights = [(ln["report_id"], ln.get("hours") or 0) for ln in _build_report_lines(row)
                    if ln.get("report_id")]
+        foreign = not weights and bool(row.get("roundup_source_lines"))
+        if foreign:
+            # AUDIT-2 m4 / m5: no lines of its own — over the lines that left the remainder
+            # (labor_cost_reader.foreign_roundups adds it to their cost)
+            weights = [(lid, h) for lid, h in row["roundup_source_lines"]]
         out.update(roundup_amount=extra, roundup_line_amounts=allocate(extra, weights))
+        if foreign:
+            out["roundup_line_ids"] = sorted(out["roundup_line_amounts"])
     return out
 
 
@@ -130,23 +137,64 @@ def row_carry_out(row: dict) -> float:
 async def _carry_in(tenant: TenantData, org_id: str, worker_ids) -> dict:
     """{worker_id: remainder carried in} = Σ row_carry_out over the worker's R113 rows of
     PAID pay runs whose payment locked their lines (paid_now > 0; a row paying 0 locks
-    nothing — its lines come back in the next run, so its money is not carried twice).
+    nothing — its lines come back in the next run, so its money is not carried twice)
+    − Σ carry_in of his rows in CONFIRMED, not yet paid runs (AUDIT-2 B2: that remainder is
+    already written into them and is paid with them — never a second time).
     Derived from the pay run records only; a run is paid once (R0-06), so a repeated
     mark-paid cannot add a remainder twice. Order-independent: Σ paid + carry = Σ earned."""
     ids = [w for w in set(worker_ids or []) if w]
     if not ids:
         return {}
     runs = await tenant.pay_runs.find(
-        {"org_id": org_id, "status": "paid",
+        {"org_id": org_id, "status": {"$in": ["paid", *CARRY_RESERVED]},
          "employee_rows": {"$elemMatch": {"employee_id": {"$in": ids}, "payout_rule": PAYOUT_RULE}}},
-        {"_id": 0, "id": 1, "employee_rows": 1}).to_list(100000)
+        {"_id": 0, "id": 1, "status": 1, "employee_rows": 1}).to_list(None)
     out = {}
     for run in runs:
         for row in run.get("employee_rows") or []:
             eid = row.get("employee_id")
-            if (eid in ids and row.get("payout_rule") == PAYOUT_RULE
-                    and _money_float(row.get("paid_now_amount")) > 0):
+            if (eid not in ids or row.get("payout_rule") != PAYOUT_RULE
+                    or _money_float(row.get("paid_now_amount")) <= 0):
+                continue
+            if run.get("status") == "paid":
                 out[eid] = round(out.get(eid, 0.0) + row_carry_out(row), 2)
+            elif row.get("row_status") != "reopened":
+                # AUDIT-2 B2 (Р113 „остатъкът се прибавя към следващото плащане" — once): the
+                # remainder this confirmed, not yet paid run already took in is reserved by it;
+                # the next run does not take it again. Its own remainder carries once it is paid.
+                out[eid] = round(out.get(eid, 0.0) - _money_float(row.get("carry_in")), 2)
+    return out
+
+
+# AUDIT-2 B2: the run statuses whose rows hold their lines and their carried-in remainder
+# (confirmed, or a payment started that is not completed). Draft / reopened rows reserve nothing:
+# their carry_in is recomputed when they are confirmed (PATCH regenerates the preview).
+CARRY_RESERVED = ("confirmed", "paying", "payment_failed")
+
+
+async def _roundup_sources(tenant: TenantData, org_id: str, worker_ids) -> dict:
+    """AUDIT-2 m4 / m5: {worker_id: [(line id, hours)]} — the lines of the worker's latest PAID
+    R113 row that paid something and holds lines: where his carried remainder came from. A
+    month-closing row without lines of its own splits its round-up („закръгляне") over these,
+    so the round-up enters the labor cost of real lines (P&L == paid)."""
+    ids = [w for w in set(worker_ids or []) if w]
+    if not ids:
+        return {}
+    runs = await tenant.pay_runs.find(
+        {"org_id": org_id, "status": "paid",
+         "employee_rows": {"$elemMatch": {"employee_id": {"$in": ids}, "payout_rule": PAYOUT_RULE}}},
+        {"_id": 0, "id": 1, "created_at": 1, "employee_rows": 1}).to_list(None)
+    runs.sort(key=lambda r: (str(r.get("created_at") or ""), r.get("id") or ""))
+    out = {}
+    for run in runs:                                  # the latest run wins
+        for row in run.get("employee_rows") or []:
+            eid = row.get("employee_id")
+            if eid not in ids or _money_float(row.get("paid_now_amount")) <= 0:
+                continue
+            src = [(ln["report_id"], ln.get("hours") or 0) for ln in _build_report_lines(row)
+                   if ln.get("report_id")]
+            if src:
+                out[eid] = src
     return out
 
 
@@ -512,7 +560,9 @@ async def _row_for_selected_reports(tenant: TenantData, org_id: str, row: dict, 
     sel = [by_id[rid] for rid in wanted]
 
     period_days = (datetime.strptime(period_end, "%Y-%m-%d") - datetime.strptime(period_start, "%Y-%m-%d")).days + 1
-    total_hours = round(sum(ln["hours"] for ln in sel), 1)
+    # AUDIT-2 B1: display only (the formula takes the exact hours, run_earned) — 2 decimals,
+    # so 7.25 h is shown as 7.25, not 7.2
+    total_hours = round(sum(ln["hours"] for ln in sel), 2)
     e = run_earned(prof, sel, period_days, locked_hours)   # FIX-PAY-03
     approved_days = e["approved_days"]
     down = downtime_split(sel, e["earned"])                # PR 4 / Р151
@@ -616,7 +666,7 @@ async def generate_pay_run(
     employees = await tenant.users.find(
         {"org_id": org_id, "is_active": True},
         {"_id": 0, "id": 1, "first_name": 1, "last_name": 1, "avatar_url": 1, "email": 1},
-    ).to_list(200)
+    ).to_list(None)   # AUDIT-2 M3: was 200 — the 201st worker silently left out of the pay run
     employees = [e for e in employees if not e.get("email", "").startswith("test_")]
     emp_map = {e["id"]: e for e in employees}
     emp_ids = [e["id"] for e in employees]
@@ -624,7 +674,7 @@ async def generate_pay_run(
     profiles = await tenant.employee_profiles.find(
         {"org_id": org_id, "user_id": {"$in": emp_ids}},
         {"_id": 0},
-    ).to_list(200)
+    ).to_list(None)   # AUDIT-2 M3
     prof_map = {p["user_id"]: p for p in profiles}
 
     # FIX-PAY-03 (B): an unpaid akord line without an approved quantity / unit price is not
@@ -679,8 +729,19 @@ async def generate_pay_run(
          "period_start": {"$lte": period_end}, "period_end": {"$gte": period_start}})
 
     period_days = (datetime.strptime(period_end, "%Y-%m-%d") - datetime.strptime(period_start, "%Y-%m-%d")).days + 1
-    carry = await _carry_in(tenant, org_id, list(by_emp))   # FIX-PAY-05 / Р113
     month_end = closes_month(period_start, period_end)       # FIX-PAY-06 / Р115
+    # FIX-PAY-05 / Р113; AUDIT-2 m4: the month-closing run also lists a worker with a remainder
+    # but no lines in its period — Р115 „Всеки месец започва с остатък 0" holds for him too.
+    carry = await _carry_in(tenant, org_id, list(by_emp) + (emp_ids if month_end else []))
+    roundup_sources = {}
+    if month_end:
+        # only a worker with NO line in the period (paid or not): one whose lines of this week
+        # were already paid in a run for it is not the m4 case
+        in_period = {ln["worker_id"] for ln in all_lines}
+        idle = [w for w in emp_ids if w not in by_emp and w not in in_period and carry.get(w, 0) > 0]
+        for w in idle:
+            by_emp[w] = []
+        roundup_sources = await _roundup_sources(tenant, org_id, idle)
 
     rows = []
     # Open advances per employee → surfaced so Корекции can auto-suggest the deduction
@@ -703,7 +764,7 @@ async def generate_pay_run(
             continue
         prof = prof_map.get(wid, {})
 
-        total_hours = round(sum(ln["hours"] for ln in emp_lines), 1)
+        total_hours = round(sum(ln["hours"] for ln in emp_lines), 2)   # AUDIT-2 B1: display only
         # FIX-PAY-03: the day rate once per worker × day across pay runs; akord by quantity
         e = run_earned(prof, emp_lines, period_days, locked_hours.get(wid))
         # PR 4 / Р151 (FLOW-019): downtime lines are their own part, not normal / overtime time
@@ -854,6 +915,8 @@ async def generate_pay_run(
             "month_end_roundup": month_end,
             "roundup_preview": (round(euros_up(remaining) - max(remaining, 0), 2)
                                 if month_end and remaining > 0 else 0.0),
+            **({"roundup_source_lines": roundup_sources[wid]}            # AUDIT-2 m4 / m5
+               if not emp_lines and wid in roundup_sources else {}),
             "open_advances": adv_by_user.get(wid, []),
             "sites": sites,
             "day_cells": day_cells,
@@ -921,18 +984,39 @@ async def create_pay_run(data: PayRunCreateInput, user: dict = Depends(get_curre
     except IdempotencyUnprotected:
         # fail closed: without the unique reservation index no money write is made
         raise HTTPException(status_code=503, detail="Idempotency registry is not protected; nothing written")
+    async def _written_under_key():
+        """AUDIT-2 m1: the run an earlier attempt under this key already wrote (the key is
+        stored on the run in the same insert), or None."""
+        return await _tenant(user).pay_runs.find_one(
+            {"org_id": org_id, "create_idempotency_key": key}, {"_id": 0})
+
+    async def _recover(run):
+        await complete_idempotent(db, tenant_id=org_id, key=key, action=PAY_RUN_CREATE_ACTION,
+                                  result_reference=run["id"])
+        return dict(run, idempotent_replay=True)
+
     if state.get("status") == IDEMPOTENCY_DUPLICATE:
         if state.get("prior_status") == IDEMPOTENCY_COMPLETED and state.get("result_reference"):
             run = await _tenant(user).pay_runs.find_one(
                 {"org_id": org_id, "id": state["result_reference"]}, {"_id": 0})
             if run:
                 return dict(run, idempotent_replay=True)
+        # AUDIT-2 m1: a reservation left "started" by a crash after the run was written →
+        # the retry replays that run (never a second one)
+        run = await _written_under_key()
+        if run:
+            return await _recover(run)
         raise HTTPException(status_code=409, detail="A Pay Run with this Idempotency-Key is in progress")
     if state.get("status") != IDEMPOTENCY_STARTED:
         # only an explicit STARTED reservation writes
         raise HTTPException(status_code=409, detail="A Pay Run with this Idempotency-Key is in progress")
+    # AUDIT-2 m1: a FAILED attempt that had already written its run (a later step failed) —
+    # the retry replays it instead of creating a second run with the same key
+    run = await _written_under_key()
+    if run:
+        return await _recover(run)
     try:
-        result = await _create_pay_run(data, user)
+        result = await _create_pay_run(data, user, key)
     except HTTPException as exc:
         await fail_idempotent(db, tenant_id=org_id, key=key, action=PAY_RUN_CREATE_ACTION,
                               error_code=f"http_{exc.status_code}")
@@ -946,7 +1030,7 @@ async def create_pay_run(data: PayRunCreateInput, user: dict = Depends(get_curre
     return result
 
 
-async def _create_pay_run(data: PayRunCreateInput, user: dict):
+async def _create_pay_run(data: PayRunCreateInput, user: dict, idem_key: Optional[str] = None):
     tenant = _tenant(user)
     org_id = user["org_id"]
     now = datetime.now(timezone.utc).isoformat()
@@ -1116,6 +1200,9 @@ async def _create_pay_run(data: PayRunCreateInput, user: dict):
         "note": data.note,
         "created_by": user["id"],
         "created_at": now,
+        # AUDIT-2 m1: the create Idempotency-Key, written in the same insert as the run — a
+        # retry after a failure / crash finds this run and replays it
+        "create_idempotency_key": idem_key,
         "confirmed_at": now if data.status == "confirmed" else None,
         "paid_at": None,
         # R0-06-C01: held until slips/allocations/sync below are written (see _op_lock).
@@ -1230,6 +1317,9 @@ async def _create_pay_run(data: PayRunCreateInput, user: dict):
             # Validation: sum must match
             sum_day_paid = round(sum(d["allocated_paid"] for d in day_allocs), 2)
             rounding_adj = round(paid_total - sum_day_paid, 2)
+            # AUDIT-2 m4: a month-closing row without days pays only the carried remainder
+            # (+ its round-up, costed on the lines that left it) — nothing to split over days
+            carried_only = not cells and bool(er.get("roundup_line_ids"))
 
             allocations.append({
                 "id": str(uuid.uuid4()),
@@ -1244,12 +1334,13 @@ async def _create_pay_run(data: PayRunCreateInput, user: dict):
                 "week_number": week_num,
                 "paid_now_amount": paid_total,
                 "remaining_carry_forward": er["remaining_after_payment"],
-                "allocation_method_day": "proportional_value" if use_value_method else "equal_split_fallback",
+                "allocation_method_day": ("carried_remainder" if carried_only else
+                                          "proportional_value" if use_value_method else "equal_split_fallback"),
                 "rounding_adjustment": rounding_adj,
                 "validation": {
                     "sum_day_paid": sum_day_paid,
                     "expected_paid": paid_total,
-                    "match": sum_day_paid == paid_total,
+                    "match": sum_day_paid == paid_total or carried_only,
                 },
                 "day_allocations": day_allocs,
                 "created_at": now,

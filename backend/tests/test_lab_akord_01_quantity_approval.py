@@ -64,6 +64,9 @@ def run(monkeypatch, backend, scenario):
                                        "email": uid + "@akord.example", "first_name": uid, "last_name": "S"})
         await op.users.insert_one({"id": "admin-o", "org_id": OTHER, "role": "Admin", "is_active": True,
                                    "email": "admin-o@akord.example", "first_name": "A", "last_name": "O"})
+        # AUDIT-2 m6: the routes need module M4 — the other tenant has it too, so its calls
+        # still reach the tenant check (404), not the module check (403)
+        await op.subscriptions.insert_one({"org_id": OTHER, "plan_id": "enterprise", "status": "active"})
         await op.execution_packages.insert_one({"id": PKG, "org_id": ORG, "project_id": P,
                                                 "activity_name": rules.A, "unit": "m2"})
         await op.execution_packages.insert_one({"id": "pkg-p2", "org_id": ORG, "project_id": P2,

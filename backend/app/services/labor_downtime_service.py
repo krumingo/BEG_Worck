@@ -79,6 +79,19 @@ def _require_approved(line: dict) -> None:
         raise lq._err(409, "LINE_NOT_APPROVED", "Като престой се отбелязва само одобрен ред")
 
 
+async def _refuse_if_quantity(tenant, org_id: str, line: dict) -> None:
+    """AUDIT-2 M2 (FLOW-019: „потвърденият престой не увеличава изпълненото количество"): a line
+    with an akord quantity (approved, or entered and waiting) is not downtime — 409; the
+    quantity is rejected first (a rejection of an approved quantity is its revocation)."""
+    rec = await tenant.labor_quantity_approvals.find_one(
+        {"org_id": org_id, "report_id": line["id"], "status": {"$in": [lq.APPROVED, lq.PENDING]}},
+        {"_id": 0, "id": 1, "status": 1})
+    if rec:
+        raise lq._err(409, "LINE_HAS_AKORD_QUANTITY",
+                      "По реда има количество по акорд (%s) — престой и изпълнено количество не стоят "
+                      "на един ред. Първо откажете количеството." % rec["status"], record_id=rec["id"])
+
+
 def _dup(exc: Exception) -> bool:
     return "duplicate key" in str(exc).lower() or type(exc).__name__ == "DuplicateKeyError"
 
@@ -104,6 +117,7 @@ async def classify(user: dict, data: dict, key: Optional[str]) -> dict:
         await lq.require_approver(user, {"worker_id": line["worker_id"]}, line)
         lrs.check_not_paid(line)                                     # batched / paid → 409
         _require_approved(line)
+        await _refuse_if_quantity(tenant, org_id, line)              # AUDIT-2 M2
         now = lq._now()
         prev = await _active(tenant, org_id, line["id"])
         for p in prev:                                               # re-classification: void first

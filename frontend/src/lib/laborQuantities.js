@@ -23,6 +23,7 @@ export const RECORD_LABELS = {
   approved: "одобрено",
   rejected: "отказано",
   superseded: "заменено",
+  voided: "отменено — редът е променен",   // AUDIT-2 M1: the line was reset after the quantity
 };
 
 // A quantity / price typed by a person: finite and > 0, else null (nothing is sent).

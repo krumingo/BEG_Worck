@@ -73,6 +73,9 @@ def run(monkeypatch, backend, scenario, line_hours=8, worker=W0):
                                        "email": uid + "@downtime.example", "first_name": uid, "last_name": "S"})
         await op.users.insert_one({"id": "admin-o", "org_id": OTHER, "role": "Admin", "is_active": True,
                                    "email": "admin-o@downtime.example", "first_name": "A", "last_name": "O"})
+        # AUDIT-2 m6: the routes need module M4 — the other tenant has it too, so its calls
+        # still reach the tenant check (404), not the module check (403)
+        await op.subscriptions.insert_one({"org_id": OTHER, "plan_id": "enterprise", "status": "active"})
         if line_hours:
             await flat_line(op, LINE, worker, P, line_hours)
         return await scenario(c, op)

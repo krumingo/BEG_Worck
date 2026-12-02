@@ -556,6 +556,9 @@ async def reset_daily_report(report_id: str, user: dict = Depends(require_m4)):
     # PR 4 / Р151 (FLOW-019): a change of the approved line voids its downtime classification
     from app.services.labor_downtime_service import void_for_line_change
     await void_for_line_change(user, report, "line_reset")
+    # AUDIT-2 M1: ... and its akord quantity (approved for the line as it was)
+    from app.services.labor_quantity_service import void_for_line_change as void_quantity_for_line_change
+    await void_quantity_for_line_change(user, report, "line_reset")
     return await tenant.employee_daily_reports.find_one({"id": report_id}, {"_id": 0})
 
 
