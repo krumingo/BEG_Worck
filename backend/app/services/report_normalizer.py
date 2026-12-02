@@ -13,7 +13,8 @@ Two raw formats exist in employee_daily_reports:
 
 This normalizer reads both and returns a unified flat list.
 """
-from app.db import db
+import app.db as _appdb   # PR 4 merge fix: read at call time — the database the app / a test points app.db.db at
+from app.db import db  # noqa: F401  (kept: callers / tests address report_normalizer.db)
 from app.tenancy.data_access import TenantData
 
 NORMAL_DAY = 8
@@ -38,7 +39,7 @@ async def fetch_normalized_report_lines(
     Fetch and normalize all report lines from both old and new style.
     Returns flat list of unified report line dicts.
     """
-    tenant = TenantData.for_resolved_org(db, org_id)
+    tenant = TenantData.for_resolved_org(_appdb.db, org_id)
     lines = []
 
     # ── A) New-style (flat with worker_id) ─────────────────────────
@@ -339,7 +340,7 @@ async def fetch_worker_day_map(
     Used by weekly_matrix and payroll_batch eligible.
     Returns: {worker_id: {date: [{report_id, smr, hours, project_id, project_name, status}]}}
     """
-    tenant = TenantData.for_resolved_org(db, org_id)
+    tenant = TenantData.for_resolved_org(_appdb.db, org_id)
     lines = await fetch_normalized_report_lines(
         org_id=org_id,
         date_from=date_from,
