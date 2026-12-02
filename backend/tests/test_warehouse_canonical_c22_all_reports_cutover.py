@@ -97,6 +97,9 @@ _DB_MODULES = (
     "app.routes.materials_baseline", "app.routes.budget_progress",
     "app.services.resource_model", "app.services.resolve_hourly_rate",
     "app.services.budget_formula",
+    # PR 4 (LAB-R96 step 3): labor is read through labor_cost_reader / report_normalizer,
+    # which resolve app.db.db at call time — point it at the test database too
+    "app.db",
 )
 
 
