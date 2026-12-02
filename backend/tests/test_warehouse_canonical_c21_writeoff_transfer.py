@@ -77,7 +77,8 @@ def _patch_dbs(monkeypatch, db):
     for name in ("app.routes.material_smr", "app.routes.full_cost",
                  "app.routes.revenue_expense", "app.routes.labor_smr",
                  "app.routes.subcontractors", "app.routes.procurement",
-                 "app.routes.project_pnl", "app.services.project_pnl"):
+                 "app.routes.project_pnl", "app.services.project_pnl",
+                 "app.db"):   # PR 4: labor_cost_reader / report_normalizer read app.db.db at call time
         monkeypatch.setattr(importlib.import_module(name), "db", db)
 
 
