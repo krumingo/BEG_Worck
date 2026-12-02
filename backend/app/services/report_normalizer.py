@@ -97,6 +97,7 @@ async def fetch_normalized_report_lines(
             "overtime_coefficient": d.get("overtime_coefficient"),
             "overtime_reason": d.get("overtime_reason"),   # Р108: the approver's override
             "report_version": int(d.get("report_version") or 0),   # FIX-PAY-03: approval binding
+            "rate_snapshot": d.get("rate_snapshot"),   # Р158: the rates at approval
         })
 
     # ── B) Old-style (structured with employee_id + day_entries) ───
@@ -170,6 +171,7 @@ async def fetch_normalized_report_lines(
                 "overtime_hours": None,
                 "overtime_coefficient": None,
                 "report_version": int(d.get("report_version") or 0),   # FIX-PAY-03: approval binding
+                "rate_snapshot": d.get("rate_snapshot"),   # Р158 (one per stored report)
             })
 
     return lines

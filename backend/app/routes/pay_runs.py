@@ -361,7 +361,9 @@ FIX_PAY_03_ROW_FIELDS = ("day_rate_dates", "already_paid_dates", "akord_line_amo
                          "rate_rule", "frozen_monthly_salary", "frozen_working_days",
                          "salary_line_amounts",
                          # PR 4 / Р151 (FLOW-019): the downtime part of the row, frozen
-                         "downtime_hours", "downtime_amount", "downtime_line_ids")
+                         "downtime_hours", "downtime_amount", "downtime_line_ids",
+                         # Р158: the rates each line was paid with (the rates of its work day)
+                         "rate_basis", "rate_parts")
 
 
 def _fix_pay_03_fields(e: dict, blocked: list) -> dict:
@@ -375,7 +377,8 @@ def _fix_pay_03_fields(e: dict, blocked: list) -> dict:
     if e.get("salary_rule"):                                # FIX-PAY-04 / Р110
         out["salary_rule"] = e["salary_rule"]
     for k in ("rate_rule", "frozen_monthly_salary", "frozen_working_days",
-              "salary_line_amounts"):                       # FIX-PAY-06 / Р113
+              "salary_line_amounts",                        # FIX-PAY-06 / Р113
+              "rate_basis", "rate_parts"):                  # Р158
         if k in e:
             out[k] = e[k]
     return out

@@ -367,8 +367,99 @@ def exact_hours(lines: Iterable[dict]) -> float:
     return float(sum((Decimal(str(ln.get("hours") or 0)) for ln in lines), Decimal(0)))
 
 
+# ═══════════════════════════════════════════════════════════════════ Р158 — the rate of the work day
+RATE_BASIS = "R158"
+SNAPSHOT_FIELDS = ("hourly_rate", "daily_rate", "monthly_salary", "working_days_per_month",
+                   "standard_hours_per_day")
+
+
+def rate_snapshot(profile: dict, at: Optional[str] = None) -> dict:
+    """Р158 (Krum 03.12.2026 „Ставката към деня на работа"): the worker's pay type and rates
+    as they are when his line is approved — stored on the line (``rate_snapshot``); a later
+    change of the profile does not change them."""
+    profile = profile or {}
+    snap = {"pay_type": pay_type_of(profile), "rule": RATE_BASIS, "at": at}
+    snap.update({k: profile.get(k) for k in SNAPSHOT_FIELDS})
+    return snap
+
+
+def with_rates(current: dict, snap: Optional[dict], force: bool = False) -> dict:
+    """The profile a line is costed with: today's profile with the rates of ``snap``. Р158: only
+    while the pay type is the same (a changed pay type falls back to today's profile);
+    ``force`` — the rates a pay run recorded it paid with (pay type included)."""
+    p = dict(current or {})
+    if not snap or (not force and (snap.get("pay_type") or "") != pay_type_of(p)):
+        return p
+    if force and snap.get("pay_type"):
+        p["pay_type"] = snap["pay_type"]
+    for k in SNAPSHOT_FIELDS:
+        if k in snap:
+            p[k] = snap[k]
+    return p
+
+
+def day_snapshot(lines: Iterable[dict]) -> Optional[dict]:
+    """Р158: the rates of one worker-day — the snapshot of its earliest approved line (one rate
+    per work day: a day rate is earned once). Lines approved before Р158 carry none (ОП-2)."""
+    snaps = sorted(((str(ln.get("approved_at") or ""), str(ln.get("line_id") or ln.get("id") or ""),
+                     ln["rate_snapshot"]) for ln in lines if ln.get("rate_snapshot")),
+                   key=lambda t: (t[0], t[1]))
+    return snaps[0][2] if snaps else None
+
+
+def rates_of(profile: dict) -> dict:
+    return dict({"pay_type": pay_type_of(profile)}, **{k: (profile or {}).get(k) for k in SNAPSHOT_FIELDS})
+
+
+def _merge_parts(results: List[dict]) -> dict:
+    """Р158: one row's earned amount when its lines carry different rates — the parts are
+    computed separately (each by the one formula) and summed; display fields of the latest."""
+    out = dict(results[-1])
+    out["earned"] = round(sum(r["earned"] for r in results), 2)
+    out["approved_days"] = sum(r.get("approved_days", 0) for r in results)
+    out["day_rate_dates"] = sorted({d for r in results for d in r.get("day_rate_dates", [])})
+    out["already_paid_dates"] = sorted({d for r in results for d in r.get("already_paid_dates", [])})
+    out["overtime_premium"] = round(sum(r.get("overtime_premium", 0) for r in results), 2)
+    out["formula"] = " + ".join("(%s)" % r.get("formula", "") for r in results)
+    for k in ("akord_line_amounts", "salary_line_amounts"):
+        if all(k in r for r in results):
+            out[k] = {lid: v for r in results for lid, v in r[k].items()}
+        else:
+            out.pop(k, None)
+    if not all(r.get("rate_rule") == RATE_RULE for r in results):
+        out.pop("rate_rule", None)
+        out.pop("salary_line_amounts", None)
+    if not all(r.get("salary_rule") for r in results):
+        out.pop("salary_rule", None)
+    return out
+
+
 def run_earned(profile: dict, lines: List[dict], period_days: int = 7,
                locked_hours: Optional[Dict[str, float]] = None) -> dict:
+    """Р158: ``run_earned_at`` over the rate parts of the lines — each work day with the rates
+    stored at its approval (``day_snapshot``, else today's ``profile``). The row records the
+    parts (``rate_basis`` / ``rate_parts``) so the reader costs its lines as they were paid."""
+    by_date: Dict[str, List[dict]] = defaultdict(list)
+    for ln in lines:
+        by_date[ln["date"]].append(ln)
+    parts: Dict[tuple, tuple] = {}
+    for d in sorted(by_date):
+        prof = with_rates(profile, day_snapshot(by_date[d]))
+        key = tuple(sorted((k, str(v)) for k, v in rates_of(prof).items()))
+        parts.setdefault(key, (prof, []))[1].extend(by_date[d])
+    if not parts:
+        e = run_earned_at(profile, lines, period_days, locked_hours)
+        e.update(rate_basis=RATE_BASIS, rate_parts=[])
+        return e
+    results = [run_earned_at(prof, part, period_days, locked_hours) for prof, part in parts.values()]
+    e = results[0] if len(results) == 1 else _merge_parts(results)
+    e.update(rate_basis=RATE_BASIS, rate_parts=[
+        {"rates": rates_of(prof), "line_ids": [ln["id"] for ln in part]} for prof, part in parts.values()])
+    return e
+
+
+def run_earned_at(profile: dict, lines: List[dict], period_days: int = 7,
+                  locked_hours: Optional[Dict[str, float]] = None) -> dict:
     """FIX-PAY-03: the earned amount of ONE worker's ``lines`` in ONE pay run.
 
     ``locked_hours`` = {date: hours of that worker's lines already batched / paid by another
@@ -727,6 +818,7 @@ def _view(ln: dict) -> dict:
         "regular_hours": ln.get("regular_hours"), "overtime_hours": ln.get("overtime_hours"),
         "overtime_coefficient": ln.get("overtime_coefficient"),
         "overtime_reason": ln.get("overtime_reason"),
+        "rate_snapshot": ln.get("rate_snapshot"),          # Р158: the rates at approval
         "state": state_of(ln),
     }
 
@@ -797,6 +889,26 @@ def _akord_cost(group: List[dict], row: Optional[dict], prof: dict, akord: Dict[
             g["akord_blocked"] = t.get("blocked")
 
 
+def _batch_profile(row: Optional[dict], current: dict, group: List[dict]) -> dict:
+    """Р158: the profile one worker-day batch is costed with —
+    * not in a pay run: today's profile with the rates stored at the day's approval
+      (``day_snapshot``); a line approved before Р158 has none → today's profile (ОП-2 debt);
+    * in a run written with ``rate_basis`` R158: the rates the run recorded for these lines;
+    * in a run written before: its frozen rates (``frozen_profile``), as before."""
+    if row is None:
+        return with_rates(current, day_snapshot(group))
+    if row.get("rate_basis") == RATE_BASIS:
+        ids = {g["line_id"] for g in group}
+        p = next((with_rates(current, part.get("rates"), force=True) for part in row.get("rate_parts") or []
+                  if ids & set(part.get("line_ids") or [])), None) or with_rates(current, day_snapshot(group))
+        if pay_type_of(p) not in ("Hourly", "Daily", AKORD):
+            # the salary rules the row was paid by, exactly as frozen_profile reads them
+            p[LEGACY_DAY_RULE] = row.get("salary_rule") != SALARY_RULE
+            p[ROUNDED_DAY_RATE] = row.get("rate_rule") != RATE_RULE
+        return p
+    return frozen_profile(row, current)
+
+
 def _cost(lines: List[dict], profiles: Dict[str, dict], runs: Dict[tuple, dict],
           akord: Optional[Dict[str, dict]] = None,
           foreign_roundup: Optional[Dict[str, float]] = None) -> None:
@@ -833,7 +945,7 @@ def _cost(lines: List[dict], profiles: Dict[str, dict], runs: Dict[tuple, dict],
             group = sorted(groups[(wid, d, batch)], key=lambda x: (x["created_at"], x["line_id"]))
             current = profiles.get(wid, {})
             row = runs.get((batch, wid)) if batch else None
-            prof = frozen_profile(row, current) if row else current
+            prof = _batch_profile(row, current, groups[(wid, d, batch)])   # Р158
             hours = sum(g["hours"] for g in group)
             if pay_type_of(prof) == AKORD:
                 _akord_cost(group, row, prof, akord)

@@ -586,6 +586,13 @@ async def approve_report_one(report: dict, actor: dict, override: dict | None = 
 
     rate = await _get_hourly_rate_for_approval(org_id, worker_id)
     labor_cost = round(regular_hours * rate + overtime_hours * rate * coefficient, 2)
+    # Р158 (Krum 03.12.2026 „Ставката към деня на работа"): the worker's rates are locked on the
+    # line at its approval — the reader and the pay run cost it with them, also while unpaid
+    from app.services.labor_cost_reader import rate_snapshot
+    rate_worker = worker_id or report.get("employee_id") or ""
+    profile = await tenant.employee_profiles.find_one(
+        {"org_id": org_id, "user_id": rate_worker}, {"_id": 0}) if rate_worker else None
+    snapshot = rate_snapshot(profile or {}, now)
 
     # B) work_session (source of truth for labor cost) — dedup like single path
     sessions_created = 0
@@ -668,6 +675,7 @@ async def approve_report_one(report: dict, actor: dict, override: dict | None = 
         "overtime_coefficient": coefficient if line_is_overtime else None,
         "overtime_reason": reason_text if line_is_overtime else None,
         "labor_cost": labor_cost,
+        "rate_snapshot": snapshot,                                   # Р158
     }
     await tenant.employee_daily_reports.update_one({"id": rid}, {"$inc": {"version": 1}, "$set": update})
     result = await tenant.employee_daily_reports.find_one({"id": rid}, {"_id": 0})
