@@ -21,7 +21,7 @@
 
 | PR | Пакет | Последна сесия | Бележка |
 |---|---|---|---|
-| #73, #75 | LAB-01/02 труд | session_01UghxKaCSHuRxSL5TVEns92 | PR 4 по Р129 |
+| #73, #75 | LAB-01/02 труд | session_01UghxKaCSHuRxSL5TVEns92 | затворени 02.12 (Р150); PR 4 = R96 веригата |
 | #82 | WH-REV-01 сторно на получаване | session_01UghxKaBxGgLMujCt6AuTp7 | чака #84 |
 | #83 | CP-01 IBAN и контрагенти | session_01UghxKZ3s59CKXFqWsBnC8i | PR 6 |
 | #84 | INV-CN-01 кредитни известия | session_01UghxKYBSwr1mKUv5xSvtcK | Q015 решен (Р139/Р140); PR 6 |
