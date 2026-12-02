@@ -27,17 +27,23 @@ Branch `claude/pr4-labor-pay`, built on main `6bef0c8b`. No PR, merge or deploy.
 - mark-paid and the salary outflows are unchanged.
 - test_pr3_* (with the warehouse environment): 45+33 passed on main and 45+33 on the branch.
 
-## Gates (main → branch)
-- pay: 1151 passed → 1244 passed
-- tasks: 1362 → 1607 passed
-- r0: 1165 → 1165
-- sec: branch 153 passed (main is still running)
-- warehouse: 1511 → 1459 + 52 failed. Run before the harness fix. The 7 files pass one by one after the fix. The gate needs to be run again.
-- w0: 15 known failures. One extra failure (`test_w0_03e_real_mongo::test_r1_offer…`) passes alone on both main and branch. It is probably flaky from parallel use of Mongo. Compare with main's w0 log and run again.
-- Frontend Jest: 362 → 369 passed.
+## Gates main 6bef0c8b → branch (local replica set, ops/ci/run_gate.sh)
+- coverage: main ok → branch rc 0 (5 test_lab_r96_* files now in tasks)
+- pay: 1151 passed / 20 xfailed → 1244 passed / 20 xfailed
+- tasks: 1362 passed / 42 skipped → 1607 passed / 43 skipped
+- r0: 1165 → 1165 passed
+- sec: 153 → 153 passed
+- static: 0 violations → 0 violations
+- w0: 16 failed (15 known + test_w0_03e_real_mongo::test_r1_offer… "new") on main AND on branch — identical;
+  that test passes alone on both (environment/order debt, not PR 4)
+- warehouse: 1511 passed → re-run on 437ec2b3: 1500 passed / 11 failed (c20, c21 harness);
+  fixed in 31b95a6d (c20 11 passed, c21 16 passed alone). A full warehouse gate re-run on the
+  tip 31b95a6d was NOT done.
+- PR 3 suites (warehouse env): test_pr3_merge_consistency 45, test_pr3_r133 33 passed on main and branch
+- frontend jest: 362 → 369 passed
 
-## Still to do
-- Run the warehouse and w0 gates again on the tip and compare with main's w0.
+## Not done
+- Full warehouse gate on the final tip (only the two fixed files re-run alone).
 
 ## Open questions for Krum
 1. Downtime of a worker on akord: the line stays under the akord rule (it is paid only with an approved quantity). Should the hours of downtime be paid, and how?
