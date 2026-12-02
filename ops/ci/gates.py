@@ -16,7 +16,7 @@ Gates and their environment (set in run_gate.sh):
   pay        payment core, reversal, tranches                    real MongoDB
   warehouse  canonical warehouse and every other warehouse suite,
              enforce + WAREHOUSE_CANONICAL_REQUIRE_REAL_MONGO=1  real MongoDB
-  tasks      every other task suite (test_<area>_<NN>_*, test_prN_*)
+  tasks      every other task suite (test_<area>_<NN>_*, test_prN_*, test_lab_r96_*)
                                                                   real MongoDB
 
 Legacy integration tests call a live server (REACT_APP_BACKEND_URL, the
@@ -52,6 +52,7 @@ TASKS = [
     r"^test_[a-z][a-z0-9]*(_[a-z][a-z0-9]*)?_[0-9]{2}_",  # test_<area>_<NN>_*, test_fix_adv_01_*
     r"^test_pr[0-9]+_",                                     # test_pr2_*, test_pr3_*
     r"^test_audit[0-9]*_pr[0-9]+_",                         # test_audit2_pr1_*
+    r"^test_lab_r96_",                                      # LAB-R96 (Р100): no _NN_ id
 ]
 GATES = list(SPECIFIC) + ["tasks"]
 
