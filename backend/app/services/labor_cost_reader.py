@@ -77,7 +77,8 @@ FIX-PAY-06 / Р113 + Р115 (Krum 28.11.2026: „ставката не се за�
   lines (cumulative, by exact value), so the reader / P&L of the paid lines is exactly what the
   run earned. A row without ``rate_rule`` (FIX-PAY-04, ``salary_rule = "R110"``) keeps the
   rounded day rate it was paid with; a row before Р110 keeps the day rule.
-* Р115: the month-end pay run rounds the worker's sub-euro remainder UP (pay_runs.py); the
+* Р115 / Р116: the month-closing pay run (its period contains a month's last day, also a week
+  across the month end) rounds the worker's sub-euro remainder UP (pay_runs.py); the
   difference is the row's ``roundup_amount`` line „закръгляне", split over the run's lines
   (``roundup_line_amounts``) and added to their cost — it is labor cost, so P&L == paid.
 """

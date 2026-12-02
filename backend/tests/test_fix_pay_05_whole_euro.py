@@ -130,10 +130,12 @@ def test_monthly_2000_four_weeks_whole_euros_remainder_carried(monkeypatch, back
         assert (await pnl(c))["labor_cost"] == 1818.20
         lines = await reader().labor_lines(ORG, worker_id=W2)
         assert round(sum(ln["cost"] for ln in lines), 2) == 1818.20
-        # the next run shows the 0.20 carried in
+        # the next run shows the 0.20 carried in; week 4 (30.09–06.10) contains the month end
+        # 30.09, so since FIX-PAY-07 / Р116 it rounds the whole due UP: 0.20 + 91.11 → 92
         await week_lines(op, W2, 4, days=1)
         w5 = row(await gen(c, 4), W2)
-        assert (w5["carry_in"], w5["remaining_after_payment"], w5["payable_now"]) == (0.2, 91.11, 91)
+        assert (w5["carry_in"], w5["remaining_after_payment"], w5["payable_now"]) == (0.2, 91.11, 92)
+        assert w5["month_end_roundup"] is True
     run(monkeypatch, backend, scenario)
 
 
