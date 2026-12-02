@@ -324,7 +324,7 @@ export default function PayRunsPage() {
     return preview.rows.filter(r => filterSet.has(r.employee_id)).map(r => {
       const empDays = selectedDays[r.employee_id] || new Set();
       const empAdj = getEmpAdj(r.employee_id);
-      const paidNow = usePayment ? (paidAmounts[r.employee_id] ?? getEmpNet(r)) : getEmpNet(r);
+      const paidNow = usePayment ? (paidAmounts[r.employee_id] ?? getEmpPayable(r)) : getEmpPayable(r);
       // P0-2A.2: include explicit selected_report_ids if any were chosen via popup.
       // Empty list → backend uses day-level fallback (P0-2A.1 behavior).
       const reportIds = Array.from(selectedReportIds[r.employee_id] || []);
@@ -486,6 +486,11 @@ export default function PayRunsPage() {
     const deductions = getEmpDeductions(row.employee_id);
     return Math.round((gross + bonuses - deductions) * 100) / 100;
   };
+  // FIX-PAY-05 / Р113: wages in whole euros — net + the remainder carried in, rounded DOWN;
+  // the cents stay as the worker's remainder for the next pay run.
+  const getEmpCarry = (row) => row.carry_in || 0;
+  const getEmpDue = (row) => Math.round((getEmpNet(row) + getEmpCarry(row)) * 100) / 100;
+  const getEmpPayable = (row) => Math.max(0, Math.floor(Math.round(getEmpDue(row) * 100) / 100));
 
   const totalSelectedPay = (preview?.rows || [])
     .filter(r => selectedEmps.has(r.employee_id))
@@ -508,7 +513,7 @@ export default function PayRunsPage() {
     const selected = new Set();
     for (const r of (preview?.rows || [])) {
       if (selectedEmps.has(r.employee_id) && getEmpPayAmount(r) > 0) {
-        amounts[r.employee_id] = getEmpNet(r);
+        amounts[r.employee_id] = getEmpPayable(r);
         selected.add(r.employee_id);
       }
     }
@@ -521,7 +526,7 @@ export default function PayRunsPage() {
     const amounts = { ...paidAmounts };
     for (const r of (preview?.rows || [])) {
       if (paySelected.has(r.employee_id)) {
-        amounts[r.employee_id] = getEmpNet(r);
+        amounts[r.employee_id] = getEmpPayable(r);
       }
     }
     setPaidAmounts(amounts);
@@ -535,7 +540,7 @@ export default function PayRunsPage() {
 
   const payTotals = (() => {
     const rows = (preview?.rows || []).filter(r => paySelected.has(r.employee_id));
-    const net = rows.reduce((s, r) => s + getEmpNet(r), 0);
+    const net = rows.reduce((s, r) => s + getEmpDue(r), 0);
     const paid = rows.reduce((s, r) => s + (paidAmounts[r.employee_id] ?? 0), 0);
     return { count: rows.length, net: Math.round(net * 100) / 100, paid: Math.round(paid * 100) / 100, carry: Math.round((net - paid) * 100) / 100 };
   })();
@@ -1038,12 +1043,12 @@ export default function PayRunsPage() {
                 <div className="flex items-center justify-between p-3 border-b border-border">
                   <div className="flex items-center gap-4 text-xs">
                     <span>Избрани: <strong className="text-foreground">{payTotals.count}</strong></span>
-                    <span>Нетно: <strong className="text-primary font-mono">{payTotals.net.toFixed(0)}</strong></span>
+                    <span>Дължимо: <strong className="text-primary font-mono">{payTotals.net.toFixed(2)}</strong></span>
                     <span>Платено: <strong className="text-emerald-400 font-mono">{payTotals.paid.toFixed(0)}</strong></span>
-                    <span className={payTotals.carry > 0 ? "text-amber-400" : "text-emerald-400"}>Остатък: <strong className="font-mono">{payTotals.carry.toFixed(0)}</strong></span>
+                    <span className={payTotals.carry > 0 ? "text-amber-400" : "text-emerald-400"}>Остатък: <strong className="font-mono">{payTotals.carry.toFixed(2)}</strong></span>
                   </div>
                   <div className="flex gap-1">
-                    <Button variant="ghost" size="sm" className="h-7 text-[10px]" onClick={fillAllPaidEqNet}>Платено = Нетно</Button>
+                    <Button variant="ghost" size="sm" className="h-7 text-[10px]" onClick={fillAllPaidEqNet}>Платено = цели €</Button>
                     <Button variant="ghost" size="sm" className="h-7 text-[10px]" onClick={clearAllPaid}>Нулирай</Button>
                   </div>
                 </div>
@@ -1051,17 +1056,19 @@ export default function PayRunsPage() {
                   <TableHeader><TableRow>
                     <TableHead className="text-[10px] w-[30px]"><input type="checkbox" checked={payTotals.count === (preview?.rows || []).filter(r => selectedEmps.has(r.employee_id) && getEmpPayAmount(r) > 0).length} onChange={e => { const sel = new Set(); if (e.target.checked) (preview?.rows || []).filter(r => selectedEmps.has(r.employee_id) && getEmpPayAmount(r) > 0).forEach(r => sel.add(r.employee_id)); setPaySelected(sel); }} className="rounded" /></TableHead>
                     <TableHead className="text-[10px] min-w-[140px]">Служител</TableHead>
-                    <TableHead className="text-[10px] text-center">Нетно</TableHead>
-                    <TableHead className="text-[10px] text-center min-w-[100px]">Реално платено</TableHead>
-                    <TableHead className="text-[10px] text-center bg-primary/5">Остатък</TableHead>
+                    <TableHead className="text-[10px] text-center">Нетно сега</TableHead>
+                    <TableHead className="text-[10px] text-center">Остатък от преди</TableHead>
+                    <TableHead className="text-[10px] text-center min-w-[100px]">Платено сега (цели €)</TableHead>
+                    <TableHead className="text-[10px] text-center bg-primary/5">Остатък за после</TableHead>
                   </TableRow></TableHeader>
                   <TableBody>
                     {(preview?.rows || []).filter(r => selectedEmps.has(r.employee_id) && getEmpPayAmount(r) > 0).map(row => {
                       const eid = row.employee_id;
                       const net = getEmpNet(row);
+                      const carryIn = getEmpCarry(row);
                       const isPay = paySelected.has(eid);
-                      const paid = paidAmounts[eid] ?? net;
-                      const remain = Math.round((net - paid) * 100) / 100;
+                      const paid = paidAmounts[eid] ?? getEmpPayable(row);
+                      const remain = Math.round((getEmpDue(row) - paid) * 100) / 100;
                       return (
                         <TableRow key={eid} className={isPay ? "" : "opacity-40"}>
                           <TableCell><input type="checkbox" checked={isPay} onChange={() => { const s = new Set(paySelected); if (s.has(eid)) s.delete(eid); else s.add(eid); setPaySelected(s); }} className="rounded" /></TableCell>
@@ -1071,12 +1078,13 @@ export default function PayRunsPage() {
                               <div><p className="text-xs font-medium">{row.first_name} {row.last_name}</p><p className="text-[8px] text-muted-foreground">{row.position || "—"}</p></div>
                             </div>
                           </TableCell>
-                          <TableCell className="text-center text-sm font-mono font-bold text-primary">{net.toFixed(0)}</TableCell>
+                          <TableCell className="text-center text-sm font-mono font-bold text-primary">{net.toFixed(2)}</TableCell>
+                          <TableCell className="text-center text-xs font-mono text-muted-foreground" data-testid={`carry-in-${eid}`}>{carryIn.toFixed(2)}</TableCell>
                           <TableCell className="text-center">
-                            <Input type="number" value={paid} onChange={e => setPaidAmounts(prev => ({ ...prev, [eid]: parseFloat(e.target.value) || 0 }))} className="h-8 w-24 text-sm font-mono text-center mx-auto font-bold text-emerald-400" disabled={!isPay} />
+                            <Input type="number" step="1" min="0" value={paid} onChange={e => setPaidAmounts(prev => ({ ...prev, [eid]: Math.max(0, Math.floor(parseFloat(e.target.value) || 0)) }))} className="h-8 w-24 text-sm font-mono text-center mx-auto font-bold text-emerald-400" disabled={!isPay} />
                           </TableCell>
-                          <TableCell className={`text-center text-sm font-mono font-bold bg-primary/5 ${remain > 0 ? "text-amber-400" : remain < 0 ? "text-red-400" : "text-emerald-400"}`}>
-                            {remain.toFixed(0)}
+                          <TableCell className={`text-center text-sm font-mono font-bold bg-primary/5 ${remain > 0 ? "text-amber-400" : remain < 0 ? "text-red-400" : "text-emerald-400"}`} data-testid={`carry-out-${eid}`}>
+                            {remain.toFixed(2)}
                             {remain < 0 && <span className="text-[8px] block text-red-400">надплащане</span>}
                           </TableCell>
                         </TableRow>
@@ -1519,6 +1527,7 @@ export default function PayRunsPage() {
                     <TableHead className="text-[10px] text-center">Часове</TableHead>
                     <TableHead className="text-[10px] text-center">Изработено</TableHead>
                     <TableHead className="text-[10px] text-center">Корекции</TableHead>
+                    <TableHead className="text-[10px] text-center">Остатък от преди</TableHead>
                     <TableHead className="text-[10px] text-center">Платено</TableHead>
                     <TableHead className="text-[10px] text-center bg-primary/5">Остатък</TableHead>
                     <TableHead className="text-[10px]">Статус</TableHead>
@@ -1526,8 +1535,10 @@ export default function PayRunsPage() {
                   </TableRow></TableHeader>
                   <TableBody>
                     {detailRun.employee_rows?.map(r => {
-                      const isPaid = r.paid_now_amount > 0 && r.remaining_after_payment <= 0;
-                      const isPartial = r.paid_now_amount > 0 && r.remaining_after_payment > 0;
+                      // FIX-PAY-05 / Р113: a remainder under 1 € is the carried cents, not a partial payment
+                      const isPaid = r.paid_now_amount > 0 && (r.payout_rule === "R113"
+                        ? r.remaining_after_payment < 1 : r.remaining_after_payment <= 0);
+                      const isPartial = r.paid_now_amount > 0 && !isPaid;
                       return (
                       <TableRow key={r.employee_id}>
                         <TableCell><input type="checkbox" checked={printSelected.has(r.employee_id)} onChange={() => { const s = new Set(printSelected); if (s.has(r.employee_id)) s.delete(r.employee_id); else s.add(r.employee_id); setPrintSelected(s); }} className="rounded" /></TableCell>
@@ -1539,8 +1550,9 @@ export default function PayRunsPage() {
                             <div key={i} className={`text-[9px] ${a.type === "bonus" ? "text-emerald-400" : "text-red-400"}`}>{a.type === "bonus" ? "+" : "-"}{a.amount} {a.title}</div>
                           )) : <span className="text-[10px] text-muted-foreground">—</span>}
                         </TableCell>
+                        <TableCell className="text-center text-xs font-mono text-muted-foreground">{(r.carry_in || 0).toFixed(2)}</TableCell>
                         <TableCell className="text-center text-xs font-mono text-emerald-400">{r.paid_now_amount?.toFixed(0)}</TableCell>
-                        <TableCell className={`text-center text-xs font-mono font-bold bg-primary/5 ${r.remaining_after_payment > 0 ? "text-amber-400" : r.remaining_after_payment < 0 ? "text-red-400" : "text-emerald-400"}`}>{r.remaining_after_payment?.toFixed(0)}</TableCell>
+                        <TableCell className={`text-center text-xs font-mono font-bold bg-primary/5 ${r.remaining_after_payment > 0 ? "text-amber-400" : r.remaining_after_payment < 0 ? "text-red-400" : "text-emerald-400"}`}>{r.remaining_after_payment?.toFixed(2)}</TableCell>
                         <TableCell>
                           {PAYMENT_WARNING[detailRun.status] && r.paid_now_amount > 0 ? <Badge variant="outline" className="text-[8px] bg-red-500/20 text-red-300 border-red-500/50">Незавършено</Badge>
                           : isPaid ? <Badge variant="outline" className="text-[8px] bg-emerald-500/15 text-emerald-400 border-emerald-500/30">Платен</Badge>
@@ -1707,6 +1719,7 @@ export default function PayRunsPage() {
                 {detailSlip.bonuses_amount > 0 && <div className="flex justify-between text-emerald-400"><span>+ Бонуси</span><span className="font-mono">+{detailSlip.bonuses_amount?.toFixed(2)} €</span></div>}
                 {detailSlip.deductions_amount > 0 && <div className="flex justify-between text-red-400"><span>- Удръжки</span><span className="font-mono">-{detailSlip.deductions_amount?.toFixed(2)} €</span></div>}
                 {detailSlip.previously_paid > 0 && <div className="flex justify-between text-muted-foreground"><span>- Вече платено</span><span className="font-mono">-{detailSlip.previously_paid?.toFixed(2)} €</span></div>}
+                {detailSlip.carry_in > 0 && <div className="flex justify-between text-muted-foreground"><span>+ Остатък от преди</span><span className="font-mono">+{detailSlip.carry_in?.toFixed(2)} €</span></div>}
                 <div className="flex justify-between font-bold text-sm pt-1 border-t border-border"><span>Платено сега</span><span className="font-mono text-primary">{detailSlip.paid_now_amount?.toFixed(2)} €</span></div>
                 <div className="flex justify-between"><span>Остатък</span><span className={`font-mono font-bold ${detailSlip.remaining_after_payment > 0 ? "text-amber-400" : "text-emerald-400"}`}>{detailSlip.remaining_after_payment?.toFixed(2)} €</span></div>
               </div>

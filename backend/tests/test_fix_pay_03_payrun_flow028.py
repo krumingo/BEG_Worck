@@ -22,6 +22,8 @@ disposable MongoDB).
 """
 import importlib
 
+import math
+
 import pytest
 
 from tests.test_lab_r96_money_rules import generate, pay, pnl, row_of
@@ -48,7 +50,7 @@ async def flat_line(op, lid, wid, project, hours, created="T10:00:00", org=ORG, 
 
 
 async def create_run(c, wid, amount, report_ids=None, status="confirmed"):
-    row = {"employee_id": wid, "paid_now_amount": amount}
+    row = {"employee_id": wid, "paid_now_amount": math.floor(amount)}   # FIX-PAY-05 / Р113: whole euros
     if report_ids:
         row["selected_report_ids"] = report_ids
     return await c.post("/api/pay-runs", headers=headers("admin"), json={
