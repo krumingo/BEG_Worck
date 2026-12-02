@@ -843,6 +843,12 @@ export default function PayRunsPage() {
                                   </div>
                                   <div className="flex items-center gap-1">
                                     <p className="text-[8px] text-muted-foreground">{row.position || payTypeLabel(row.pay_type) || "—"}</p>
+                                    {row.downtime_hours > 0 && (
+                                      <Badge variant="outline" className="text-[7px] px-1 py-0 h-3.5" data-testid={`downtime-${eid}`}
+                                             title="Престой (FLOW-019): отделен вид разход, не е нормално време">
+                                        Престой {row.downtime_hours}ч{row.downtime_amount ? ` · ${row.downtime_amount} €` : ""}
+                                      </Badge>
+                                    )}
                                     <button onClick={() => isSelected ? clearAllDaysForEmp(eid) : selectAllDaysForEmp(eid, row.day_cells || [])} className="text-[7px] text-primary hover:underline">{empDays.size > 0 ? "×" : "✓"}</button>
                                   </div>
                                 </div>
@@ -1730,6 +1736,11 @@ export default function PayRunsPage() {
                 <SumCard label="Часове" value={`${detailSlip.approved_hours}ч`} />
                 <SumCard label="Ставка" value={`${detailSlip.frozen_hourly_rate} €/ч`} />
               </div>
+              {detailSlip.downtime_hours > 0 && (
+                <p className="text-xs text-muted-foreground" data-testid="slip-downtime">
+                  От тях престой: {detailSlip.downtime_hours}ч · {detailSlip.downtime_amount} € (отделен вид разход)
+                </p>
+              )}
               {detailSlip.adjustments?.length > 0 && (
                 <div className="space-y-1">
                   <p className="text-[10px] text-muted-foreground font-semibold uppercase">Корекции</p>

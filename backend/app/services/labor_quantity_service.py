@@ -148,12 +148,12 @@ async def idempotent(user: dict, key: Optional[str], action: str, payload: dict,
 
 async def audit(user: dict, action: str, entity_type: str, entity_id: str, *, version: Any,
                 before: Any, after: Any, reason: str, endpoint: str, key: Optional[str],
-                project_id: Optional[str] = None) -> None:
+                project_id: Optional[str] = None, source_flow: str = SOURCE_FLOW) -> None:
     from app.audit.envelope import ACTOR_HUMAN, RETENTION_R1_CRITICAL_BUSINESS, build_event
     from app.audit.store import record_event
     await record_event(db, build_event(
         tenant_id=user["org_id"], actor_type=ACTOR_HUMAN, actor_id=user["id"], action=action,
-        source_flow=SOURCE_FLOW, retention_class=RETENTION_R1_CRITICAL_BUSINESS,
+        source_flow=source_flow, retention_class=RETENTION_R1_CRITICAL_BUSINESS,
         entity_type=entity_type, entity_id=entity_id, entity_version=str(version),
         scope_type="project" if project_id else None, scope_id=project_id,
         structured_diff={"before": before, "after": after}, reason=reason,

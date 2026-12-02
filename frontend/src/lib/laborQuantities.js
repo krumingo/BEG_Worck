@@ -41,3 +41,17 @@ export function akordFormula(quantity, unit, pieceRate) {
   if (r === null) return `${q}${u}`;
   return `${q}${u} × ${r} = ${Math.round(q * r * 100) / 100} EUR`;
 }
+
+// PR 4 / Р151 (FLOW-019) — престой: an approver marks an approved line as downtime (reason,
+// responsible party); back to labor is a void with a reason. Paid / batched lines are locked.
+export const RESPONSIBLE_PARTY_LABELS = {
+  company: "Фирмата (обектова организация)",
+  client: "Клиент",
+  subcontractor: "Подизпълнител",
+  supplier: "Доставчик",
+  other: "Друго",
+};
+
+export const COST_TYPE_LABELS = { DOWNTIME: "Престой", LABOR: "Труд" };
+
+export const downtimeLocked = (state) => state === "batched" || state === "paid";

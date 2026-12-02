@@ -82,6 +82,7 @@ ORG_KEYED: Dict[str, str] = {
               "users", "persons", "employee_profiles", "brigades", "attendance_entries",
               "work_sessions", "employee_daily_reports", "daily_work_logs", "work_reports",
               "labor_entries", "labor_quantity_approvals",   # LAB-AKORD-01 (FLOW-028), org_id
+              "labor_line_classifications",                 # PR 4 / Р151 (FLOW-019), org_id
               "reminder_logs", "notifications", "password_reset_tokens"),
     **_family(FAMILY_PARTIES,
               "companies", "clients", "counterparties", "subcontractors",

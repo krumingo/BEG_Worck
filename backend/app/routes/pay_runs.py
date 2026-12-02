@@ -304,13 +304,16 @@ def _build_report_lines(employee_row: dict) -> list:
 from app.services.labor_cost_reader import calc_earned, pay_run_lines  # noqa: E402,F401
 from app.services.labor_cost_reader import (  # noqa: E402  (FIX-PAY-03)
     AKORD, STATE_APPROVED, STATE_BATCHED, STATE_PAID, allocate, pay_type_of, run_earned)
+from app.services.labor_cost_reader import COST_LABOR, downtime_split  # noqa: E402  (PR 4 / Р151)
 
 # FIX-PAY-03: what a pay run row records so the reader costs its lines as it paid them.
 FIX_PAY_03_ROW_FIELDS = ("day_rate_dates", "already_paid_dates", "akord_line_amounts", "blocked_lines",
                          "overtime_rule", "overtime_premium", "salary_rule",
                          # FIX-PAY-06 / Р113: the exact rate and its split over the lines
                          "rate_rule", "frozen_monthly_salary", "frozen_working_days",
-                         "salary_line_amounts")
+                         "salary_line_amounts",
+                         # PR 4 / Р151 (FLOW-019): the downtime part of the row, frozen
+                         "downtime_hours", "downtime_amount", "downtime_line_ids")
 
 
 def _fix_pay_03_fields(e: dict, blocked: list) -> dict:
@@ -512,6 +515,7 @@ async def _row_for_selected_reports(tenant: TenantData, org_id: str, row: dict, 
     total_hours = round(sum(ln["hours"] for ln in sel), 1)
     e = run_earned(prof, sel, period_days, locked_hours)   # FIX-PAY-03
     approved_days = e["approved_days"]
+    down = downtime_split(sel, e["earned"])                # PR 4 / Р151
 
     keep = set(wanted)
     day_cells = []
@@ -548,8 +552,11 @@ async def _row_for_selected_reports(tenant: TenantData, org_id: str, row: dict, 
         "rate_type": e["rate_type"],
         "approved_days": approved_days,
         "approved_hours": total_hours,
-        "normal_hours": round(sum(ln.get("normal_hours", 0) for ln in sel), 1),
-        "overtime_hours": round(sum(ln.get("overtime_hours", 0) for ln in sel), 1),
+        "normal_hours": down["normal_hours"],                 # PR 4 / Р151: without downtime
+        "overtime_hours": down["overtime_hours"],
+        "downtime_hours": down["downtime_hours"],
+        "downtime_amount": down["downtime_amount"],
+        "downtime_line_ids": down["downtime_line_ids"],
         "earned_amount": e["earned"],
         "earned_formula": e.get("formula", ""),
         "remaining_after_payment": round(e["earned"] + row.get("carry_in", 0) - prev_paid, 2),
@@ -697,10 +704,11 @@ async def generate_pay_run(
         prof = prof_map.get(wid, {})
 
         total_hours = round(sum(ln["hours"] for ln in emp_lines), 1)
-        normal_hours = round(sum(ln.get("normal_hours", 0) for ln in emp_lines), 1)
-        overtime_hours = round(sum(ln.get("overtime_hours", 0) for ln in emp_lines), 1)
         # FIX-PAY-03: the day rate once per worker × day across pay runs; akord by quantity
         e = run_earned(prof, emp_lines, period_days, locked_hours.get(wid))
+        # PR 4 / Р151 (FLOW-019): downtime lines are their own part, not normal / overtime time
+        down = downtime_split(emp_lines, e["earned"])
+        normal_hours, overtime_hours = down["normal_hours"], down["overtime_hours"]
         approved_days = e["approved_days"]
         prev_paid = round(already_paid.get(wid, 0), 2)
         carry_in = carry.get(wid, 0.0)
@@ -759,6 +767,9 @@ async def generate_pay_run(
                     "piece_rate": ln.get("piece_rate"), "unit": ln.get("unit") or ""}
                    if pay_type_of(prof) == AKORD else {}),
                 "day_rate_paid_elsewhere": d in e["already_paid_dates"],   # FIX-PAY-03 (A)
+                "cost_type": ln.get("cost_type") or COST_LABOR,            # PR 4 / Р151
+                **({"downtime_reason": (ln.get("downtime") or {}).get("reason", "")}
+                   if ln.get("downtime") else {}),
                 "selectable": is_approved and not is_locked_by_payroll and not is_rejected,
                 "locked_reason": (
                     f"Платен в {ln_batch_id}" if ln_payroll_status == "paid" else
@@ -847,6 +858,9 @@ async def generate_pay_run(
             "sites": sites,
             "day_cells": day_cells,
             **_fix_pay_03_fields(e, blocked_by_emp.get(wid, [])),
+            "downtime_hours": down["downtime_hours"],            # PR 4 / Р151 (FLOW-019)
+            "downtime_amount": down["downtime_amount"],
+            "downtime_line_ids": down["downtime_line_ids"],
         })
 
     rows.sort(key=lambda r: (0 if r["earned_amount"] > 0 else 1, r["last_name"]))
@@ -1056,6 +1070,8 @@ async def _create_pay_run(data: PayRunCreateInput, user: dict):
             "approved_hours": row["approved_hours"],
             "normal_hours": row.get("normal_hours", 0),
             "overtime_hours": row.get("overtime_hours", 0),
+            "downtime_hours": row.get("downtime_hours", 0),       # PR 4 / Р151 (FLOW-019)
+            "downtime_amount": row.get("downtime_amount", 0),
             "frozen_hourly_rate": row["hourly_rate"],
             "earned_amount": row["earned_amount"],
             "adjustments": adj_list,
@@ -1747,6 +1763,8 @@ async def update_pay_run(run_id: str, data: PayRunCreateInput, user: dict = Depe
                 "week_number": week_num,
                 "approved_days": er["approved_days"], "approved_hours": er["approved_hours"],
                 "normal_hours": er.get("normal_hours", 0), "overtime_hours": er.get("overtime_hours", 0),
+                "downtime_hours": er.get("downtime_hours", 0),       # PR 4 / Р151
+                "downtime_amount": er.get("downtime_amount", 0),
                 "frozen_hourly_rate": er["frozen_hourly_rate"],
                 "earned_amount": er["earned_amount"],
                 "adjustments": er.get("adjustments", []),

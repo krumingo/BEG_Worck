@@ -151,6 +151,7 @@ async def compute_financial_results(org_id: str, project_id: str) -> dict:
         "forecast_cost": _lt["forecast_cost"],             # Р102: reported, not approved
         "by_state": _lt["by_state"],
         "clock_legacy": _lt["clock"],
+        "downtime": _lt["downtime"],                       # PR 4 / Р151 (FLOW-019)
     }
     if unpaid_approved > 0:
         warnings.append(f"Одобрен, но неплатен труд: {unpaid_approved} EUR")

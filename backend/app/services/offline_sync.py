@@ -126,6 +126,9 @@ UNIQUE_INDEXES = (
      "pending_slot"),
     ("labor_quantity_approvals", [("org_id", 1), ("approved_slot", 1)], "lab_akord_one_approved_per_line",
      "approved_slot"),
+    # PR 4 / Р151 (FLOW-019): one active downtime classification per labor line
+    ("labor_line_classifications", [("org_id", 1), ("active_slot", 1)], "lab_downtime_one_active_per_line",
+     "active_slot"),
 )
 
 

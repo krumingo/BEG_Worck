@@ -10,6 +10,11 @@ Routes — LAB-AKORD-01: akord quantity on the labor line + the agreed unit labo
 * GET  /labor-terms?project_id=             — finance roles: unit labor price per SMR package
 * PUT  /labor-terms/{package_id}            — finance roles: set the price (version + history)
 
+PR 4 / Р151 (FLOW-019) — downtime; logic ``app.services.labor_downtime_service``:
+* GET  /labor-quantities/downtime?project_id=&date_from=&date_to= — approved lines + cost type
+* POST /labor-quantities/classify           — approver: an approved line is downtime (reason)
+* POST /labor-quantities/classifications/{id}/void — approver: back to labor (correction)
+
 Every write needs an ``Idempotency-Key`` (R29, 428 without it) and writes an AuditEvent.
 """
 from typing import Optional
@@ -18,6 +23,7 @@ from fastapi import APIRouter, Depends, Header
 from pydantic import BaseModel
 
 from app.deps.auth import get_current_user
+from app.services import labor_downtime_service as downtime
 from app.services import labor_quantity_service as svc
 
 router = APIRouter(tags=["Labor quantities (LAB-AKORD-01)"])
@@ -40,6 +46,17 @@ class QuantityRejection(BaseModel):
     reason: str = ""
 
 
+class DowntimeClassification(BaseModel):
+    line_id: str
+    cost_type: str = "DOWNTIME"
+    reason: str = ""
+    responsible_party: Optional[str] = None
+
+
+class ClassificationVoid(BaseModel):
+    reason: str = ""
+
+
 class LaborTerms(BaseModel):
     labor_piece_rate: float
     reason: str = ""
@@ -49,6 +66,24 @@ class LaborTerms(BaseModel):
 async def list_quantities(project_id: str, date_from: Optional[str] = None, date_to: Optional[str] = None,
                           user: dict = Depends(get_current_user)):
     return await svc.list_project(user, project_id, date_from, date_to)
+
+
+@router.get("/labor-quantities/downtime")
+async def list_downtime(project_id: str, date_from: Optional[str] = None, date_to: Optional[str] = None,
+                        user: dict = Depends(get_current_user)):
+    return await downtime.list_project(user, project_id, date_from, date_to)
+
+
+@router.post("/labor-quantities/classify")
+async def classify_downtime(data: DowntimeClassification, user: dict = Depends(get_current_user),
+                            idempotency_key: Optional[str] = Header(default=None, alias="Idempotency-Key")):
+    return await downtime.classify(user, data.model_dump(), idempotency_key)
+
+
+@router.post("/labor-quantities/classifications/{record_id}/void")
+async def void_downtime(record_id: str, data: ClassificationVoid, user: dict = Depends(get_current_user),
+                        idempotency_key: Optional[str] = Header(default=None, alias="Idempotency-Key")):
+    return await downtime.void(user, record_id, data.model_dump(), idempotency_key)
 
 
 @router.post("/labor-quantities")

@@ -2,6 +2,8 @@
 // измереното количество по акордните редове от „Отчет на труда“, и единичната цена труд по СМР
 // (само финансови роли, R31). Backend: backend/app/routes/labor_quantities.py.
 // Всеки запис носи Idempotency-Key (R29) и AuditEvent; нищо не се трие — поправката е нова версия.
+// PR 4 / Р151 (FLOW-019): раздел „Престой“ — одобрителят отбелязва одобрен ред като престой
+// (причина, отговорна страна) или го връща към труд (отмяна с причина).
 import { useCallback, useEffect, useMemo, useState } from "react";
 import API from "@/lib/api";
 import { useAuth } from "@/contexts/AuthContext";
@@ -12,7 +14,8 @@ import { toast } from "sonner";
 import { CheckCircle2, Loader2, Save, XCircle } from "lucide-react";
 import { apiErrorText, createKeyHolder, idempotencyHeaders } from "@/lib/idempotency";
 import {
-  RECORD_LABELS, STATE_LABELS, akordFormula, canApproveRole, canSetPrice, parsePositive,
+  COST_TYPE_LABELS, RECORD_LABELS, RESPONSIBLE_PARTY_LABELS, STATE_LABELS, akordFormula, canApproveRole,
+  canSetPrice, downtimeLocked, parsePositive,
 } from "@/lib/laborQuantities";
 
 const STATE_VARIANT = { approved: "default", pending: "secondary", rejected: "destructive", no_quantity: "outline" };
@@ -140,6 +143,75 @@ function LineCard({ item, packages, showPrice, canApprove, onDone }) {
   );
 }
 
+function DowntimeCard({ item, showCost, canClassify, onDone }) {
+  const [reason, setReason] = useState("");
+  const [party, setParty] = useState("company");
+  const [busy, setBusy] = useState(false);
+  const holder = useKey();
+  const locked = downtimeLocked(item.state);
+  const active = item.cost_type === "DOWNTIME" ? item.history.find((h) => h.status === "active") : null;
+
+  const run = async (call, ok) => {
+    if (!reason.trim()) { toast.error("Напишете причина"); return; }
+    setBusy(true);
+    try { await send(holder, call); toast.success(ok); setReason(""); onDone(); }
+    catch (err) { toast.error(apiErrorText(err, "Грешка")); }
+    finally { setBusy(false); }
+  };
+  const classify = () => run((cfg) => API.post("/labor-quantities/classify",
+    { line_id: item.line_id, cost_type: "DOWNTIME", reason, responsible_party: party }, cfg), "Отбелязано като престой");
+  const undo = () => run((cfg) => API.post(`/labor-quantities/classifications/${active.id}/void`, { reason }, cfg),
+    "Редът е върнат към труд");
+
+  return (
+    <div className="rounded-xl border bg-card p-3 space-y-2" data-testid={`downtime-line-${item.line_id}`}>
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0">
+          <div className="font-medium truncate">{item.worker_name || item.worker_id}</div>
+          <div className="text-xs text-muted-foreground">
+            {item.date} · {item.smr_type || "—"} · {item.hours ?? 0} ч{showCost && item.cost != null ? ` · ${item.cost} €` : ""}
+          </div>
+        </div>
+        <Badge variant={item.cost_type === "DOWNTIME" ? "secondary" : "outline"}>{COST_TYPE_LABELS[item.cost_type] || item.cost_type}</Badge>
+      </div>
+      {item.downtime && <div className="text-sm">Причина: <b>{item.downtime.reason}</b>
+        {item.downtime.responsible_party && <span className="text-muted-foreground"> · {RESPONSIBLE_PARTY_LABELS[item.downtime.responsible_party] || item.downtime.responsible_party}</span>}</div>}
+      {item.downtime_void && <p className="text-xs text-amber-600">Редът е променен след отбелязването — престоят не важи; отбележете отново.</p>}
+      {locked && <p className="text-xs text-muted-foreground">
+        Редът е {item.state === "paid" ? "платен" : "във ведомост"} — заключен; поправка само през заплатите.</p>}
+      {!locked && canClassify && (
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          <Input placeholder={active ? "Причина за отмяна" : "Причина за престоя"} value={reason}
+                 onChange={(e) => setReason(e.target.value)} className="h-11" data-testid="downtime-reason" />
+          {!active && (
+            <select value={party} onChange={(e) => setParty(e.target.value)} disabled={busy}
+                    className="h-11 w-full rounded-md border bg-background px-2 text-sm" data-testid="downtime-party">
+              {Object.entries(RESPONSIBLE_PARTY_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+            </select>
+          )}
+          <Button onClick={active ? undo : classify} disabled={busy} variant={active ? "outline" : "default"}
+                  className="h-11" data-testid={active ? "downtime-void" : "downtime-classify"}>
+            {busy && <Loader2 className="w-4 h-4 animate-spin mr-2" />}{active ? "Върни към труд" : "Престой"}
+          </Button>
+        </div>
+      )}
+      {item.history.length > 0 && (
+        <details className="text-xs text-muted-foreground">
+          <summary>История ({item.history.length})</summary>
+          <ul className="mt-1 space-y-1">
+            {item.history.map((h) => (
+              <li key={h.id}>
+                {h.status === "active" ? "важи" : "отменено"}: {h.reason}; отбелязал {h.classified_by_name || h.classified_by}
+                {h.voided_by && `, отменил ${h.voided_by_name || h.voided_by}: ${h.void_reason || ""}`}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </div>
+  );
+}
+
 function PriceRow({ pkg, onSaved }) {
   const [rate, setRate] = useState(pkg.labor_piece_rate ?? "");
   const [reason, setReason] = useState("");
@@ -184,6 +256,7 @@ export default function LaborQuantitiesPage() {
   const [tab, setTab] = useState("lines");
   const [data, setData] = useState(null);
   const [terms, setTerms] = useState(null);
+  const [downtime, setDowntime] = useState(null);
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
@@ -199,6 +272,7 @@ export default function LaborQuantitiesPage() {
     setLoading(true);
     try {
       setData((await API.get("/labor-quantities", { params: { project_id: projectId } })).data);
+      setDowntime((await API.get("/labor-quantities/downtime", { params: { project_id: projectId } })).data);
       if (showPrice) setTerms((await API.get("/labor-terms", { params: { project_id: projectId } })).data);
     } catch (err) { toast.error(apiErrorText(err, "Грешка при зареждане")); } finally { setLoading(false); }
   }, [projectId, showPrice]);
@@ -211,7 +285,7 @@ export default function LaborQuantitiesPage() {
   return (
     <div className="mx-auto w-full max-w-4xl space-y-4 px-4 py-4" data-testid="labor-quantities-page">
       <div className="space-y-1">
-        <h1 className="text-xl font-semibold">Акорд: количества</h1>
+        <h1 className="text-xl font-semibold">Акорд: количества и престой</h1>
         <p className="text-sm text-muted-foreground">
           Акордът се плаща само по одобрено измерено количество × договорена единична цена труд.
           Одобрява друг човек — не работникът и не този, който е въвел количеството.
@@ -221,16 +295,20 @@ export default function LaborQuantitiesPage() {
               className="h-11 w-full rounded-md border bg-background px-2 text-sm" data-testid="akord-project">
         {projects.map((p) => <option key={p.id} value={p.id}>{p.name || p.code || p.id}</option>)}
       </select>
-      {showPrice && (
-        <div className="flex gap-2">
-          <Button variant={tab === "lines" ? "default" : "outline"} className="h-10 flex-1" onClick={() => setTab("lines")}>
-            Редове {data ? `(${data.waiting} чакат)` : ""}
-          </Button>
+      <div className="flex gap-2">
+        <Button variant={tab === "lines" ? "default" : "outline"} className="h-10 flex-1" onClick={() => setTab("lines")}>
+          Редове {data ? `(${data.waiting} чакат)` : ""}
+        </Button>
+        <Button variant={tab === "downtime" ? "default" : "outline"} className="h-10 flex-1"
+                onClick={() => setTab("downtime")} data-testid="tab-downtime">
+          Престой {downtime?.downtime_hours ? `(${downtime.downtime_hours} ч)` : ""}
+        </Button>
+        {showPrice && (
           <Button variant={tab === "prices" ? "default" : "outline"} className="h-10 flex-1" onClick={() => setTab("prices")}>
             Единични цени труд
           </Button>
-        </div>
-      )}
+        )}
+      </div>
       {loading && <div className="flex justify-center py-6"><Loader2 className="w-6 h-6 animate-spin" /></div>}
       {!loading && tab === "lines" && (
         <div className="space-y-3">
@@ -238,6 +316,19 @@ export default function LaborQuantitiesPage() {
           {items.map((it) => (
             <LineCard key={`${it.line_id}-${it.history.length}-${it.state}`} item={it} packages={data.packages || []}
                       showPrice={showPrice} canApprove={canApprove} onDone={load} />
+          ))}
+        </div>
+      )}
+      {!loading && tab === "downtime" && (
+        <div className="space-y-3">
+          <p className="text-sm text-muted-foreground">
+            Престоят е отделен вид разход (не е нормално време и не е акорд). Отбелязва одобрителят —
+            не работникът и не този, който е отчел реда. Промяна на реда отменя отбелязването.
+          </p>
+          {(downtime?.items || []).length === 0 && <p className="text-sm text-muted-foreground">Няма одобрени редове за този обект.</p>}
+          {(downtime?.items || []).map((it) => (
+            <DowntimeCard key={`${it.line_id}-${it.history.length}-${it.cost_type}`} item={it} showCost={!!downtime?.show_cost}
+                          canClassify={canApproveRole(role) && !!downtime?.can_classify} onDone={load} />
           ))}
         </div>
       )}

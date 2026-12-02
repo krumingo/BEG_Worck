@@ -109,6 +109,7 @@ async def compute_project_pnl(org_id: str, project_id: str) -> dict:
                            "normal_hours": _lt["normal_hours"], "overtime_hours": _lt["overtime_hours"],
                            "unpaid_cost": _lt["unpaid_cost"], "paid_cost": _lt["paid_cost"]},
         "clock_legacy": _lt["clock"],
+        "downtime": _lt["downtime"],            # PR 4 / Р151 (FLOW-019): inside approved_lines
         "by_state": _lt["by_state"],            # Р102: reported (forecast) / approved / batched / paid
         "forecast_cost": _lt["forecast_cost"],  # reported, not approved — NOT in labor_cost
         "source": "labor_cost_reader",

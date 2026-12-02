@@ -358,6 +358,7 @@ async def get_project_net_profit(
                    "total_hours": _lt["hours"], "total_cost": _lt["cost"],
                    "unpaid_cost": _lt["unpaid_cost"], "paid_cost": _lt["paid_cost"],
                    "forecast_cost": _lt["forecast_cost"], "by_state": _lt["by_state"],
+                   "downtime": _lt["downtime"],                     # PR 4 / Р151 (FLOW-019)
                    "clock_legacy": dict(_lt["clock"], counted=False),
                    "manual_entries_not_counted": ({"hours": _manual["total_hours"], "cost": _manual["total_cost"]}
                                                   if _manual.get("has_data") else None),

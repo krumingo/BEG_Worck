@@ -662,4 +662,5 @@ async def r31_budget_view(user: dict, project_id: str, body, *, source: str = "s
 # LAB-R96 step 3b: the keys that split a labor figure into its parts (finance view only).
 LABOR_SPLIT_KEYS = frozenset({
     "labor_components", "approved_lines", "clock_legacy", "clock_legacy_cost",
-    "clock_legacy_hours", "forecast_cost", "manual_entries_not_counted"})
+    "clock_legacy_hours", "forecast_cost", "manual_entries_not_counted",
+    "downtime"})   # PR 4 / Р151: the downtime part of a labor figure

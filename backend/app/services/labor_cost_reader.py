@@ -81,6 +81,21 @@ FIX-PAY-06 / Р113 + Р115 (Krum 28.11.2026: „ставката не се за�
   across the month end) rounds the worker's sub-euro remainder UP (pay_runs.py); the
   difference is the row's ``roundup_amount`` line „закръгляне", split over the run's lines
   (``roundup_line_amounts``) and added to their cost — it is labor cost, so P&L == paid.
+
+PR 4 / Р151 — downtime (FLOW-019 "Престой — отделен трудов и финансов слой")
+* An approver may classify an APPROVED flat labor line as ``DOWNTIME``
+  (``labor_downtime_service``, record ``labor_line_classifications``). The reader marks each
+  line ``cost_type`` = ``DOWNTIME`` | ``LABOR`` (``downtime_terms``) — read here only, no second
+  calculator: the line's cost stays exactly what the pay run's formula gives (FLOW-019:
+  "Класификацията на престоя не решава автоматично дали часовете се плащат на човека;
+  възнаграждението се определя от трудовите правила и FLOW-028").
+* A classification counts only while the line is what was classified: its fingerprint
+  (worker, date, project, activity, hours, approved_at) must still match, the line must still
+  be approved. A later change of the line (reset → edit → re-approval) voids it — also when a
+  writer forgot to void it (read-time check, fail closed: the line is plain labor again).
+* Totals (``summarize``): ``hours`` / ``cost`` still hold ALL approved lines (downtime never
+  disappears as a cost, FLOW-019); ``downtime`` is its own component and ``normal_hours`` /
+  ``overtime_hours`` / ``overtime_cost`` are the productive (non-downtime) lines only.
 """
 from __future__ import annotations
 
@@ -107,6 +122,9 @@ AKORD_NO_QTY = "Акорд: няма одобрено количество"
 AKORD_NO_PRICE = "Акорд: няма договорена единична цена труд"
 AKORD_PENDING = " — количеството чака одобрение"      # LAB-AKORD-01
 AKORD_REJECTED = " — количеството е отказано: "
+COST_LABOR = "LABOR"            # PR 4 / Р151 (FLOW-019): the cost type of a labor line
+COST_DOWNTIME = "DOWNTIME"      # approved line classified as downtime by an approver
+DOWNTIME_LABEL = "престой"
 
 
 # ═══════════════════════════════════════════════════════════════════ the formula
@@ -564,6 +582,87 @@ async def akord_terms(tenant: TenantData, org_id: str, lines: List[dict]) -> Dic
     return out
 
 
+def line_fingerprint(worker_id: Any, date: Any, project_id: Any, activity: Any, hours: Any,
+                     approved_at: Any) -> str:
+    """PR 4 / Р151: what a downtime classification was made on — the line's worker, day,
+    project, activity, hours and approval. Any change of these voids the classification."""
+    try:
+        h = "%.2f" % round(float(hours or 0), 2)
+    except (TypeError, ValueError):
+        h = str(hours)
+    return "|".join([str(worker_id or ""), str(date or ""), str(project_id or ""),
+                     norm_activity(activity), h, str(approved_at or "")])
+
+
+def view_fingerprint(ln: dict) -> str:
+    """``line_fingerprint`` of a reader line (``_view`` shape)."""
+    return line_fingerprint(ln.get("worker_id"), ln.get("date"), ln.get("project_id"),
+                            ln.get("activity"), ln.get("hours"), ln.get("approved_at"))
+
+
+async def downtime_terms(tenant: TenantData, org_id: str, lines: List[dict]) -> Dict[str, dict]:
+    """PR 4 / Р151: per line id, the ACTIVE downtime classification that still holds —
+    ``{classification_id, reason, responsible_party, classified_by, classified_at}`` — or
+    ``{"void": "line_changed", "classification_id": ...}`` when an active record no longer
+    matches the line (read-time void). Records the worker wrote for himself never count."""
+    ids = sorted({ln["line_id"] for ln in lines if ln.get("format") == "flat" and ln.get("line_id")})
+    if not ids:
+        return {}
+    recs = await tenant.labor_line_classifications.find(
+        {"org_id": org_id, "line_id": {"$in": ids}, "status": "active"}, {"_id": 0}).to_list(len(ids) * 4 + 10)
+    by_line: Dict[str, List[dict]] = defaultdict(list)
+    for r in recs:
+        by_line[r.get("line_id")].append(r)
+    out: Dict[str, dict] = {}
+    for ln in lines:
+        found = by_line.get(ln.get("line_id"))
+        if not found:
+            continue
+        found.sort(key=lambda r: (str(r.get("classified_at") or ""), str(r.get("id") or "")))
+        r = found[-1]
+        ok = (r.get("cost_type") == COST_DOWNTIME and ln.get("state") in COST_STATES
+              and r.get("worker_id") == ln.get("worker_id")
+              and r.get("classified_by") and r.get("classified_by") != ln.get("worker_id")
+              and r.get("fingerprint") == view_fingerprint(ln))
+        if ok:
+            out[ln["line_id"]] = {"classification_id": r.get("id"), "reason": r.get("reason") or "",
+                                  "responsible_party": r.get("responsible_party"),
+                                  "classified_by": r.get("classified_by"),
+                                  "classified_at": r.get("classified_at")}
+        else:
+            out[ln["line_id"]] = {"void": "line_changed", "classification_id": r.get("id")}
+    return out
+
+
+def _mark_cost_types(lines: List[dict], terms: Dict[str, dict]) -> None:
+    for ln in lines:
+        t = terms.get(ln.get("line_id")) or {}
+        if t and not t.get("void"):
+            ln["cost_type"], ln["downtime"] = COST_DOWNTIME, t
+        else:
+            ln["cost_type"] = COST_LABOR
+            if t.get("void"):
+                ln["downtime_void"] = {"reason": t["void"], "classification_id": t.get("classification_id")}
+
+
+def downtime_split(lines: List[dict], earned: float) -> dict:
+    """PR 4 / Р151 — the pay run row's downtime part: the run's ``earned`` amount over its
+    lines by their reader cost (``allocate``, exact to the cent), summed over the DOWNTIME
+    lines; normal / overtime hours of the productive lines only. Not a second formula."""
+    down = [ln for ln in lines if ln.get("cost_type") == COST_DOWNTIME]
+    prod = [ln for ln in lines if ln.get("cost_type") != COST_DOWNTIME]
+    amount = 0.0
+    weights = [(ln["id"], float(ln.get("cost") or 0)) for ln in lines]
+    if down and sum(w for _, w in weights) > 0:
+        parts = allocate(earned, weights)
+        amount = round(sum(parts.get(ln["id"], 0.0) for ln in down), 2)
+    return {"downtime_hours": round(sum(ln["hours"] for ln in down), 1),
+            "downtime_amount": amount,
+            "downtime_line_ids": [ln["id"] for ln in down],
+            "normal_hours": round(sum(ln.get("normal_hours", 0) for ln in prod), 1),
+            "overtime_hours": round(sum(ln.get("overtime_hours", 0) for ln in prod), 1)}
+
+
 def _open_note(recs: Optional[List[dict]]) -> str:
     """LAB-AKORD-01: why there is no approved quantity — waiting, or rejected with its reason."""
     if not recs:
@@ -641,6 +740,7 @@ async def labor_lines(org_id: str, *, project_id: Optional[str] = None,
     runs = await _run_rows(tenant, org_id, (v["pay_run_id"] for v in everything))
     akord = await akord_terms(tenant, org_id, everything)
     _cost(everything, profiles, runs, akord)
+    _mark_cost_types(everything, await downtime_terms(tenant, org_id, everything))   # Р151
     return [v for v in everything if v["line_id"] in ids]
 
 
@@ -834,6 +934,8 @@ def summarize(lines: List[dict], clock: Optional[List[dict]] = None) -> dict:
     forecast; ``clock`` is the old clock component, NOT inside the line totals."""
     by_state = {s: _empty() for s in ALL_STATES}
     tot = {"hours": 0.0, "cost": 0.0, "normal_hours": 0.0, "overtime_hours": 0.0, "overtime_cost": 0.0}
+    down = _empty()
+    down.update(unpaid_cost=0.0, paid_cost=0.0)
     for ln in lines:
         b = by_state[ln["state"]]
         b["hours"] += ln["hours"]
@@ -842,12 +944,21 @@ def summarize(lines: List[dict], clock: Optional[List[dict]] = None) -> dict:
         if ln["state"] in COST_STATES:
             tot["hours"] += ln["hours"]
             tot["cost"] += ln["cost"]
+            if ln.get("cost_type") == COST_DOWNTIME:
+                # PR 4 / Р151 (FLOW-019): downtime is its own cost type, not normal time
+                down["hours"] += ln["hours"]
+                down["cost"] += ln["cost"]
+                down["lines"] += 1
+                down["paid_cost" if ln["state"] == STATE_PAID else "unpaid_cost"] += ln["cost"]
+                continue
             tot["normal_hours"] += ln["normal_hours"]
             tot["overtime_hours"] += ln["overtime_hours"]
             tot["overtime_cost"] += ln["overtime_cost"]
     for b in by_state.values():
         b["hours"], b["cost"] = round(b["hours"], 2), round(b["cost"], 2)
     out = {k: round(v, 2) for k, v in tot.items()}
+    out["downtime"] = dict({k: round(v, 2) if isinstance(v, float) else v for k, v in down.items()},
+                           label=DOWNTIME_LABEL)
     out["by_state"] = by_state
     out["unpaid_cost"] = round(by_state[STATE_APPROVED]["cost"] + by_state[STATE_BATCHED]["cost"], 2)
     out["paid_cost"] = by_state[STATE_PAID]["cost"]
@@ -896,6 +1007,7 @@ def components(totals: dict) -> dict:
                                "unpaid_cost": totals["unpaid_cost"],
                                "paid_cost": totals["paid_cost"]},
             "clock_legacy": totals["clock"],
+            "downtime": totals.get("downtime"),           # PR 4 / Р151: part of approved_lines
             "forecast_cost": totals["forecast_cost"],     # reported, not approved — not counted
             "source": "labor_cost_reader"}
 
