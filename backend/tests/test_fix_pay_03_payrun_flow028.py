@@ -20,6 +20,7 @@ disposable MongoDB).
 
     PYTHONPATH=. pytest tests/test_fix_pay_03_payrun_flow028.py -v --noconftest -p no:cacheprovider
 """
+import uuid
 import importlib
 
 import math
@@ -53,7 +54,7 @@ async def create_run(c, wid, amount, report_ids=None, status="confirmed"):
     row = {"employee_id": wid, "paid_now_amount": math.floor(amount)}   # FIX-PAY-05 / Р113: whole euros
     if report_ids:
         row["selected_report_ids"] = report_ids
-    return await c.post("/api/pay-runs", headers=headers("admin"), json={
+    return await c.post("/api/pay-runs", headers={**headers("admin"), "Idempotency-Key": uuid.uuid4().hex}, json={
         "run_type": "weekly", "period_start": WEEK[0], "period_end": WEEK[1],
         "rows": [row], "status": status})
 

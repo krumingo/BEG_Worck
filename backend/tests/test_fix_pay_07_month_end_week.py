@@ -19,6 +19,7 @@ real disposable MongoDB).
 
     PYTHONPATH=. pytest tests/test_fix_pay_07_month_end_week.py -v --noconftest -p no:cacheprovider
 """
+import uuid
 from datetime import datetime, timedelta
 
 from tests.test_fix_pay_06_exact_rate_roundup import cost, gen, mark_paid, outflows, pay
@@ -110,7 +111,7 @@ def test_week_across_month_end_rejects_more_than_rounded_up(monkeypatch, backend
         await lines(op, CROSS[2], "cross")
         body = {"run_type": "weekly", "period_start": CROSS[0], "period_end": CROSS[1],
                 "status": "confirmed"}
-        r = await c.post("/api/pay-runs", headers=headers("admin"),
+        r = await c.post("/api/pay-runs", headers={**headers("admin"), "Idempotency-Key": uuid.uuid4().hex},
                          json=dict(body, rows=[{"employee_id": W0, "paid_now_amount": 407}]))
         assert r.status_code == 400 and "rounded up" in r.text, r.text
     run(monkeypatch, backend, scenario)

@@ -22,6 +22,7 @@ real disposable MongoDB).
 
     PYTHONPATH=. pytest tests/test_fix_pay_06_exact_rate_roundup.py -v --noconftest -p no:cacheprovider
 """
+import uuid
 from datetime import datetime, timedelta
 
 from tests.test_fix_pay_03_payrun_flow028 import reader
@@ -64,7 +65,7 @@ async def mark_paid(c, run_id):
 async def pay(c, op, ps, pe, wid, amount=None):
     """Generate, pay the proposed amount (or ``amount``), mark paid; (preview, frozen row, id)."""
     w = await gen(c, ps, pe, wid)
-    r = await c.post("/api/pay-runs", headers=headers("admin"), json={
+    r = await c.post("/api/pay-runs", headers={**headers("admin"), "Idempotency-Key": uuid.uuid4().hex}, json={
         "run_type": "weekly", "period_start": ps, "period_end": pe, "status": "confirmed",
         "rows": [{"employee_id": wid, "paid_now_amount": w["payable_now"] if amount is None else amount}]})
     assert r.status_code == 200, r.text
@@ -198,10 +199,10 @@ def test_round_up_is_at_most_one_euro_up_and_partial_pays_carry(monkeypatch, bac
         await lines(op, W2, 3)
         ps, pe, _ = week(3)
         body = {"run_type": "weekly", "period_start": ps, "period_end": pe, "status": "confirmed"}
-        r = await c.post("/api/pay-runs", headers=headers("admin"),
+        r = await c.post("/api/pay-runs", headers={**headers("admin"), "Idempotency-Key": uuid.uuid4().hex},
                          json=dict(body, rows=[{"employee_id": W2, "paid_now_amount": 456}]))
         assert r.status_code == 400 and "rounded up" in r.text, r.text
-        r = await c.post("/api/pay-runs", headers=headers("admin"),
+        r = await c.post("/api/pay-runs", headers={**headers("admin"), "Idempotency-Key": uuid.uuid4().hex},
                          json=dict(body, rows=[{"employee_id": W2, "paid_now_amount": 454}]))
         assert r.status_code == 200, r.text
         er = r.json()["employee_rows"][0]

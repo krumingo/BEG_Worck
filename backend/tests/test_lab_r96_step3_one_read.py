@@ -18,6 +18,7 @@ disposable MongoDB).
 
     PYTHONPATH=. pytest tests/test_lab_r96_step3_one_read.py -v --noconftest -p no:cacheprovider
 """
+import uuid
 import asyncio
 import importlib
 
@@ -251,7 +252,7 @@ def test_paid_or_batched_line_is_locked(monkeypatch, backend, fmt, paid):
         if paid:
             await pay(c, W0, 96)
         else:
-            r = await c.post("/api/pay-runs", headers=headers("admin"), json={
+            r = await c.post("/api/pay-runs", headers={**headers("admin"), "Idempotency-Key": uuid.uuid4().hex}, json={
                 "run_type": "weekly", "period_start": WEEK[0], "period_end": WEEK[1],
                 "rows": [{"employee_id": W0, "paid_now_amount": 96}], "status": "confirmed"})
             assert r.status_code == 200, r.text
@@ -279,7 +280,7 @@ def test_reopen_releases_both_formats(monkeypatch, backend):
     async def scenario(c, op):
         rid = await approved_tech_report(c, W0)
         await seed_old_format_approved(op, wid=W1, rid="old-w1")
-        r = await c.post("/api/pay-runs", headers=headers("admin"), json={
+        r = await c.post("/api/pay-runs", headers={**headers("admin"), "Idempotency-Key": uuid.uuid4().hex}, json={
             "run_type": "weekly", "period_start": WEEK[0], "period_end": WEEK[1],
             "rows": [{"employee_id": W0, "paid_now_amount": 96},
                      {"employee_id": W1, "paid_now_amount": 110}], "status": "confirmed"})

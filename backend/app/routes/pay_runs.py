@@ -4,7 +4,7 @@ Formula: remaining = earned + bonuses - deductions + carry_in - previously_paid 
 FIX-PAY-05 / Р113: paid_now in whole euros, at most that due amount rounded down; the remaining
 cents are the worker's remainder (carry_in of his next pay run).
 """
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from typing import Annotated, Optional, List
 from datetime import datetime, timezone, timedelta
 from pydantic import BaseModel, BeforeValidator, Field, ValidationInfo
@@ -876,11 +876,64 @@ async def generate_pay_run(
 
 # ── Create / Confirm Pay Run + Generate Slips ──────────────────────
 
+PAY_RUN_CREATE_ACTION = "pay_run.create"
+
+
 @router.post("/pay-runs")
-async def create_pay_run(data: PayRunCreateInput, user: dict = Depends(get_current_user)):
-    tenant = _tenant(user)
+async def create_pay_run(data: PayRunCreateInput, user: dict = Depends(get_current_user),
+                         idempotency_key: Optional[str] = Header(default=None, alias="Idempotency-Key")):
+    """PR 4 (Р152, ported from #73 LAB-01-E / FG-80, R29): a Pay Run is created only under an
+    ``Idempotency-Key`` (W0-04 registry, per tenant). No key → 428. The same key with the same
+    body returns the run created the first time (``idempotent_replay``, no second run); the same
+    key with another body → 409; a key still in progress → 409. A failed attempt may be retried
+    under the same key. The role check runs before the key is reserved."""
+    from app.audit.idempotency import (
+        IDEMPOTENCY_COMPLETED, IDEMPOTENCY_DUPLICATE, IDEMPOTENCY_STARTED, IdempotencyConflict,
+        IdempotencyUnprotected, begin_idempotent, complete_idempotent, fail_idempotent,
+        request_fingerprint)
     if user["role"] not in ["Admin", "Owner"]:
         raise HTTPException(status_code=403, detail="Only Admin/Owner")
+    org_id = user["org_id"]
+    key = (idempotency_key or "").strip()
+    if not key:
+        raise HTTPException(status_code=428, detail="Idempotency-Key header is required (R29)")
+    if len(key) > 200:
+        raise HTTPException(status_code=400, detail="Idempotency-Key is too long (max 200)")
+    try:
+        state = await begin_idempotent(db, tenant_id=org_id, key=key, action=PAY_RUN_CREATE_ACTION,
+                                       request_fingerprint=request_fingerprint(data.model_dump()))
+    except IdempotencyConflict:
+        raise HTTPException(status_code=409, detail="Idempotency-Key was already used for another Pay Run request")
+    except IdempotencyUnprotected:
+        # fail closed: without the unique reservation index no money write is made
+        raise HTTPException(status_code=503, detail="Idempotency registry is not protected; nothing written")
+    if state.get("status") == IDEMPOTENCY_DUPLICATE:
+        if state.get("prior_status") == IDEMPOTENCY_COMPLETED and state.get("result_reference"):
+            run = await _tenant(user).pay_runs.find_one(
+                {"org_id": org_id, "id": state["result_reference"]}, {"_id": 0})
+            if run:
+                return dict(run, idempotent_replay=True)
+        raise HTTPException(status_code=409, detail="A Pay Run with this Idempotency-Key is in progress")
+    if state.get("status") != IDEMPOTENCY_STARTED:
+        # only an explicit STARTED reservation writes
+        raise HTTPException(status_code=409, detail="A Pay Run with this Idempotency-Key is in progress")
+    try:
+        result = await _create_pay_run(data, user)
+    except HTTPException as exc:
+        await fail_idempotent(db, tenant_id=org_id, key=key, action=PAY_RUN_CREATE_ACTION,
+                              error_code=f"http_{exc.status_code}")
+        raise
+    except Exception as exc:
+        await fail_idempotent(db, tenant_id=org_id, key=key, action=PAY_RUN_CREATE_ACTION,
+                              error_code=type(exc).__name__)
+        raise
+    await complete_idempotent(db, tenant_id=org_id, key=key, action=PAY_RUN_CREATE_ACTION,
+                              result_reference=result["id"])
+    return result
+
+
+async def _create_pay_run(data: PayRunCreateInput, user: dict):
+    tenant = _tenant(user)
     org_id = user["org_id"]
     now = datetime.now(timezone.utc).isoformat()
 

@@ -19,6 +19,7 @@ real disposable MongoDB).
 
     PYTHONPATH=. pytest tests/test_fix_pay_05_whole_euro.py -v --noconftest -p no:cacheprovider
 """
+import uuid
 from datetime import datetime, timedelta
 
 import pytest
@@ -67,7 +68,7 @@ def row(g, wid):
 
 async def create(c, k, wid, amount, status="confirmed"):
     ps, pe, _ = week(k)
-    return await c.post("/api/pay-runs", headers=headers("admin"), json={
+    return await c.post("/api/pay-runs", headers={**headers("admin"), "Idempotency-Key": uuid.uuid4().hex}, json={
         "run_type": "weekly", "period_start": ps, "period_end": pe,
         "rows": [{"employee_id": wid, "paid_now_amount": amount}], "status": status})
 

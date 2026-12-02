@@ -8,6 +8,7 @@ not hold on de720f94; a plain test protects a rule that already holds.
 
     PYTHONPATH=. pytest tests/test_lab_r96_rules.py tests/test_lab_r96_money_rules.py -v --noconftest -p no:cacheprovider
 """
+import uuid
 import math
 
 import pytest
@@ -58,7 +59,7 @@ async def project_profit(c):
 async def pay(c, wid, amount):
     """Pay ``amount`` — FIX-PAY-05 / Р113: in whole euros (rounded down), the cents stay as
     the worker's remainder. The labor cost (reader / P&L) stays the exact earned amount."""
-    r = await c.post("/api/pay-runs", headers=headers("admin"), json={
+    r = await c.post("/api/pay-runs", headers={**headers("admin"), "Idempotency-Key": uuid.uuid4().hex}, json={
         "run_type": "weekly", "period_start": WEEK[0], "period_end": WEEK[1],
         "rows": [{"employee_id": wid, "paid_now_amount": math.floor(amount)}], "status": "confirmed"})
     assert r.status_code == 200, r.text

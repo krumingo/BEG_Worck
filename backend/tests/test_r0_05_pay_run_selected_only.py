@@ -184,7 +184,8 @@ def body(rows, status="confirmed"):
 
 
 async def _create(c, rows, status="confirmed", who="admin-a"):
-    return await c.post("/api/pay-runs", json=body(rows, status), headers=H[who]())
+    return await c.post("/api/pay-runs", json=body(rows, status),
+                        headers={**H[who](), "Idempotency-Key": uuid.uuid4().hex})   # PR 4 (R29)
 
 
 async def _patch(c, run_id, rows, status="confirmed", who="admin-a"):

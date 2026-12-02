@@ -1,6 +1,7 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import API from "@/lib/api";
+import { createIdempotencyHolder, idempotencyHeaders } from "@/lib/idempotency";
 import { useAuth } from "@/contexts/AuthContext";
 import { canPreviewPayRun, canCreatePayRun, canEditCompanySettings } from "@/lib/screenAccess";
 import { Button } from "@/components/ui/button";
@@ -555,11 +556,21 @@ export default function PayRunsPage() {
     return { count: rows.length, net: Math.round(net * 100) / 100, paid: Math.round(paid * 100) / 100, roundup: Math.round(roundup * 100) / 100, carry: Math.round((net + roundup - paid) * 100) / 100 };
   })();
 
+  // PR 4 (R29, from #73 LAB-01-E): one Idempotency-Key per Pay Run request body. A double
+  // click or a retry of the same body reuses the key (the server returns the first run, never
+  // a second one); a different body or a finished save takes a new key.
+  const payRunIdem = useRef(createIdempotencyHolder());
+  const postPayRun = async (body) => {
+    const res = await API.post("/pay-runs", body, idempotencyHeaders(payRunIdem.current.keyFor("/pay-runs", body)));
+    payRunIdem.current.done();
+    return res;
+  };
+
   const handleSaveDraft = async () => {
     if (!preview || !mayCreate) return;
     setCreating(true);
     try {
-      await API.post("/pay-runs", { run_type: "weekly", period_start: periodStart, period_end: periodEnd, rows: buildRows(), status: "draft" });
+      await postPayRun({ run_type: "weekly", period_start: periodStart, period_end: periodEnd, rows: buildRows(), status: "draft" });
       toast.success("Чернова записана");
       setTab("history");
     } catch (err) { toast.error(err.response?.data?.detail || "Грешка"); }
@@ -570,7 +581,7 @@ export default function PayRunsPage() {
     if (!preview || !mayCreate) return;
     setCreating(true);
     try {
-      const res = await API.post("/pay-runs", { run_type: "weekly", period_start: periodStart, period_end: periodEnd, rows: buildRows(), status: "confirmed" });
+      const res = await postPayRun({ run_type: "weekly", period_start: periodStart, period_end: periodEnd, rows: buildRows(), status: "confirmed" });
       const newId = res.data?.id;
       // Pay immediately so the advance balance drops and (later) cash leaves Каса — one action.
       if (newId) {

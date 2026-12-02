@@ -41,6 +41,7 @@ dropped afterwards. Authentication is real (JWT + user loaded from the database)
     W0_03_REAL_MONGO_URL='mongodb://127.0.0.1:27018/?directConnection=true' \\
         PYTHONPATH=. pytest tests/test_r0_06_paid_pay_run.py -v --noconftest
 """
+import uuid
 import asyncio
 
 import pytest
@@ -100,7 +101,8 @@ EXPECTED_OUTFLOWS = {"emp-a1": 450, "emp-a2": 300}
 
 
 async def _create(c, status="confirmed", who="admin-a"):
-    r = await c.post("/api/pay-runs", json=body(_rows(), status), headers=H[who]())
+    r = await c.post("/api/pay-runs", json=body(_rows(), status),
+                     headers={**H[who](), "Idempotency-Key": uuid.uuid4().hex})   # PR 4 (R29)
     assert r.status_code == 200, r.text
     return r.json()["id"]
 
