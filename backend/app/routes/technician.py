@@ -445,10 +445,12 @@ async def get_roster(project_id: str, date: Optional[str] = None, user: dict = D
     worker_ids = [w.get("worker_id") for w in doc.get("workers", []) if w.get("worker_id")]
     att_entries = {}
     if worker_ids:
+        # Р166 / FLOW-013: the status on THIS object — a worker may have another object's
+        # entry the same day, which must not show (or overwrite) here
         entries = await tenant.attendance_entries.find(
-            {"org_id": org_id, "date": d, "user_id": {"$in": worker_ids}},
+            {"org_id": org_id, "date": d, "project_id": project_id, "user_id": {"$in": worker_ids}},
             {"_id": 0, "user_id": 1, "status": 1},
-        ).to_list(200)
+        ).to_list(None)
         att_entries = {e["user_id"]: e["status"] for e in entries}
 
     for w in doc.get("workers", []):
@@ -734,10 +736,11 @@ async def get_enriched_roster(project_id: str, user: dict = Depends(get_current_
     raw_ids = [w.get("worker_id", "") for w in workers_raw if w.get("worker_id")]
     att_map = {}
     if raw_ids:
+        # Р166 / FLOW-013: the status on THIS object (the hours below are the day's total)
         att_entries = await tenant.attendance_entries.find(
-            {"org_id": org_id, "date": today, "user_id": {"$in": raw_ids}},
+            {"org_id": org_id, "date": today, "project_id": project_id, "user_id": {"$in": raw_ids}},
             {"_id": 0, "user_id": 1, "status": 1},
-        ).to_list(200)
+        ).to_list(None)
         att_map = {e["user_id"]: e["status"] for e in att_entries}
 
     workers = []

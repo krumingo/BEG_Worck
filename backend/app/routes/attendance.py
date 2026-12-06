@@ -110,6 +110,24 @@ async def is_past_deadline(org_id: str):
     end_hour = int(end.split(":")[0])
     return now_hour() >= end_hour
 
+async def day_hours(org_id: str, user_id: str, date: str) -> dict:
+    """Р166 / FLOW-013 „Един човек на няколко обекта“: the worker's hours for the day summed
+    over EVERY object, with the existing overtime alarm (``daily_reports.check_employee_hours``:
+    > 8 h warning, > 12 h critical) — one source for the total and the alarm."""
+    from app.routes.daily_reports import check_employee_hours
+    chk = await check_employee_hours(org_id, user_id, date)
+    return {"day_total_hours": chk["total_hours"], "day_hours_level": chk["level"],
+            "day_hours_warnings": chk["warnings"], "day_projects_count": chk["projects_count"]}
+
+
+def entries_by_user(entries) -> dict:
+    """Р166: a worker may have one entry per OBJECT for the day — never a single one per day."""
+    out: dict = {}
+    for e in entries:
+        out.setdefault(e.get("user_id"), []).append(e)
+    return out
+
+
 def attendance_day_key(org_id, user_id, project_id, date) -> str:
     """FG-640: org | worker | object | local day (FLOW-013: a worker may be on two objects)."""
     return "%s|%s|%s|%s" % (org_id, user_id, project_id or "", date)
@@ -475,7 +493,8 @@ async def get_my_attendance_today(user: dict = Depends(get_current_user)):
         projects = projs
     _, end = await get_org_attendance_window(user["org_id"])
     return {"entry": entry, "entries": entries, "date": date, "past_deadline": past_deadline, "deadline": end,
-            "active_projects": projects}
+            "active_projects": projects,
+            **await day_hours(user["org_id"], user["id"], date)}         # Р166: the day's total
 
 @router.get("/attendance/my-range")
 async def get_my_attendance_range(user: dict = Depends(get_current_user), from_date: str = "", to_date: str = ""):
@@ -573,14 +592,20 @@ async def get_site_attendance_today(user: dict = Depends(get_current_user), proj
     if unique_user_ids:
         entries = await tenant.attendance_entries.find(
             {"org_id": org_id, "date": date, "user_id": {"$in": unique_user_ids}}, {"_id": 0}
-        ).to_list(500)
-        entries_map = {e["user_id"]: e for e in entries}
+        ).sort("marked_at", 1).to_list(None)
+        entries_map = entries_by_user(entries)
     result = []
     for uid in unique_user_ids:
         u = await tenant.users.find_one({"id": uid}, {"_id": 0, "id": 1, "first_name": 1, "last_name": 1, "email": 1, "role": 1})
         if not u:
             continue
-        entry = entries_map.get(uid)
+        # Р166 / FLOW-013: one entry per object — for one object its OWN entry (the worker may
+        # be marked on another object and still be missing here), for all objects the first
+        day_entries = entries_map.get(uid, [])
+        if project_id:
+            entry = next((e for e in day_entries if e.get("project_id") == project_id), None)
+        else:
+            entry = day_entries[0] if day_entries else None
         # Check for daily reports (for workers without attendance but with reports)
         report_check = await tenant.employee_daily_reports.find_one(
             {"org_id": org_id, "date": date, "worker_id": uid,
@@ -592,6 +617,8 @@ async def get_site_attendance_today(user: dict = Depends(get_current_user), proj
             "user_email": u["email"], "user_role": u["role"],
             "attendance": entry, "marked": entry is not None,
             "has_report": report_check is not None,
+            "attendance_entries": day_entries,                  # Р166: every object of the day
+            **await day_hours(org_id, uid, date),
         })
     missing_count = sum(1 for r in result if not r["marked"])
     return {"users": result, "missing_count": missing_count, "date": date}
@@ -652,10 +679,14 @@ async def create_or_get_draft(data: WorkReportDraftCreate, user: dict = Depends(
     tenant = _tenant(user)
     date = data.date or today_str()
     org_id = user["org_id"]
-    att = await tenant.attendance_entries.find_one({
+    # Р166 / FLOW-013: the presence on THIS object is the one the report links to; a presence
+    # on another object of the same day still counts (as before), never an arbitrary one first
+    present = await tenant.attendance_entries.find({
         "org_id": org_id, "date": date, "user_id": user["id"],
         "status": {"$in": ["Present", "Late"]}
-    })
+    }).sort("marked_at", 1).to_list(None)
+    att = next((e for e in present if e.get("project_id") == data.project_id),
+               present[0] if present else None)
     if not att:
         raise HTTPException(status_code=400, detail="Attendance must be marked as Present or Late before creating a work report")
     project = await tenant.projects.find_one({"id": data.project_id, "org_id": org_id})
@@ -1001,8 +1032,10 @@ async def get_unclear_status(user: dict = Depends(get_current_user), project_id:
     att_entries = await tenant.attendance_entries.find(
         {"org_id": org_id, "date": date, "user_id": {"$in": all_active_ids}},
         {"_id": 0, "user_id": 1, "status": 1, "project_id": 1},
-    ).to_list(500)
-    att_map = {e["user_id"]: e for e in att_entries}
+    ).to_list(None)
+    # Р166 / FLOW-013: one entry per object — the worker is clear when ANY of the day's entries
+    # says so (an Absent on one object must not hide a Present on another)
+    att_by_user = entries_by_user(att_entries)
 
     # Get workers with reports today (on any project)
     reports_today = await tenant.employee_daily_reports.find(
@@ -1023,14 +1056,14 @@ async def get_unclear_status(user: dict = Depends(get_current_user), project_id:
     unclear = []
     clear_ids = set()
     for uid in all_active_ids:
-        att = att_map.get(uid)
+        statuses = {e.get("status") for e in att_by_user.get(uid, [])}
         cal = cal_map.get(uid)
 
         # Clear if: Present/Late, or SickLeave/Leave, or in calendar as leave/sick
-        if att and att.get("status") in ("Present", "Late"):
+        if statuses & {"Present", "Late"}:
             clear_ids.add(uid)
             continue
-        if att and att.get("status") in ("SickLeave", "Leave", "Vacation", "Excused", "Holiday"):
+        if statuses & {"SickLeave", "Leave", "Vacation", "Excused", "Holiday"}:
             clear_ids.add(uid)
             continue
         if cal:

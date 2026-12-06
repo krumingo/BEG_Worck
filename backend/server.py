@@ -457,7 +457,11 @@ async def startup():
     from app.services import client_acts as client_acts_service
     await client_acts_service.ensure_indexes(db)
     await db.project_phases.create_index("project_id")
-    await db.attendance_entries.create_index([("org_id", 1), ("date", 1), ("user_id", 1)], unique=True)
+    # Р166 (2) / FLOW-013: one entry per worker, OBJECT and day — the old unique
+    # (org_id, date, user_id) is replaced (created first, then the old one dropped by its
+    # exact name and keys), in the operational database and every tenant database.
+    from app.services.attendance_uniqueness import ensure_attendance_indexes_for_installation
+    await ensure_attendance_indexes_for_installation(db, _oh01_registry.system_db)
     await db.attendance_entries.create_index([("org_id", 1), ("date", 1)])
     await db.work_reports.create_index([("org_id", 1), ("date", 1), ("user_id", 1), ("project_id", 1)], unique=True)
     await db.work_reports.create_index([("org_id", 1), ("date", 1)])
@@ -590,11 +594,12 @@ async def startup():
     await db.smr_groups.create_index([("org_id", 1), ("project_id", 1), ("sort_order", 1)])
 
 
-    # Invoice unique number index (prevents duplicates)
-    try:
-        await db.invoices.create_index([("org_id", 1), ("invoice_no", 1)], unique=True, sparse=True)
-    except Exception:
-        pass  # Index may already exist or have conflicts with existing data
+    # Р166 (1) / Р53(1): invoice numbers — incoming unique per (org, supplier ЕИК, number),
+    # outgoing per (org, direction, number). Replaces the old unique (org_id, invoice_no):
+    # the new indexes are created first, the old one is dropped only when both exist (by its
+    # exact name and keys); a failure is an ALARM in the log, never a failed start.
+    from app.services.invoice_number_uniqueness import ensure_invoice_number_indexes_for_installation
+    await ensure_invoice_number_indexes_for_installation(db, _oh01_registry.system_db)
 
     # Start background reminder scheduler
     async def reminder_loop():
