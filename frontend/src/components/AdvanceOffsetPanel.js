@@ -9,6 +9,9 @@
  * Backend: GET/POST /finance/invoices/{id}/advance-offsets,
  *          POST /finance/invoices/{id}/advance-offsets/{offset_id}/reverse
  * (office roles only; every write carries an Idempotency-Key).
+ *
+ * Р168: the same panel on a supplier's (Received) final invoice — „приспаднат аванс“ from
+ * the supplier's paid advance invoice / proforma (same supplier, project, currency).
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import API from "@/lib/api";
@@ -44,6 +47,16 @@ export default function AdvanceOffsetPanel({ invoiceId, currency = "EUR", canMan
   useEffect(() => { load(); }, [load]);
 
   if (!data || !data.is_final_invoice) return null;
+  const supplier = data.direction === "Received";
+  const L = supplier
+    ? { title: "Приспаднат аванс", from: "от авансова фактура", pick: "Изберете авансова фактура",
+        picker: "Приспадни аванс от платена авансова фактура / проформа (същия доставчик и обект)",
+        rest: "неприспаднат", action: "Приспадни аванс", err: "Грешка при приспадане на аванса",
+        unused: "неприспаднат аванс" }
+    : { title: "Прихванат аванс", from: "от проформа", pick: "Изберете проформа",
+        picker: "Прихвани аванс от платена проформа (същия клиент и обект)",
+        rest: "неприхванат", action: "Прихвани аванс", err: "Грешка при прихващане на аванса",
+        unused: "неприхванат аванс" };
   const candidates = data.candidates || [];
   const active = (data.offsets || []).filter((o) => o.status === "active");
   const history = (data.offsets || []).filter((o) => o.status === "reversed");
@@ -59,9 +72,9 @@ export default function AdvanceOffsetPanel({ invoiceId, currency = "EUR", canMan
 
   const submit = async () => {
     const value = parseFloat(amount);
-    if (!proformaId) { setError("Изберете проформа"); return; }
+    if (!proformaId) { setError(L.pick); return; }
     if (!value || value <= 0) { setError("Сумата трябва да е положителна"); return; }
-    if (picked && value > picked.available + 0.005) { setError(`Най-много ${formatCurrency(picked.available, currency)} (неприхванат аванс)`); return; }
+    if (picked && value > picked.available + 0.005) { setError(`Най-много ${formatCurrency(picked.available, currency)} (${L.unused})`); return; }
     if (value > due + 0.005) { setError(`Най-много ${formatCurrency(due, currency)} (остатък по фактурата)`); return; }
     setSaving(true); setError("");
     try {
@@ -72,7 +85,7 @@ export default function AdvanceOffsetPanel({ invoiceId, currency = "EUR", canMan
       if (onChanged) await onChanged();
     } catch (err) {
       offsetKey.settle(err);
-      setError(apiErrorText(err, "Грешка при прихващане на аванса"));
+      setError(apiErrorText(err, L.err));
     } finally { setSaving(false); }
   };
 
@@ -97,7 +110,7 @@ export default function AdvanceOffsetPanel({ invoiceId, currency = "EUR", canMan
     <div className="rounded-xl border border-border bg-card overflow-hidden" data-testid="advance-offset-panel">
       <div className="p-4 border-b border-border flex items-center justify-between">
         <h2 className="text-sm font-semibold text-foreground flex items-center gap-2">
-          <Link2 className="w-4 h-4 text-primary" /> Прихванат аванс
+          <Link2 className="w-4 h-4 text-primary" /> {L.title}
         </h2>
         <span className="text-xs text-muted-foreground">не е плащане — намалява остатъка по фактурата</span>
       </div>
@@ -109,7 +122,7 @@ export default function AdvanceOffsetPanel({ invoiceId, currency = "EUR", canMan
               <div>
                 <span className="text-sm font-medium text-foreground">{formatCurrency(o.amount, currency)}</span>
                 <span className="text-xs text-muted-foreground ml-2">
-                  от проформа {o.proforma_no || o.proforma_id} • {formatDate(o.created_at)}
+                  {L.from} {o.proforma_no || o.proforma_id} • {formatDate(o.created_at)}
                 </span>
               </div>
               {canManage && (
@@ -128,7 +141,7 @@ export default function AdvanceOffsetPanel({ invoiceId, currency = "EUR", canMan
           {history.map((o) => (
             <div key={o.id}>
               <Badge variant="outline" className="text-[10px] mr-1">сторнирано</Badge>
-              {formatCurrency(o.amount, currency)} от проформа {o.proforma_no || o.proforma_id}
+              {formatCurrency(o.amount, currency)} {L.from} {o.proforma_no || o.proforma_id}
               {o.reversal_reason ? ` — ${o.reversal_reason}` : ""}
             </div>
           ))}
@@ -138,14 +151,14 @@ export default function AdvanceOffsetPanel({ invoiceId, currency = "EUR", canMan
       {showPicker && (
         <div className="p-4 border-t border-border space-y-2" data-testid="advance-offset-picker">
           <label className="text-xs text-muted-foreground block" htmlFor="advance-offset-proforma">
-            Прихвани аванс от платена проформа (същия клиент и обект)
+            {L.picker}
           </label>
           <select id="advance-offset-proforma" value={proformaId} onChange={(e) => pick(e.target.value)}
             className="w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm"
             data-testid="advance-offset-proforma-select">
             {candidates.map((c) => (
               <option key={c.proforma_id} value={c.proforma_id}>
-                {(c.invoice_no || c.proforma_id)} — неприхванат {formatCurrency(c.available, currency)}
+                {(c.invoice_no || c.proforma_id)} — {L.rest} {formatCurrency(c.available, currency)}
               </option>
             ))}
           </select>
@@ -153,7 +166,7 @@ export default function AdvanceOffsetPanel({ invoiceId, currency = "EUR", canMan
             <Input type="number" step="0.01" min="0" value={amount} onChange={(e) => setAmount(e.target.value)}
               className="bg-background" data-testid="advance-offset-amount" />
             <Button onClick={submit} disabled={saving} size="sm" data-testid="advance-offset-submit">
-              {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : "Прихвани аванс"}
+              {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : L.action}
             </Button>
           </div>
         </div>

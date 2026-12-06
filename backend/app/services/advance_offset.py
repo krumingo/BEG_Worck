@@ -26,6 +26,21 @@ Effects (read by finance.update_invoice_status, finance._invoice_remaining, rece
 
 Pure helpers + reads; the writes are in ``routes/finance.py`` (same locks, idempotency
 and AuditEvent as the payment writes).
+
+Р168 (Р167(1) „Аванс — в двете посоки по един и същ ред“) — the SAME record and routes for
+supplier (Received) invoices; no second mechanism:
+  final document  a Received Invoice (not itself an advance), open, on a project;
+  advance doc     a Received document of the same supplier (``supplier_counterparty_id``
+                  when both have it, else the ЕИК), project and currency that is either an
+                  Invoice marked ``is_advance`` (the Bulgarian „фактура за аванс“ — a tax
+                  invoice, ЗДДС чл. 113(4)) or a Proforma (the FIX-INV-01 mirror);
+                  ``proforma_id`` on the record names it in both directions;
+  paid on it      active allocations of active OUTFLOW payments (FLOW-006);
+  project cost    once (CLAUDE.md §7): an advance document counts only for what is not
+                  yet deducted — ``received_cost_share`` scales its lines in the two
+                  cost chokepoints (canonical_material_cost.project_allocated_invoice_lines,
+                  invoice_allocation.received_line_allocations); the final invoice
+                  counts in full.
 """
 from __future__ import annotations
 
@@ -42,7 +57,7 @@ ACTION_REVERSED = "finance.advance_offset.reversed"
 
 # the invoice fields an offset depends on (same client, same project, final vs proforma)
 LINK_FIELDS = ("direction", "kind", "project_id", "counterparty_eik", "counterparty_name",
-               "vat_percent")
+               "vat_percent", "is_advance", "supplier_counterparty_id")
 
 # error codes
 NOT_A_FINAL_INVOICE = "ADVANCE_OFFSET_NOT_A_FINAL_INVOICE"
@@ -51,6 +66,7 @@ NEEDS_PROJECT = "ADVANCE_OFFSET_NEEDS_PROJECT"
 PROFORMA_INVALID = "ADVANCE_OFFSET_PROFORMA_INVALID"
 OTHER_PROJECT = "ADVANCE_OFFSET_OTHER_PROJECT"
 OTHER_CLIENT = "ADVANCE_OFFSET_OTHER_CLIENT"
+OTHER_SUPPLIER = "ADVANCE_OFFSET_OTHER_SUPPLIER"
 EXCEEDS_ADVANCE = "ADVANCE_OFFSET_EXCEEDS_ADVANCE"
 EXCEEDS_DUE = "ADVANCE_OFFSET_EXCEEDS_DUE"
 ALREADY_REVERSED = "ADVANCE_OFFSET_ALREADY_REVERSED"
@@ -72,15 +88,70 @@ def client_key(inv: Optional[dict]) -> tuple:
     return ("name", " ".join((inv.get("counterparty_name") or "").split()).lower())
 
 
+def supplier_match(a: Optional[dict], b: Optional[dict]) -> bool:
+    """Р168: the same supplier — ``supplier_counterparty_id`` when both documents have it,
+    else the ЕИК (both present). A document with neither matches nothing."""
+    a, b = a or {}, b or {}
+    ca, cb = (a.get("supplier_counterparty_id") or "").strip(), (b.get("supplier_counterparty_id") or "").strip()
+    if ca and cb:
+        return ca == cb
+    ea, eb = (a.get("counterparty_eik") or "").strip(), (b.get("counterparty_eik") or "").strip()
+    return bool(ea) and ea == eb
+
+
 def is_final_invoice(inv: Optional[dict]) -> bool:
+    """An invoice that may deduct an advance: Issued Invoice (FIX-INV-01) or Received
+    Invoice that is not itself an advance invoice (Р168)."""
     inv = inv or {}
-    return inv.get("direction") == "Issued" and (inv.get("kind") or "Invoice") == "Invoice"
+    if (inv.get("kind") or "Invoice") != "Invoice":
+        return False
+    if inv.get("direction") == "Issued":
+        return True
+    return inv.get("direction") == "Received" and not inv.get("is_advance")
 
 
 def is_issued_proforma(inv: Optional[dict]) -> bool:
     inv = inv or {}
     return (inv.get("direction") == "Issued" and inv.get("kind") == "Proforma"
             and inv.get("status") not in ("Draft", "Cancelled"))
+
+
+def is_received_advance(inv: Optional[dict]) -> bool:
+    """Р168: a supplier's advance document — a Received Proforma or a Received Invoice
+    marked ``is_advance`` — officially entered (not Draft / Cancelled)."""
+    inv = inv or {}
+    if inv.get("direction") != "Received" or inv.get("status") in ("Draft", "Cancelled"):
+        return False
+    kind = inv.get("kind") or "Invoice"
+    return kind == "Proforma" or (kind == "Invoice" and bool(inv.get("is_advance")))
+
+
+def is_advance_document(inv: Optional[dict]) -> bool:
+    """Whose paid money an offset uses (any status): an Issued Proforma, a Received
+    Proforma, a Received Invoice marked ``is_advance``."""
+    inv = inv or {}
+    kind = inv.get("kind") or "Invoice"
+    if kind == "Proforma":
+        return inv.get("direction") in ("Issued", "Received")
+    return inv.get("direction") == "Received" and kind == "Invoice" and bool(inv.get("is_advance"))
+
+
+def advance_fits(final: Optional[dict], adv: Optional[dict]) -> bool:
+    """The advance document is of the kind the final invoice's direction takes."""
+    if (final or {}).get("direction") == "Received":
+        return is_received_advance(adv)
+    return is_issued_proforma(adv)
+
+
+def same_party(final: Optional[dict], adv: Optional[dict]) -> bool:
+    if (final or {}).get("direction") == "Received":
+        return supplier_match(final, adv)
+    return client_key(adv) == client_key(final) and bool(client_key(final)[1])
+
+
+def payment_direction(adv: Optional[dict]) -> str:
+    """The money of an advance: Inflow for an issued one, Outflow for a supplier's."""
+    return "Outflow" if (adv or {}).get("direction") == "Received" else "Inflow"
 
 
 def amount_due(inv: Optional[dict]) -> float:
@@ -110,8 +181,9 @@ async def has_offset_history(tenant: Any, final_invoice_id: str, session=None) -
 
 
 async def proforma_paid(tenant: Any, proforma_id: str, *, exclude_allocation_ids: Iterable[str] = (),
-                        session=None) -> float:
-    """The money received on a proforma: active allocations of active Inflow payments."""
+                        session=None, direction: str = "Inflow") -> float:
+    """The money received on a proforma: active allocations of active Inflow payments
+    (Р168: for a supplier's advance, ``direction="Outflow"`` — the money paid on it)."""
     from app.services.payment_state import active_allocations, active_payments
     flt: Dict[str, Any] = {"invoice_id": proforma_id}
     excl = [a for a in exclude_allocation_ids if a]
@@ -124,15 +196,16 @@ async def proforma_paid(tenant: Any, proforma_id: str, *, exclude_allocation_ids
     if not pay_ids:
         return 0.0
     pays = {p["id"] for p in await tenant.finance_payments.find(
-        active_payments({"id": {"$in": pay_ids}, "direction": "Inflow"}), {"_id": 0, "id": 1},
+        active_payments({"id": {"$in": pay_ids}, "direction": direction}), {"_id": 0, "id": 1},
         session=session).to_list(1000)}
     return round(sum(float(a.get("amount_allocated") or 0) for a in allocs
                      if a.get("payment_id") in pays), 2)
 
 
 async def proforma_advance(tenant: Any, proforma: dict, session=None) -> Dict[str, float]:
-    """received / offset / available (gross) of one proforma."""
-    received = await proforma_paid(tenant, proforma["id"], session=session)
+    """received / offset / available (gross) of one proforma (Р168: or supplier advance)."""
+    received = await proforma_paid(tenant, proforma["id"], session=session,
+                                   direction=payment_direction(proforma))
     offset = await offset_total(tenant, proforma_id=proforma["id"], session=session)
     return {"received": received, "offset": offset,
             "available": round(max(0.0, received - offset), 2)}
@@ -144,11 +217,18 @@ async def candidates(tenant: Any, final: dict) -> List[Dict[str, Any]]:
     if not final.get("project_id"):
         return []
     out = []
-    rows = await tenant.invoices.find(
-        {"project_id": final["project_id"], "direction": "Issued", "kind": "Proforma",
-         "status": {"$nin": ["Draft", "Cancelled"]}}, {"_id": 0}).to_list(500)
+    if final.get("direction") == "Received":
+        flt = {"project_id": final["project_id"], "direction": "Received",
+               "$or": [{"kind": "Proforma"}, {"kind": "Invoice", "is_advance": True}],
+               "status": {"$nin": ["Draft", "Cancelled"]}}
+    else:
+        flt = {"project_id": final["project_id"], "direction": "Issued", "kind": "Proforma",
+               "status": {"$nin": ["Draft", "Cancelled"]}}
+    rows = await tenant.invoices.find(flt, {"_id": 0}).to_list(500)
     for pf in rows:
-        if client_key(pf) != client_key(final) or not client_key(pf)[1]:
+        if pf.get("id") == final.get("id") or not advance_fits(final, pf) \
+                or not same_party(final, pf) \
+                or (pf.get("currency") or "EUR") != (final.get("currency") or "EUR"):
             continue
         adv = await proforma_advance(tenant, pf)
         if adv["available"] <= 0:
@@ -157,3 +237,43 @@ async def candidates(tenant: Any, final: dict) -> List[Dict[str, Any]]:
                     "issue_date": pf.get("issue_date"), "total": pf.get("total"), **adv})
     out.sort(key=lambda r: (r.get("issue_date") or "", r.get("invoice_no") or ""))
     return out
+
+
+async def received_cost_share(tenant: Any, org_id: str, invoice_ids: Iterable[str], *,
+                              session=None) -> Dict[str, float]:
+    """Р168 — project cost counted once (CLAUDE.md §7). {advance invoice id: the share of
+    it still counted as cost} for the supplier advance documents among ``invoice_ids``
+    that have ACTIVE deductions: 1 − deducted / total (gross / gross), never below 0. A
+    deducted advance is cost no more — the final invoice that deducts it carries the cost
+    in full. Ids not in the result count in full (factor 1). Issued documents never take
+    part (revenue is not cost)."""
+    ids = sorted({i for i in invoice_ids if i})
+    if not ids:
+        return {}
+    kw = {"session": session} if session is not None else {}
+    rows = await tenant.advance_offsets.find(
+        active({"org_id": org_id, "proforma_id": {"$in": ids}}),
+        {"_id": 0, "proforma_id": 1, "amount": 1}, **kw).to_list(20000)
+    if not rows:
+        return {}
+    used: Dict[str, float] = {}
+    for r in rows:
+        used[r["proforma_id"]] = used.get(r["proforma_id"], 0.0) + abs(float(r.get("amount") or 0))
+    out: Dict[str, float] = {}
+    async for inv in tenant.invoices.find(
+            {"org_id": org_id, "id": {"$in": sorted(used)}, "direction": "Received"},
+            {"_id": 0, "id": 1, "total": 1}, **kw):
+        total = float(inv.get("total") or 0)
+        if total <= 0:
+            continue
+        out[inv["id"]] = max(0.0, 1.0 - used[inv["id"]] / total)
+    return out
+
+
+def scale_line_amounts(line: dict, factor: float,
+                       fields=("line_total_ex_vat", "vat_amount", "line_total_inc_vat")) -> dict:
+    """A supplier line read for cost, its money scaled by ``factor`` (read time only)."""
+    for f in fields:
+        if line.get(f) is not None:
+            line[f] = float(line[f] or 0) * factor
+    return line

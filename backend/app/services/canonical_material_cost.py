@@ -348,7 +348,16 @@ async def project_allocated_invoice_lines(tenant, org_id: str, project_id: str,
     rows = [row async for row in cursor]
     official = await official_invoice_ids(tenant, org_id, (r.get("invoice_id") for r in rows))
     rows = [r for r in rows if r.get("invoice_id") in official]
-    return rows + await project_embedded_invoice_lines(tenant, org_id, project_id)
+    rows = rows + await project_embedded_invoice_lines(tenant, org_id, project_id)
+    # Р168 (CLAUDE.md §7, cost once): a supplier's advance invoice counts only for what is
+    # not yet deducted by a final invoice (``advance_offsets``); the final counts in full.
+    # Read time only — the lines are not changed.
+    from app.services.advance_offset import received_cost_share, scale_line_amounts
+    share = await received_cost_share(tenant, org_id, (r.get("invoice_id") for r in rows))
+    if share:
+        rows = [scale_line_amounts(dict(r), share[r["invoice_id"]])
+                if r.get("invoice_id") in share else r for r in rows]
+    return rows
 
 
 async def project_embedded_invoice_lines(tenant, org_id: str, project_id: str) -> List[dict]:
