@@ -133,15 +133,18 @@ async def check_employee_hours(
         projects_breakdown.sort(key=lambda x: x["hours"], reverse=True)
 
     # Check attendance conflict
-    attendance = await tenant.attendance_entries.find_one(
+    # Р166 / FLOW-013: one entry per object — an absence on ANY of the day's entries conflicts
+    day_entries = await tenant.attendance_entries.find(
         {"org_id": org_id, "user_id": employee_id, "date": report_date},
         {"_id": 0, "status": 1},
-    )
+    ).to_list(None)
     absence_conflict = False
     absence_status = None
-    if attendance and attendance.get("status") in ["SickLeave", "Leave", "Excused", "Holiday"]:
-        absence_conflict = True
-        absence_status = attendance["status"]
+    for attendance in day_entries:
+        if attendance.get("status") in ["SickLeave", "Leave", "Excused", "Holiday"]:
+            absence_conflict = True
+            absence_status = attendance["status"]
+            break
 
     warnings = []
     level = "ok"
