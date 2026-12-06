@@ -629,6 +629,15 @@ async def received_line_allocations(tenant, org_id: str, invoices: List[dict], *
             inc = ex * (1 + vat / 100)
             for typ, ref, share in _shares(embedded_as_line(el)):
                 out[iid].append({"type": typ, "ref_id": ref, "ex": ex * share, "inc": inc * share})
+    if official_only:
+        # Р168 (CLAUDE.md §7, cost once): the part IN THE RESULT of a supplier's advance
+        # invoice is only what is not yet deducted by a final invoice; the allocation facts
+        # (``official_only=False``, „за разпределяне“) stay whole.
+        from app.services.advance_offset import received_cost_share
+        kept = await received_cost_share(tenant, org_id, by_id)
+        for iid, factor in kept.items():
+            out[iid] = [{**p, "ex": p["ex"] * factor, "inc": p["inc"] * factor}
+                        for p in out.get(iid, [])]
     return out
 
 
