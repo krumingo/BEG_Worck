@@ -440,6 +440,10 @@ export default function ProjectDetailPage() {
               <Button size="sm" onClick={() => navigate(`/projects/${projectId}/novo-smr`)} className="bg-amber-500 hover:bg-amber-600 text-black text-xs gap-1" data-testid="new-extra-work-btn" title="AI анализ от свободен текст или документ">
                 <Sparkles className="w-3 h-3" />AI разбивка
               </Button>
+              {/* Е1 „График“ (Р170, FLOW-027): the Gantt of this project */}
+              <Button size="sm" variant="outline" className="text-xs gap-1" onClick={() => navigate(`/projects/${projectId}/schedule`)} data-testid="link-schedule" title="Линеен график (Гант) от приетата оферта">
+                <CalendarDays className="w-3.5 h-3.5" />График
+              </Button>
             </div>
           </div>
 
