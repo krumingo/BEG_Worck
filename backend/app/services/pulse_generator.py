@@ -158,28 +158,39 @@ async def generate_pulse(org_id: str, site_id: str, date: str) -> dict:
         "notes": None,
     }
 
-    # Upsert
+    # Upsert — one atomic write per (site, date): a pulse is a projection of the
+    # day's records (CLAUDE.md §2.12), regenerated in place, never a second row.
+    # Р169 / Етап А №11: /pulse/today now regenerates during the day, so an
+    # existing pulse is always rewritten in place (one atomic write, no
+    # find-then-insert window). Two FIRST generations of the same site at the
+    # same instant can still both insert — there is no unique index on
+    # (org_id, site_id, date) (debt: existing data may hold duplicates);
+    # /pulse/today returns one pulse per site.
     import uuid
-    existing = await tenant.site_pulses.find_one({"org_id": org_id, "site_id": site_id, "date": date})
-    if existing:
-        pulse["id"] = existing["id"]
-        await tenant.site_pulses.update_one({"id": existing["id"]}, {"$set": pulse})
-    else:
-        pulse["id"] = str(uuid.uuid4())
-        await tenant.site_pulses.insert_one(pulse)
+    from pymongo import ReturnDocument
+    pulse.pop("id", None)
+    stored = await tenant.site_pulses.find_one_and_update(
+        {"org_id": org_id, "site_id": site_id, "date": date},
+        {"$set": pulse, "$setOnInsert": {"id": str(uuid.uuid4())}},
+        upsert=True, projection={"_id": 0}, return_document=ReturnDocument.AFTER,
+    )
+    return stored
 
-    return {k: v for k, v in pulse.items() if k != "_id"}
 
-
-async def generate_all_pulses(org_id: str, date: str) -> list:
-    """Generate pulses for all active projects."""
+async def active_pulse_project_ids(org_id: str) -> list:
+    """The projects a daily pulse is generated for (Active / Draft)."""
     tenant = TenantData.for_resolved_org(db, org_id)
     projects = await tenant.projects.find(
         {"org_id": org_id, "status": {"$in": ["Active", "Draft"]}},
         {"_id": 0, "id": 1},
     ).to_list(200)
+    return [p["id"] for p in projects]
+
+
+async def generate_all_pulses(org_id: str, date: str) -> list:
+    """Generate pulses for all active projects."""
     results = []
-    for p in projects:
-        pulse = await generate_pulse(org_id, p["id"], date)
+    for pid in await active_pulse_project_ids(org_id):
+        pulse = await generate_pulse(org_id, pid, date)
         results.append(pulse)
     return results
