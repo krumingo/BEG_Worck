@@ -48,6 +48,7 @@ export const ROUTE_TEMPLATES = [
   "/worker-calendar", "/alarms", "/all-reports", "/ocr-invoices", "/pricing", "/users", "/settings", "/modules",
   "/mobile-settings", "/audit-log", "/my-unsent", "/device-blocked", "/sync-console", "/platform", "/platform/login", "/platform/logout", "/platform/billing",
   "/platform/modules", "/platform/audit-log", "/platform/mobile-settings",
+  "/projects/:projectId/schedule", // Е1 „График“ (Р170)
 ];
 const TEMPLATE_SEGMENTS = ROUTE_TEMPLATES.map((t) => t.split("/").filter(Boolean));
 
