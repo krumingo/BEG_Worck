@@ -152,6 +152,10 @@ ORG_KEYED: Dict[str, str] = {
               # field-vs-office conflicts, late records waiting for the office, and items
               # that arrived from a blocked device.
               "sync_receipts", "sync_conflicts", "sync_late", "sync_quarantine"),
+    # Р171 (FLOW-048 §5): the skills catalog, the confirmed worker skills and their
+    # append-only history (org_id)
+    **_family(FAMILY_PEOPLE,
+              "skill_work_types", "worker_skills", "worker_skill_history"),
     **_family(FAMILY_SETTINGS,
               "settings", "org_counters", "org_mobile_settings", "mobile_view_configs",
               "feature_flags", "subscriptions", "ai_calibrations", "ai_calibration_events",

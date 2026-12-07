@@ -351,6 +351,9 @@ api_router.include_router(weekly_matrix_router)
 
 from app.routes.employee_dossier import router as employee_dossier_router
 api_router.include_router(employee_dossier_router)
+# Р171 (FLOW-048 §5): worker skills with a level in % + the skills catalog „Типове работа“
+from app.routes.worker_skills import router as worker_skills_router
+api_router.include_router(worker_skills_router)
 
 from app.routes.brigades import router as brigades_router
 api_router.include_router(brigades_router)
