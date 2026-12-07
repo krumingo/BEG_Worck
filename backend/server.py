@@ -386,6 +386,10 @@ api_router.include_router(assets_intake_pending_router)
 from app.routes.assets_repairs import router as assets_repairs_router
 api_router.include_router(assets_repairs_router)
 
+# Е1 „График“ (Р170, FLOW-027): project schedule from the accepted offer, CPM, baseline
+from app.routes.project_schedule import router as project_schedule_router
+api_router.include_router(project_schedule_router)
+
 # ── App Setup ────────────────────────────────────────────────────
 
 app.include_router(api_router)

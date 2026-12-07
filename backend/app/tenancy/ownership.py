@@ -141,6 +141,9 @@ ORG_KEYED: Dict[str, str] = {
               "worker_calendar", "alarm_rules", "alarm_events",
               # WH-FIX-01 A2/A3: the deduplicated DQ issues (per tenant, org_id).
               "dq_issues"),
+    # Е1 „График“ (Р170, FLOW-027): work-type catalog, schedule, tasks, baselines (org_id)
+    **_family(FAMILY_TASKS,
+              "schedule_work_types", "project_schedules", "schedule_tasks", "schedule_baselines"),
     **_family(FAMILY_FILES,
               "media_files", "scan_docs", "excel_import_templates"),
     **_family(FAMILY_AUDIT,

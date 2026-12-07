@@ -1,0 +1,362 @@
+"""
+Е1 „График“ (Р170, FLOW-027) — the project schedule through its HTTP routes.
+
+Positive: generation from the ACCEPTED offer (one task per line, type suggested, norms,
+working days, CPM, AuditEvent), manual edits (crew, drag, stretch, links) with recalculation,
+the catalog, regeneration that keeps manual choices, the immutable baseline.
+Forbidden: no right (Viewer / Technician / Accountant write, a SiteManager outside the
+project, the catalog for a SiteManager), another tenant (404), an offer that is not Accepted
+(409), no Idempotency-Key (428), a key reused for another body (409), a stale revision and a
+dependency cycle (409, nothing changed), no route that changes or deletes a baseline.
+
+The writes run in one MongoDB transaction, so these tests need a disposable LOCAL replica
+set (``W0_03_REAL_MONGO_URL``; skipped otherwise — CI's full gate provides it):
+
+    W0_03_REAL_MONGO_URL='mongodb://127.0.0.1:27019/?directConnection=true' \\
+        PYTHONPATH=. pytest tests/test_grafik_01_schedule_api.py -q --noconftest -p no:cacheprovider
+"""
+import asyncio
+import sys
+import uuid
+from datetime import date
+
+import pytest
+
+import tests.test_pay_01_payment_reversal as h
+from tests.test_pay_01_payment_reversal import ORG_A, ORG_B, hdr
+from tests.test_r0_05_pay_run_selected_only import _real_refusal
+
+pytestmark = pytest.mark.skipif(bool(_real_refusal()), reason=_real_refusal() or "ok")
+
+P1, PA, PB = "prj-1", "prj-a", "prj-b"
+
+
+def line(name, qty, unit="m2", hpu=None, labor=0.0, **extra):
+    return {"id": "ln-" + uuid.uuid4().hex[:10], "activity_name": name, "qty": qty,
+            "unit": unit, "labor_hours_per_unit": hpu, "labor_unit_cost": labor,
+            "material_unit_cost": 1.0, "activity_type": "Общо", "activity_subtype": "",
+            **extra}
+
+
+LINES = [line("Зидария с тухли 25 см", 40, hpu=1.0),          # 40 h
+         line("Вътрешна мазилка", 120, hpu=0.4),              # 48 h
+         line("Гипсова шпакловка", 200, hpu=0.3),             # 60 h
+         line("Боядисване с латекс", 200, hpu=0.12),          # 24 h
+         line("Изводи ВиК за баня", 6, "pcs", hpu=4.0),        # 24 h
+         line("Полагане на гранитогрес", 30, labor=18.0)]     # no norm → from the rate
+
+
+async def _seed(op):
+    for o in (
+            {"id": "off-acc", "org_id": ORG_A, "project_id": P1, "offer_no": "OFF-0001",
+             "status": "Accepted", "version": 1, "lines": LINES},
+            {"id": "off-draft", "org_id": ORG_A, "project_id": P1, "offer_no": "OFF-0002",
+             "status": "Draft", "version": 1, "lines": [line("Почистване", 1, "lot", hpu=8)]},
+            {"id": "off-a-draft", "org_id": ORG_A, "project_id": PA, "offer_no": "OFF-0003",
+             "status": "Sent", "version": 1, "lines": [line("Боя", 10, hpu=0.1)]},
+            {"id": "off-b", "org_id": ORG_B, "project_id": PB, "offer_no": "OFF-B1",
+             "status": "Accepted", "version": 1, "lines": [line("Боя", 10, hpu=0.1)]}):
+        await op.offers.insert_one(o)
+    await op.project_team.insert_one({"id": "pt-1", "org_id": ORG_A, "project_id": P1,
+                                      "user_id": "site-a", "role_in_project": "SiteManager",
+                                      "active": True})
+
+
+def run(monkeypatch, scenario):
+    import httpx
+
+    async def go():
+        async with h._Dbs("real") as (op, sysdb):
+            await h._bootstrap_indexes(op)
+            await h._seed(op, sysdb)
+            await _seed(op)
+            app = h._app(monkeypatch, op, sysdb, "off")
+            from app.routes import project_schedule
+            for name, mod in list(sys.modules.items()):
+                if name.startswith("app.") and getattr(mod, "db", None) not in (None, op):
+                    monkeypatch.setattr(mod, "db", op)
+            app.include_router(project_schedule.router, prefix="/api")
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),
+                                         base_url="http://grafik") as c:
+                return await scenario(c, op)
+    return asyncio.run(go())
+
+
+async def generate(c, who="admin-a", project=P1, key=None, **body):
+    body.setdefault("project_start", "2026-12-14")
+    return await c.post("/api/projects/%s/schedule/generate" % project,
+                        headers=hdr(who, key), json=body)
+
+
+async def get(c, who="admin-a", project=P1):
+    return await c.get("/api/projects/%s/schedule" % project, headers=hdr(who, False))
+
+
+async def patch_task(c, tid, who="admin-a", project=P1, key=None, **body):
+    return await c.patch("/api/projects/%s/schedule/tasks/%s" % (project, tid),
+                         headers=hdr(who, key), json=body)
+
+
+def by_name(data):
+    return {t["line"]["activity_name"]: t for t in data["tasks"]}
+
+
+async def events(op, action):
+    return await op.audit_events.find({"action": action}, {"_id": 0}).to_list(100)
+
+
+# ═══════════════════════════════════════════════════════════════════ generation
+def test_01_generate_from_the_accepted_offer(monkeypatch):
+    async def scenario(c, op):
+        r = await generate(c)
+        assert r.status_code == 200, r.text
+        assert r.json()["tasks_created"] == len(LINES)
+        data = (await get(c)).json()
+        tasks = by_name(data)
+        assert set(tasks) == {ln["activity_name"] for ln in LINES}   # the draft offer is not in
+        types = {t["id"]: t["name"] for t in data["work_types"]}
+        assert types[tasks["Гипсова шпакловка"]["work_type_id"]] == "Шпакловка"
+        assert types[tasks["Боядисване с латекс"]["work_type_id"]] == "Боя"
+        assert types[tasks["Изводи ВиК за баня"]["work_type_id"]] == "ВиК"
+        # the task POINTS to the offer line, it does not copy it
+        raw = await op.schedule_tasks.find_one({"id": tasks["Боядисване с латекс"]["id"]})
+        assert raw["source"]["offer_id"] == "off-acc" and "activity_name" not in raw
+        assert "qty" not in raw and raw["org_id"] == ORG_A
+        # norm and duration: 60 h, crew 2 (60 h = 7.5 person-days) → 4 working days
+        s = tasks["Гипсова шпакловка"]
+        assert (s["norm_source"], s["planned_hours"], s["crew_size"], s["duration_days"]) == \
+            ("offer", 60.0, 2, 4)
+        # no norm and no rate yet → marked, nothing invented
+        assert tasks["Полагане на гранитогрес"]["norm_source"] == "missing"
+        # order: зидария → ВиК → мазилка → шпакловка → боя (with 30 % overlap)
+        start = {n: t["current_start"] for n, t in tasks.items()}
+        assert start["Зидария с тухли 25 см"] == "2026-12-14"
+        assert start["Зидария с тухли 25 см"] < start["Изводи ВиК за баня"] \
+            < start["Вътрешна мазилка"] < start["Гипсова шпакловка"] < start["Боядисване с латекс"]
+        # Боя follows Плочки (гранитогрес, rank 85 between шпакловка 80 and боя 90), with the
+        # 30 % overlap of its type
+        b = tasks["Боядисване с латекс"]
+        assert [d["predecessor_id"] for d in b["predecessors"]] ==             [tasks["Полагане на гранитогрес"]["id"]]
+        assert b["predecessors"][0]["overlap_percent"] == 30
+        # ВиК overlaps the masonry by 20 %: 5 days of masonry → ВиК starts on its last day
+        m, v = tasks["Зидария с тухли 25 см"], tasks["Изводи ВиК за баня"]
+        assert (m["duration_days"], v["current_start"]) == (5, m["current_finish"])
+        # every date is a working day; the critical path is marked
+        for t in data["tasks"]:
+            for k in ("current_start", "current_finish"):
+                d = date.fromisoformat(t[k])
+                assert d.weekday() < 5 and d.isoformat() not in ("2026-12-24", "2026-12-25",
+                                                                   "2026-12-28"), (t[k], k)
+        assert any(t["critical"] for t in data["tasks"])
+        assert data["schedule"]["current_plan"]["finish"] == max(
+            t["current_finish"] for t in data["tasks"])
+        assert data["forecast"] is None
+        ev = await events(op, "schedule.generate")
+        assert len(ev) == 1 and ev[0]["source_flow"] == "FLOW-027" and ev[0]["tenant_id"] == ORG_A
+    run(monkeypatch, scenario)
+
+
+def test_02_offer_not_accepted_is_refused(monkeypatch):
+    async def scenario(c, op):
+        r = await generate(c, offer_ids=["off-draft"])
+        assert r.status_code == 409 and r.json()["detail"]["error_code"] == "OFFER_NOT_ACCEPTED"
+        r = await generate(c, project=PA)
+        assert r.status_code == 409 and r.json()["detail"]["error_code"] == "NO_ACCEPTED_OFFER"
+        assert await op.project_schedules.count_documents({}) == 0
+        assert await op.schedule_tasks.count_documents({}) == 0
+        assert await events(op, "schedule.generate") == []
+    run(monkeypatch, scenario)
+
+
+# ═══════════════════════════════════════════════════════════════════ rights / tenant
+def test_03_only_the_manager_writes_the_others_read(monkeypatch):
+    async def scenario(c, op):
+        for who in ("viewer-a", "tech-a", "acct-a"):
+            r = await generate(c, who=who)
+            assert r.status_code == 403, (who, r.text)
+        assert await op.project_schedules.count_documents({}) == 0
+        assert (await generate(c, who="site-a")).status_code == 200   # SiteManager of P1
+        assert (await get(c, who="acct-a")).status_code == 200        # company-wide read
+        assert (await get(c, who="site-a")).status_code == 200
+        assert (await get(c, who="viewer-a")).status_code == 403      # not in the team
+        tid = (await get(c)).json()["tasks"][0]["id"]
+        rev = (await get(c)).json()["schedule"]["revision"]
+        for who in ("viewer-a", "tech-a", "acct-a"):
+            r = await patch_task(c, tid, who=who, crew_size=3, expected_revision=rev)
+            assert r.status_code == 403, (who, r.text)
+            r = await c.post("/api/projects/%s/schedule/baselines" % P1, headers=hdr(who),
+                             json={"reason": "проба"})
+            assert r.status_code == 403
+        # SiteManager outside the project
+        assert (await generate(c, who="site-a", project=PA)).status_code == 403
+        # the catalog: Owner/Admin only
+        r = await c.post("/api/schedule/work-types", headers=hdr("site-a"),
+                         json={"name": "Арматура", "sequence_rank": 21})
+        assert r.status_code == 403
+    run(monkeypatch, scenario)
+
+
+def test_04_another_tenant_sees_nothing(monkeypatch):
+    async def scenario(c, op):
+        assert (await generate(c)).status_code == 200
+        data = (await get(c)).json()
+        tid, rev = data["tasks"][0]["id"], data["schedule"]["revision"]
+        assert (await get(c, who="admin-b")).status_code == 404
+        r = await patch_task(c, tid, who="admin-b", crew_size=5, expected_revision=rev)
+        assert r.status_code == 404, r.text
+        r = await generate(c, who="admin-b")                         # B on A's project
+        assert r.status_code == 404, r.text
+        r = await c.post("/api/projects/%s/schedule/baselines" % P1, headers=hdr("admin-b"),
+                         json={"reason": "чужд"})
+        assert r.status_code == 404
+        assert (await get(c, project=PB)).status_code == 404         # A on B's project
+        assert (await op.schedule_tasks.find_one({"id": tid}))["crew_size"] != 5
+        assert await op.project_schedules.count_documents({"org_id": ORG_B}) == 0
+        # B's own schedule is B's only
+        assert (await generate(c, who="admin-b", project=PB)).status_code == 200
+        assert (await get(c, who="admin-b", project=PB)).json()["tasks"][0]["org_id"] == ORG_B
+    run(monkeypatch, scenario)
+
+
+# ═══════════════════════════════════════════════════════════════════ idempotency
+def test_05_idempotency_key(monkeypatch):
+    async def scenario(c, op):
+        r = await generate(c, key=False)
+        assert r.status_code == 428
+        r1 = await generate(c, key="k-gen-1")
+        r2 = await generate(c, key="k-gen-1")
+        assert (r1.status_code, r2.status_code) == (200, 200) and r1.json() == r2.json()
+        assert await op.project_schedules.count_documents({}) == 1
+        assert await op.schedule_tasks.count_documents({}) == len(LINES)
+        assert len(await events(op, "schedule.generate")) == 1
+        r3 = await generate(c, key="k-gen-1", project_start="2027-01-11")
+        assert r3.status_code == 409 and r3.json()["detail"]["error_code"] == "IDEMPOTENCY_KEY_REUSED"
+    run(monkeypatch, scenario)
+
+
+# ═══════════════════════════════════════════════════════════════════ manual edits
+def test_06_manual_edits_recalculate(monkeypatch):
+    async def scenario(c, op):
+        assert (await generate(c)).status_code == 200
+        data = (await get(c)).json()
+        t = by_name(data)
+        sk, paint = t["Гипсова шпакловка"], t["Боядисване с латекс"]
+        rev = data["schedule"]["revision"]
+        # more people → shorter (60 h / (4 × 8) → 2 days), and the paint moves earlier
+        r = await patch_task(c, sk["id"], crew_size=4, expected_revision=rev)
+        assert r.status_code == 200, r.text
+        assert r.json()["task"]["duration_days"] == 2
+        d2 = by_name((await get(c)).json())
+        assert d2["Боядисване с латекс"]["current_start"] < paint["current_start"]
+        rev = r.json()["revision"]
+        # stale revision → 409, nothing changed
+        r = await patch_task(c, sk["id"], crew_size=1, expected_revision=rev - 1)
+        assert r.status_code == 409 and r.json()["detail"]["error_code"] == "SCHEDULE_CHANGED"
+        # drag: a start no earlier than 2027-01-11 (a Monday); stretch: 6 days
+        r = await patch_task(c, paint["id"], pinned_start="2027-01-11", duration_days=6,
+                             expected_revision=rev)
+        assert r.status_code == 200, r.text
+        task = r.json()["task"]
+        assert (task["current_start"], task["duration_days"]) == ("2027-01-11", 6)
+        assert task["current_finish"] == "2027-01-18"
+        rev = r.json()["revision"]
+        # a cycle (шпакловка after боя, боя already after шпакловка) → 409, nothing changed
+        before = await op.schedule_tasks.find_one({"id": sk["id"]}, {"_id": 0})
+        r = await patch_task(c, sk["id"], expected_revision=rev,
+                             predecessors=[{"predecessor_id": paint["id"], "type": "FS"}])
+        assert r.status_code == 409 and r.json()["detail"]["error_code"] == "DEPENDENCY_CYCLE"
+        assert await op.schedule_tasks.find_one({"id": sk["id"]}, {"_id": 0}) == before
+        assert (await get(c)).json()["schedule"]["revision"] == rev
+        # invalid values → 400
+        for bad in ({"crew_size": 0}, {"crew_size": "3"}, {"duration_days": 0},
+                    {"pinned_start": "не е дата"}, {"work_type_id": "няма-такъв"}):
+            r = await patch_task(c, sk["id"], expected_revision=rev, **bad)
+            assert r.status_code == 400, (bad, r.text)
+        assert len(await events(op, "schedule.task.update")) == 2
+        ev = (await events(op, "schedule.task.update"))[-1]
+        assert ev["structured_diff"]["after"]["pinned_start"] == "2027-01-11"
+        # „Подреди автоматично“ clears the drag and the stretch
+        r = await c.post("/api/projects/%s/schedule/auto-order" % P1, headers=hdr("admin-a"),
+                         json={"expected_revision": rev})
+        assert r.status_code == 200 and r.json()["tasks_reset"] >= 1
+        p = by_name((await get(c)).json())["Боядисване с латекс"]
+        assert p["pinned_start"] is None and p["duration_source"] != "manual"
+    run(monkeypatch, scenario)
+
+
+def test_07_catalog_rate_feeds_the_norm_and_regeneration_keeps_manual_choices(monkeypatch):
+    async def scenario(c, op):
+        r = await c.get("/api/schedule/work-types", headers=hdr("viewer-a", False))
+        assert r.status_code == 200 and r.json()["catalog_seeded"] is False
+        tiles = next(t for t in r.json()["items"] if t["name"] == "Плочки")
+        r = await c.patch("/api/schedule/work-types/" + tiles["id"], headers=hdr("admin-a"),
+                          json={"avg_hourly_rate": 15})
+        assert r.status_code == 200, r.text
+        assert r.json()["avg_hourly_rate"] == 15.0
+        assert (await c.patch("/api/schedule/work-types/" + tiles["id"], headers=hdr("admin-a"),
+                              json={"avg_hourly_rate": -1})).status_code == 400
+        assert (await generate(c)).status_code == 200
+        t = by_name((await get(c)).json())["Полагане на гранитогрес"]
+        # 18 €/unit ÷ 15 €/h = 1.2 h/unit × 30 = 36 h
+        assert (t["norm_source"], t["norm_hours_per_unit"], t["planned_hours"]) == \
+            ("labor_rate", 1.2, 36.0)
+        data = (await get(c)).json()
+        mas = by_name(data)["Зидария с тухли 25 см"]
+        r = await patch_task(c, mas["id"], crew_size=5, zone="Ет. 1",
+                             expected_revision=data["schedule"]["revision"])
+        assert r.status_code == 200
+        # a second accepted offer: new tasks; the manual crew/zone stay; the archived type
+        # is never deleted
+        await op.offers.insert_one({"id": "off-acc2", "org_id": ORG_A, "project_id": P1,
+                                    "offer_no": "OFF-0004", "status": "Accepted", "version": 1,
+                                    "lines": [line("Почистване на обекта", 1, "lot", hpu=16)]})
+        r = await generate(c)
+        assert r.status_code == 200 and r.json()["tasks_created"] == 1
+        mas2 = by_name((await get(c)).json())["Зидария с тухли 25 см"]
+        assert (mas2["crew_size"], mas2["zone"]) == (5, "Ет. 1")
+        r = await c.patch("/api/schedule/work-types/" + tiles["id"], headers=hdr("admin-a"),
+                          json={"is_active": False})
+        assert r.status_code == 200
+        assert await op.schedule_work_types.count_documents({"name": "Плочки"}) == 1
+        # the first offer withdrawn (no longer Accepted) → its tasks are deactivated, kept
+        await op.offers.update_one({"id": "off-acc"}, {"$set": {"status": "Superseded"}})
+        r = await generate(c)
+        assert r.status_code == 200 and r.json()["tasks_deactivated"] == len(LINES)
+        assert await op.schedule_tasks.count_documents({"active": False}) == len(LINES)
+    run(monkeypatch, scenario)
+
+
+# ═══════════════════════════════════════════════════════════════════ baseline
+def test_08_baseline_is_immutable_and_versioned(monkeypatch):
+    async def scenario(c, op):
+        assert (await generate(c)).status_code == 200
+        url = "/api/projects/%s/schedule/baselines" % P1
+        r = await c.post(url, headers=hdr("admin-a"), json={})
+        assert r.status_code == 400                                   # a reason is required
+        r = await c.post(url, headers=hdr("admin-a"), json={"reason": "договорен график"})
+        assert r.status_code == 201, r.text
+        b1 = r.json()
+        assert (b1["version_no"], b1["reason"], b1["created_by"]) == (1, "договорен график",
+                                                                     "admin-a")
+        full1 = (await c.get(url + "/" + b1["id"], headers=hdr("acct-a", False))).json()
+        # the current plan changes; the baseline does not
+        data = (await get(c)).json()
+        tid = by_name(data)["Зидария с тухли 25 см"]["id"]
+        r = await patch_task(c, tid, pinned_start="2027-02-01",
+                             expected_revision=data["schedule"]["revision"])
+        assert r.status_code == 200
+        assert (await c.get(url + "/" + b1["id"], headers=hdr("admin-a", False))).json() == full1
+        assert by_name((await get(c)).json())["Зидария с тухли 25 см"]["current_start"] == \
+            "2027-02-01"
+        r = await c.post(url, headers=hdr("admin-a"), json={"reason": "анекс 1"})
+        assert r.status_code == 201 and r.json()["version_no"] == 2
+        listed = (await c.get(url, headers=hdr("admin-a", False))).json()["items"]
+        assert [b["version_no"] for b in listed] == [1, 2] and "snapshot" not in listed[0]
+        assert (await get(c)).json()["schedule"]["baseline_count"] == 2
+        assert len(await events(op, "schedule.baseline.create")) == 2
+        # no route changes or deletes a baseline
+        for method in ("put", "patch", "delete"):
+            r = await getattr(c, method)(url + "/" + b1["id"], headers=hdr("admin-a"))
+            assert r.status_code == 405, (method, r.status_code)
+    run(monkeypatch, scenario)
+
