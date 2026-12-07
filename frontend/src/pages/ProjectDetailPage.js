@@ -74,6 +74,29 @@ const WARRANTY_OPTIONS = [
   { value: 12, label: "12 месеца" }, { value: 24, label: "24 месеца" },
 ];
 
+// R169 №1: the project's Operations / Finance / Progress pages had no link from anywhere.
+// Operations and Finance are FinanceRoute screens (SEC-02) — shown to the finance roles
+// only; Progress is open to everyone who sees this page. The menu is not touched.
+export function ProjectQuickLinks({ projectId, seesFinance, navigate }) {
+  return (
+    <div className="flex items-center gap-2 flex-wrap" data-testid="project-quick-links">
+      {seesFinance && (
+        <Button variant="outline" size="sm" onClick={() => navigate(`/projects/${projectId}/operations`)} className="text-xs gap-1" data-testid="link-operations">
+          <Hammer className="w-4 h-4" /> Операции
+        </Button>
+      )}
+      {seesFinance && (
+        <Button variant="outline" size="sm" onClick={() => navigate(`/projects/${projectId}/financial`)} className="text-xs gap-1" data-testid="link-financial">
+          <TrendingUp className="w-4 h-4" /> Финанси
+        </Button>
+      )}
+      <Button variant="outline" size="sm" onClick={() => navigate(`/projects/${projectId}/progress`)} className="text-xs gap-1" data-testid="link-progress">
+        <BarChart3 className="w-4 h-4" /> Прогрес
+      </Button>
+    </div>
+  );
+}
+
 export default function ProjectDetailPage() {
   const { projectId } = useParams();
   const navigate = useNavigate();
@@ -289,6 +312,7 @@ export default function ProjectDetailPage() {
           </Button>
         )}
 
+        <ProjectQuickLinks projectId={projectId} seesFinance={seesFinance} navigate={navigate} />
         <AssetQrBlock entityType="project" entityId={projectId} name={project.name} code={project.code} />
         <ProjectReopenButton project={project} role={user?.role} onDone={() => fetchDashboard()} />
         <Badge className={STATUS_COLORS[project.status] || ""}>{project.status}</Badge>
