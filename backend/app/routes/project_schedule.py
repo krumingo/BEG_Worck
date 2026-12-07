@@ -1,0 +1,233 @@
+"""
+Е1 „График“ (Р170, FLOW-027) — routes of the project schedule and the „Типове работа“ catalog.
+
+Rights (CLAUDE.md §14; the legacy role model that production runs in, PERMISSION_SERVICE_MODE
+off — the same answer in every mode):
+
+* read a project's schedule: whoever may read the project (``can_read_project``: Owner / Admin /
+  Accountant company-wide, everyone else through the project team);
+* write a project's schedule: whoever may manage the project (``can_manage_project``: Owner /
+  Admin, or the project's SiteManager — „управител обект“);
+* read the catalog: every user of the tenant; write it: Owner / Admin (it is the tenant's
+  default for every project).
+
+Every write needs an ``Idempotency-Key`` (none → 428) and runs in one transaction with its
+canonical AuditEvent (``project_lifecycle.keyed_transaction``). The tenant is the session's
+(``TenantData.for_user``); a project, task or baseline of another tenant is never found (404).
+There is no route that changes or deletes a baseline.
+"""
+from __future__ import annotations
+
+from typing import Any, Dict, Optional
+
+from fastapi import APIRouter, Body, Depends, Header
+
+from app.db import db
+from app.deps.auth import can_manage_project, can_read_project, get_current_user
+from app.services import project_lifecycle as lifecycle
+from app.services import project_schedule as svc
+from app.tenancy.data_access import TenantData
+
+router = APIRouter(tags=["Project Schedule"])
+
+CATALOG_WRITE_ROLES = ("Owner", "Admin")
+
+
+def _tenant(user: dict) -> TenantData:
+    """The request's tenant — from the server-loaded session user only (W0-03E-A2C)."""
+    return TenantData.for_user(db, user)
+
+
+def _forbidden() -> Exception:
+    return lifecycle.refuse(403, "FORBIDDEN", "Нямате право да променяте графика")
+
+
+async def _readable(user: dict, project_id: str) -> None:
+    if not await can_read_project(user, project_id):
+        raise lifecycle.refuse(403, "FORBIDDEN", "Нямате достъп до този обект")
+
+
+async def _manageable(user: dict, project_id: str) -> None:
+    if not await can_manage_project(user, project_id):
+        raise _forbidden()
+
+
+def _body(body: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    if body is None:
+        return {}
+    if not isinstance(body, dict):
+        raise lifecycle.refuse(400, "INVALID_BODY", "Невалидна заявка")
+    return body
+
+
+async def _run(user: dict, key: str, action: str, fingerprint: Dict[str, Any], work):
+    await svc.ensure_schedule_indexes(db)
+    return await lifecycle.keyed_transaction(user, key, action, fingerprint, work)
+
+
+# ═══════════════════════════════════════════════════════════════════════ catalog
+@router.get("/schedule/work-types")
+async def list_work_types(user: dict = Depends(get_current_user)):
+    """The tenant's „Типове работа“; before the first write, the default catalog (not stored,
+    ids ``default:<code>``)."""
+    tenant = _tenant(user)
+    rows = await svc.list_work_types(tenant)
+    return {"items": rows or svc.virtual_catalog(), "catalog_seeded": bool(rows),
+            "can_edit": user.get("role") in CATALOG_WRITE_ROLES}
+
+
+@router.post("/schedule/work-types", status_code=201)
+async def create_work_type(body: Optional[Dict[str, Any]] = Body(None),
+                           user: dict = Depends(get_current_user),
+                           idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key")):
+    if user.get("role") not in CATALOG_WRITE_ROLES:
+        raise lifecycle.refuse(403, "FORBIDDEN", "Каталогът се променя от собственик/админ")
+    key = lifecycle.require_key(idempotency_key)
+    data = _body(body)
+    tenant = _tenant(user)
+
+    async def work(session):
+        return await svc.create_work_type(tenant, user, data, session, key)
+    return await _run(user, key, "schedule.work_type.create", {"body": data}, work)
+
+
+@router.patch("/schedule/work-types/{type_id}")
+async def update_work_type(type_id: str, body: Optional[Dict[str, Any]] = Body(None),
+                           user: dict = Depends(get_current_user),
+                           idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key")):
+    """Edit a type (rank, overlap, rate, keywords, name) or archive it (``is_active: false``).
+    A type is never deleted."""
+    if user.get("role") not in CATALOG_WRITE_ROLES:
+        raise lifecycle.refuse(403, "FORBIDDEN", "Каталогът се променя от собственик/админ")
+    key = lifecycle.require_key(idempotency_key)
+    data = _body(body)
+    tenant = _tenant(user)
+
+    async def work(session):
+        return await svc.update_work_type(tenant, user, type_id, data, session, key)
+    return await _run(user, key, "schedule.work_type.update",
+                      {"type_id": type_id, "body": data}, work)
+
+
+# ═══════════════════════════════════════════════════════════════════════ schedule
+@router.get("/projects/{project_id}/schedule")
+async def get_schedule(project_id: str, user: dict = Depends(get_current_user)):
+    """The schedule, its tasks (with the offer line each points to), the catalog, the
+    holidays in its range and its baselines. ``forecast`` is empty (Е3)."""
+    await _readable(user, project_id)
+    out = await svc.read_schedule(_tenant(user), project_id)
+    out["can_edit"] = await can_manage_project(user, project_id)
+    return out
+
+
+@router.post("/projects/{project_id}/schedule/generate")
+async def generate_schedule(project_id: str, body: Optional[Dict[str, Any]] = Body(None),
+                            user: dict = Depends(get_current_user),
+                            idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key")):
+    """Generate (or extend) the schedule from the ACCEPTED offers of the project.
+    Body (all optional): ``offer_ids``, ``project_start`` (YYYY-MM-DD), ``expected_revision``,
+    ``reason``. An offer that is not Accepted → 409 ``OFFER_NOT_ACCEPTED``."""
+    await _manageable(user, project_id)
+    key = lifecycle.require_key(idempotency_key)
+    data = _body(body)
+    if "offer_ids" in data and (not isinstance(data["offer_ids"], list) or any(
+            not isinstance(x, str) for x in data["offer_ids"]) or len(data["offer_ids"]) > 100):
+        raise lifecycle.refuse(400, "INVALID_OFFERS", "offer_ids е списък от id на оферти")
+    if data.get("project_start") is not None and svc.cal.parse_date(
+            data["project_start"] if isinstance(data["project_start"], str) else None) is None:
+        raise lifecycle.refuse(400, "INVALID_DATE", "Невалидна начална дата")
+    tenant = _tenant(user)
+
+    async def work(session):
+        return await svc.generate(tenant, user, project_id, data, session, key)
+    return await _run(user, key, "schedule.generate", {"project_id": project_id, "body": data},
+                      work)
+
+
+@router.patch("/projects/{project_id}/schedule")
+async def update_schedule_settings(project_id: str, body: Optional[Dict[str, Any]] = Body(None),
+                                   user: dict = Depends(get_current_user),
+                                   idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key")):
+    """Move the project start (``project_start``); needs ``expected_revision``."""
+    await _manageable(user, project_id)
+    key = lifecycle.require_key(idempotency_key)
+    data = _body(body)
+    tenant = _tenant(user)
+
+    async def work(session):
+        return await svc.update_settings(tenant, user, project_id, data, session, key)
+    return await _run(user, key, "schedule.settings.update",
+                      {"project_id": project_id, "body": data}, work)
+
+
+@router.post("/projects/{project_id}/schedule/auto-order")
+async def auto_order_schedule(project_id: str, body: Optional[Dict[str, Any]] = Body(None),
+                              user: dict = Depends(get_current_user),
+                              idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key")):
+    """Return every task to the automatic technological order (clears manual links, starts
+    and durations); needs ``expected_revision``."""
+    await _manageable(user, project_id)
+    key = lifecycle.require_key(idempotency_key)
+    data = _body(body)
+    tenant = _tenant(user)
+
+    async def work(session):
+        return await svc.auto_order(tenant, user, project_id, data, session, key)
+    return await _run(user, key, "schedule.auto_order",
+                      {"project_id": project_id, "body": data}, work)
+
+
+@router.patch("/projects/{project_id}/schedule/tasks/{task_id}")
+async def update_schedule_task(project_id: str, task_id: str,
+                               body: Optional[Dict[str, Any]] = Body(None),
+                               user: dict = Depends(get_current_user),
+                               idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key")):
+    """Manual edit of one task — ``work_type_id``, ``crew_size``, ``zone``, ``pinned_start``
+    (drag; null = back to automatic), ``duration_days`` (stretch; null = computed),
+    ``predecessors`` ([{predecessor_id, type FS|SS, lag_days, overlap_percent}]); needs
+    ``expected_revision``. Everything is recalculated (CPM)."""
+    await _manageable(user, project_id)
+    key = lifecycle.require_key(idempotency_key)
+    data = _body(body)
+    tenant = _tenant(user)
+
+    async def work(session):
+        return await svc.update_task(tenant, user, project_id, task_id, data, session, key)
+    return await _run(user, key, "schedule.task.update",
+                      {"project_id": project_id, "task_id": task_id, "body": data}, work)
+
+
+# ═══════════════════════════════════════════════════════════════════════ baselines
+@router.get("/projects/{project_id}/schedule/baselines")
+async def list_schedule_baselines(project_id: str, user: dict = Depends(get_current_user)):
+    await _readable(user, project_id)
+    tenant = _tenant(user)
+    await svc.project_or_404(tenant, project_id)
+    return {"items": await svc.list_baselines(tenant, project_id)}
+
+
+@router.get("/projects/{project_id}/schedule/baselines/{baseline_id}")
+async def get_schedule_baseline(project_id: str, baseline_id: str,
+                                user: dict = Depends(get_current_user)):
+    await _readable(user, project_id)
+    tenant = _tenant(user)
+    await svc.project_or_404(tenant, project_id)
+    return await svc.get_baseline(tenant, project_id, baseline_id)
+
+
+@router.post("/projects/{project_id}/schedule/baselines", status_code=201)
+async def create_schedule_baseline(project_id: str, body: Optional[Dict[str, Any]] = Body(None),
+                                   user: dict = Depends(get_current_user),
+                                   idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key")):
+    """„Запиши като базов план“ — ``reason`` is required. The baseline is immutable: there is
+    no route that changes or deletes it; the next one is a new version."""
+    await _manageable(user, project_id)
+    key = lifecycle.require_key(idempotency_key)
+    data = _body(body)
+    reason = lifecycle.require_reason(data.get("reason"))
+    tenant = _tenant(user)
+
+    async def work(session):
+        return await svc.create_baseline(tenant, user, project_id, reason, data, session, key)
+    return await _run(user, key, "schedule.baseline.create",
+                      {"project_id": project_id, "body": data}, work)
