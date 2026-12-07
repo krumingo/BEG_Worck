@@ -14,6 +14,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import FixedExpensesTab from "@/components/overhead/FixedExpensesTab";
 import {
   Calculator, Plus, Pencil, Trash2, Loader2, Calendar, Filter, Play,
   BarChart3, TrendingUp, Users, Clock, Building2, Layers, Eye
@@ -376,7 +377,7 @@ export default function OverheadPage() {
       </div>
 
       <Tabs value={activeTab} onValueChange={setTab} className="space-y-6">
-        <TabsList className="grid grid-cols-4 w-[500px]">
+        <TabsList className={canWrite ? "grid grid-cols-5 w-[650px]" : "grid grid-cols-4 w-[500px]"}>
           <TabsTrigger value="dashboard" data-testid="tab-dashboard">
             <BarChart3 className="w-4 h-4 mr-2" /> {t("overhead.dashboard")}
           </TabsTrigger>
@@ -389,6 +390,12 @@ export default function OverheadPage() {
           <TabsTrigger value="snapshots" data-testid="tab-snapshots">
             <Layers className="w-4 h-4 mr-2" /> {t("overhead.snapshots")}
           </TabsTrigger>
+          {/* Р169 / Етап А №8 (FLOW-024): fixed monthly expenses — finance roles only (R20-1) */}
+          {canWrite && (
+            <TabsTrigger value="fixed" data-testid="tab-fixed">
+              <Calendar className="w-4 h-4 mr-2" /> Постоянни месечни
+            </TabsTrigger>
+          )}
         </TabsList>
 
         {/* DASHBOARD TAB */}
@@ -690,6 +697,14 @@ export default function OverheadPage() {
             </Table>
           </div>
         </TabsContent>
+
+        {/* FIXED MONTHLY EXPENSES TAB — Р169 / Етап А №8 (FLOW-024) */}
+        {canWrite && (
+          <TabsContent value="fixed" className="space-y-4">
+            <FixedExpensesTab canEdit={canWrite}
+                              categoryNames={categories.map((c) => c.name).filter(Boolean)} />
+          </TabsContent>
+        )}
       </Tabs>
 
       {/* Category Dialog */}

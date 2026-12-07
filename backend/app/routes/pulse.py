@@ -9,7 +9,8 @@ from app.db import db
 from app.deps.auth import get_current_user
 from app.permissions.money_write import (strip_money_for_non_finance, strip_pulse_for_non_finance,
                                          require_project_budget_read, require_finance_read)
-from app.services.pulse_generator import generate_pulse, generate_all_pulses
+from app.services.pulse_generator import (generate_pulse, generate_all_pulses,
+                                          active_pulse_project_ids)
 from app.tenancy.data_access import TenantData
 
 
@@ -61,17 +62,53 @@ async def generate_site_pulse(
     return pulse
 
 
+# Р169 / Етап А №11 (FLOW-015): today's pulse is regenerated when it is older
+# than this, so the dashboard follows the day instead of freezing at the first
+# visit.
+PULSE_STALE_MINUTES = 30
+
+
+def _pulse_is_stale(pulse: dict, now: datetime) -> bool:
+    """A pulse without a readable ``generated_at`` counts as stale."""
+    raw = pulse.get("generated_at")
+    try:
+        at = datetime.fromisoformat(str(raw))
+    except (TypeError, ValueError):
+        return True
+    if at.tzinfo is None:
+        at = at.replace(tzinfo=timezone.utc)
+    return (now - at).total_seconds() > PULSE_STALE_MINUTES * 60
+
+
+def _one_per_site(items: list) -> list:
+    """One pulse per site — the most recently generated (see pulse_generator)."""
+    best = {}
+    for p in items:
+        key = p.get("site_id")
+        if key not in best or str(p.get("generated_at") or "") > str(best[key].get("generated_at") or ""):
+            best[key] = p
+    return list(best.values())
+
+
 @router.get("/pulse/today")
 @strip_pulse_for_non_finance   # SEC-02-C (R20-5B, R31; B-D2)
 async def get_today_pulses(user: dict = Depends(get_current_user)):
     tenant = _tenant(user)
-    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    items = await tenant.site_pulses.find(
-        {"org_id": user["org_id"], "date": today}, {"_id": 0}
-    ).to_list(100)
-    # If no pulses yet, generate for all active projects
-    if not items:
-        items = await generate_all_pulses(user["org_id"], today)
+    org_id = user["org_id"]
+    now = datetime.now(timezone.utc)
+    today = now.strftime("%Y-%m-%d")
+    items = _one_per_site(await tenant.site_pulses.find(
+        {"org_id": org_id, "date": today}, {"_id": 0}
+    ).to_list(200))
+    # Р169 / Етап А №11 (FLOW-015): generate the pulse of every active project
+    # that has none yet today (a project created today) and regenerate those
+    # older than PULSE_STALE_MINUTES. A fresh pulse is left as it is.
+    by_site = {p.get("site_id"): p for p in items}
+    regenerate = [pid for pid in await active_pulse_project_ids(org_id)
+                  if pid not in by_site or _pulse_is_stale(by_site[pid], now)]
+    for pid in regenerate:
+        by_site[pid] = await generate_pulse(org_id, pid, today)
+    items = list(by_site.values())
     return {"items": items, "total": len(items), "date": today}
 
 
