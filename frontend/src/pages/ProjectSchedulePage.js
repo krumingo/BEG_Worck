@@ -1,16 +1,19 @@
 /**
  * Е1 „График“ (Р170, FLOW-027) — the project schedule as a Gantt chart.
  *
- * Left: task / type / hours / crew / start / finish. Right: bars by days or weeks, arrows for
- * the links, the critical path in red, weekends and Bulgarian holidays shaded. The manager
- * (``can_edit`` from the server) drags a bar to move it and its right edge to stretch it;
- * every change goes to the server, which recalculates the whole plan (CPM) and answers with
- * the new dates. Everyone else only reads. No chart library — plain SVG.
+ * Left (Р177): № | Задача | Хора | Дни | Чов.дни | Начало | Край | Предх. | ✕ — the whole
+ * name wraps and the row grows; the bar on the right stays on the same row (the rows are
+ * measured and the chart follows them). Right: bars by days or weeks, arrows for the links,
+ * the critical path in red, weekends and Bulgarian holidays shaded, the deadline as a red
+ * dashed line. The manager (``can_edit`` from the server) edits the cells in place, drags a
+ * bar to move it and its right edge to stretch it; every change is one request with the
+ * revision, and the server recalculates the whole plan (CPM). Everyone else only reads. No
+ * chart library — plain SVG.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
-import { ArrowLeft, CalendarDays, Flag, Layers, RefreshCw, Save, Shuffle, Wand2, X } from "lucide-react";
+import { ArrowLeft, CalendarDays, Flag, Layers, Plus, RefreshCw, RotateCcw, Save, Shuffle, Wand2, X } from "lucide-react";
 import API from "@/lib/api";
 import { useAuth } from "@/contexts/AuthContext";
 import { newIdempotencyKey } from "@/lib/idempotency";
@@ -18,8 +21,8 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import {
-  MONTHS_BG, addDays, apiMessage, arrowPath, barGeometry, buildTimeline, dateAtX, formatBG,
-  holidaySetOf, workdaysBetween, xOf,
+  MONTHS_BG, addDays, apiMessage, arrowPath, barGeometry, buildTimeline, dateAtX, deadlineX,
+  formatBG, formatPredecessors, holidaySetOf, parsePredecessors, workdaysBetween, xOf,
 } from "@/lib/scheduleGantt";
 
 const ROW = 34;
@@ -58,14 +61,38 @@ export function lacksHours(task) {
   return task.norm_source === "missing" || task.qty_status === "missing" || task.qty_status === "invalid";
 }
 
+/** The name of a task: the offer line's, or — for a task added by hand — its own (Р177). */
+export function taskName(task) {
+  return task?.line?.activity_name || task?.name || "—";
+}
+
+const isManual = (task) => task?.source?.kind === "manual";
+
 function typeName(types, id) {
   return types.find((t) => t.id === id)?.name || "—";
 }
 
+/** dd.mm */
+const shortBG = (iso) => formatBG(iso).slice(0, 5);
+
 // ═══════════════════════════════════════════════════════════════════ Gantt (SVG)
-export function GanttChart({ tasks, holidays, zoom, canEdit, onMove, onStretch, onSelect, selectedId }) {
+/** The top and height of each row: measured heights (a wrapped name makes a row taller), ROW at least. */
+export function rowLayout(heights, count) {
+  const rows = [];
+  let top = HEADER;
+  for (let i = 0; i < count; i += 1) {
+    const h = Math.max(ROW, Math.round((heights && heights[i]) || 0));
+    rows.push({ top, h });
+    top += h;
+  }
+  return { rows, height: top };
+}
+
+export function GanttChart({ tasks, holidays, zoom, canEdit, onMove, onStretch, onSelect, selectedId,
+  rowHeights, deadline }) {
   const dayWidth = ZOOM[zoom] || ZOOM.days;
-  const { origin, days } = useMemo(() => buildTimeline(tasks, holidays), [tasks, holidays]);
+  const { origin, days } = useMemo(() => buildTimeline(tasks, holidays, 7, undefined, deadline ? [deadline] : []),
+    [tasks, holidays, deadline]);
   const [drag, setDrag] = useState(null);
   const dragRef = useRef(null);
   dragRef.current = drag;
@@ -99,12 +126,14 @@ export function GanttChart({ tasks, holidays, zoom, canEdit, onMove, onStretch, 
 
   if (!origin) return null;
   const width = days.length * dayWidth;
-  const height = HEADER + tasks.length * ROW;
+  const { rows, height } = rowLayout(rowHeights, tasks.length);
   const geo = {};
   tasks.forEach((t, i) => {
     if (!t.current_start) return;
-    geo[t.id] = { ...barGeometry(t, origin, dayWidth), y: HEADER + i * ROW };
+    // the bar sits in the middle of its (maybe taller) row; ``y`` is a ROW-high slot
+    geo[t.id] = { ...barGeometry(t, origin, dayWidth), y: rows[i].top + (rows[i].h - ROW) / 2 };
   });
+  const deadlineLeft = deadline ? deadlineX(deadline, origin, dayWidth) : null;
   const critical = new Set(tasks.filter((t) => t.critical).map((t) => t.id));
   const today = new Date().toISOString().slice(0, 10);
   const todayX = days.length && today >= days[0].iso && today <= days[days.length - 1].iso
@@ -165,8 +194,9 @@ export function GanttChart({ tasks, holidays, zoom, canEdit, onMove, onStretch, 
       <line x1={0} x2={width} y1={HEADER - 0.5} y2={HEADER - 0.5} stroke="rgba(148,163,184,0.35)" />
       {/* rows */}
       {tasks.map((t, i) => (
-        <rect key={`row-${t.id}`} x={0} y={HEADER + i * ROW} width={width} height={ROW}
-          fill={t.id === selectedId ? "rgba(59,130,246,0.10)" : "transparent"} />
+        <rect key={`row-${t.id}`} x={0} y={rows[i].top} width={width} height={rows[i].h}
+          fill={t.id === selectedId ? "rgba(59,130,246,0.10)" : "transparent"}
+          stroke="rgba(148,163,184,0.10)" data-testid={`gantt-row-${t.id}`} />
       ))}
       {/* links */}
       {tasks.map((t) => (t.predecessors || []).map((dep) => {
@@ -190,11 +220,11 @@ export function GanttChart({ tasks, holidays, zoom, canEdit, onMove, onStretch, 
         const w = d && d.mode === "stretch" ? Math.max(dayWidth, g.w + dx) : g.w;
         const fill = t.critical ? "#ef4444" : "#3b82f6";
         return (
-          <g key={`b-${t.id}`} data-testid={`gantt-bar-${t.id}`} data-critical={t.critical ? "1" : "0"}>
+          <g key={`b-${t.id}`} data-testid={`gantt-bar-${t.id}`} data-critical={t.critical ? "1" : "0"} data-y={g.y}>
             <rect x={x} y={g.y + 7} width={w} height={ROW - 14} rx={4} fill={fill} opacity={d ? 0.7 : 0.9}
               style={{ cursor: canEdit ? "grab" : "pointer" }}
               onPointerDown={(e) => startDrag(e, t, "move")}>
-              <title>{`${t.line?.activity_name || ""}\n${formatBG(t.current_start)} – ${formatBG(t.current_finish)} · ${t.duration_days} р.д.${t.critical ? " · критичен път" : ` · резерв ${t.total_float_days} р.д.`}${assigneeNames(t) ? `\nХора: ${assigneeNames(t)}` : ""}${rateText(t) ? `\n${rateText(t)}` : ""}`}</title>
+              <title>{`${taskName(t)}\n${formatBG(t.current_start)} – ${formatBG(t.current_finish)} · ${t.duration_days} р.д.${t.critical ? " · критичен път" : ` · резерв ${t.total_float_days} р.д.`}${assigneeNames(t) ? `\nХора: ${assigneeNames(t)}` : ""}${rateText(t) ? `\n${rateText(t)}` : ""}`}</title>
             </rect>
             {lacksHours(t) && (
               <rect x={x} y={g.y + 7} width={w} height={ROW - 14} rx={4} fill="url(#gantt-missing)" pointerEvents="none" />
@@ -209,6 +239,13 @@ export function GanttChart({ tasks, holidays, zoom, canEdit, onMove, onStretch, 
       })}
       {todayX !== null && (
         <line x1={todayX} x2={todayX} y1={20} y2={height} stroke="#f59e0b" strokeDasharray="3 3" />
+      )}
+      {deadlineLeft !== null && (
+        <g data-testid="deadline-line" data-x={deadlineLeft}>
+          <line x1={deadlineLeft} x2={deadlineLeft} y1={18} y2={height} stroke="#ef4444" strokeWidth={1.5}
+            strokeDasharray="5 4" />
+          <text x={deadlineLeft + 3} y={27} fontSize="10" fill="#f87171">{`Краен срок ${shortBG(deadline)}`}</text>
+        </g>
       )}
     </svg>
   );
@@ -293,10 +330,11 @@ function TaskEditor({ task, tasks, types, people, canEdit, onSave, onClose, busy
     <div className="rounded-lg border border-border bg-card p-4 space-y-3" data-testid="task-editor">
       <div className="flex items-start justify-between gap-2">
         <div>
-          <div className="text-sm font-semibold">{task.line?.activity_name || "—"}</div>
+          <div className="text-sm font-semibold">{task.row_no ? `№${task.row_no} ` : ""}{taskName(task)}</div>
           <div className="text-xs text-muted-foreground">
-            {task.line?.offer_no} · {task.line?.qty} {task.line?.unit} · {task.planned_hours ?? "—"} ч ·{" "}
-            {QTY_LABEL[task.qty_status] || NORM_LABEL[task.norm_source] || ""}
+            {isManual(task) ? "ръчна задача (извън офертата)" : <>
+              {task.line?.offer_no} · {task.line?.qty} {task.line?.unit} · {task.planned_hours ?? "—"} ч ·{" "}
+              {QTY_LABEL[task.qty_status] || NORM_LABEL[task.norm_source] || ""}</>}
             {rateText(task) && <span data-testid="editor-rate"> · {rateText(task)}</span>}
           </div>
           {assigneeNames(task) && (
@@ -356,7 +394,7 @@ function TaskEditor({ task, tasks, types, people, canEdit, onSave, onClose, busy
             <select className="h-8 rounded-md border border-border bg-background px-2 max-w-[18rem]" disabled={!canEdit}
               value={d.predecessor_id} onChange={(e) => setDep(i, "predecessor_id", e.target.value)}>
               <option value="">— изберете —</option>
-              {others.map((t) => <option key={t.id} value={t.id}>{t.line?.activity_name || t.id}</option>)}
+              {others.map((t) => <option key={t.id} value={t.id}>{t.row_no ? `№${t.row_no} ` : ""}{taskName(t)}</option>)}
             </select>
             <select className="h-8 rounded-md border border-border bg-background px-2" disabled={!canEdit}
               value={d.type || "FS"} onChange={(e) => setDep(i, "type", e.target.value)}>
@@ -469,6 +507,265 @@ function WorkTypesPanel({ types, seeded, canEdit, onSave, onCreate, onClose, bus
   );
 }
 
+// ═══════════════════════════════════════════════════════════ table, edited in place (Р177)
+/**
+ * One cell that turns into an input on click (only when ``canEdit``). Enter or leaving the
+ * field saves; Esc cancels. A date opens the calendar at once (``showPicker``) and saves as
+ * soon as a whole date is chosen. ``onCommit(text)`` may answer an error text: it is shown
+ * under the cell, the field stays open and nothing is sent.
+ */
+export function EditCell({ value, display, type = "text", canEdit, onCommit, testid, className = "",
+  entered = false, title, inputMode }) {
+  const [editing, setEditing] = useState(false);
+  const [error, setError] = useState(null);
+  const ref = useRef(null);
+  const done = useRef(false);
+
+  useEffect(() => {
+    if (!editing || !ref.current) return;
+    ref.current.focus();
+    if (type === "date") {
+      try { ref.current.showPicker?.(); } catch (e) { /* the browser opens it on its own */ }
+    } else if (ref.current.select) {
+      ref.current.select();
+    }
+  }, [editing, type]);
+
+  const shown = display ?? (value === null || value === undefined || value === "" ? "—" : String(value));
+  const tone = entered ? "text-sky-400 font-semibold" : "";
+  if (!editing) {
+    return (
+      <span data-cell-edit={canEdit ? "1" : undefined}
+        className={`${className} ${tone} ${canEdit ? "cursor-text rounded hover:bg-muted/40" : ""}`}
+        title={title} data-testid={testid} data-entered={entered ? "1" : "0"}
+        onClick={canEdit ? (e) => { e.stopPropagation(); done.current = false; setError(null); setEditing(true); } : undefined}>
+        {shown}
+      </span>
+    );
+  }
+  const commit = async (raw) => {
+    if (done.current) return;
+    const text = String(raw ?? "").trim();
+    if (text === String(value ?? "")) {
+      setEditing(false);
+      return;
+    }
+    done.current = true;
+    const err = await onCommit(text);
+    if (err) {
+      done.current = false;
+      setError(err);
+      return;
+    }
+    setError(null);
+    setEditing(false);
+  };
+  return (
+    <span data-cell-edit="1" className={`${className} block`} onClick={(e) => e.stopPropagation()}>
+      <input ref={ref} type={type} defaultValue={value ?? ""} inputMode={inputMode}
+        className="w-full h-6 rounded border border-sky-500 bg-background px-1 text-xs"
+        data-testid={`${testid}-input`}
+        onChange={(e) => {
+          // the calendar: a whole date picked → save at once
+          if (type === "date" && /^\d{4}-\d{2}-\d{2}$/.test(e.target.value) && e.target.value >= "2000-01-01") {
+            commit(e.target.value);
+          }
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") commit(e.currentTarget.value);
+          if (e.key === "Escape") { setError(null); setEditing(false); }
+        }}
+        onBlur={(e) => commit(e.currentTarget.value)} />
+      {error && <span className="block text-[10px] leading-tight text-red-400" data-testid={`${testid}-error`}>{error}</span>}
+    </span>
+  );
+}
+
+/** A whole number of working days, 1–2000; else the error text. */
+export function readDays(text) {
+  if (!/^\d{1,4}$/.test(text) || Number(text) < 1 || Number(text) > 2000) return { error: "Дни: цяло число от 1 до 2000" };
+  return { value: Number(text) };
+}
+
+/** Person-days: a number above 0 („12,5“ too); else the error text. */
+export function readPersonDays(text) {
+  const n = Number(String(text).replace(",", "."));
+  if (!text || !Number.isFinite(n) || n <= 0 || n > 100000) return { error: "Човекодни: число над 0" };
+  return { value: Math.round(n * 100) / 100 };
+}
+
+const COLS = "grid-cols-[2rem_15rem_3.25rem_3.25rem_3.75rem_4.75rem_4.75rem_5.5rem_1.5rem]";
+
+export function ScheduleTable({ tasks, types, canEdit, busy, selectedId, onSelect, onPatch, onRemove, rowRefs }) {
+  const idOf = useMemo(() => Object.fromEntries(tasks.map((t) => [t.row_no, t.id])), [tasks]);
+  const noOf = useMemo(() => Object.fromEntries(tasks.map((t) => [t.id, t.row_no])), [tasks]);
+  const edit = canEdit && !busy;
+  // a request that failed answers null: the cell stays open with a short note
+  const send = async (task, body) => ((await onPatch(task, body)) ? null : "Не е записано");
+  return (
+    <div data-testid="schedule-table">
+      <div className={`grid ${COLS} gap-x-1 items-end text-[11px] text-muted-foreground px-2 border-b border-border`}
+        style={{ height: HEADER }}>
+        <span className="pb-1">№</span><span className="pb-1">Задача</span><span className="pb-1 text-right">Хора</span>
+        <span className="pb-1 text-right">Дни</span><span className="pb-1 text-right" title="човекодни = дни × хора">Чов.дни</span>
+        <span className="pb-1 text-right">Начало</span><span className="pb-1 text-right">Край</span>
+        <span className="pb-1" title="1 = след края на №1; 2НН+3 = 3 дни след началото на №2; 1КН-2 = 2 дни застъпване">Предх.</span>
+        <span />
+      </div>
+      {tasks.map((t, i) => {
+        const assigned = (t.assignees || []).length > 0;
+        return (
+          <div key={t.id} ref={(el) => { rowRefs.current[i] = el; }} data-testid={`task-row-${t.id}`}
+            onClick={(e) => { if (!e.target.closest("[data-cell-edit]")) onSelect(t.id); }}
+            className={`grid ${COLS} gap-x-1 items-center text-xs px-2 py-1 border-b border-border/40 cursor-pointer ${t.id === selectedId ? "bg-blue-500/10" : ""}`}
+            style={{ minHeight: ROW }}>
+            <span className="text-muted-foreground tabular-nums" data-testid={`row-no-${t.id}`}>{t.row_no}</span>
+            <span className={`whitespace-normal break-words leading-snug ${t.critical ? "text-red-400" : ""}`}>
+              {isManual(t)
+                ? <EditCell value={t.name} canEdit={edit} testid={`cell-name-${t.id}`}
+                    onCommit={(v) => (v.length > 200 || !v ? "Името е задължително (до 200 знака)" : send(t, { name: v }))} />
+                : <span data-testid={`cell-name-${t.id}`}>{taskName(t)}</span>}
+              {isManual(t) && <span className="ml-1 text-[10px] text-muted-foreground">ръчна</span>}
+              {lacksHours(t) && (
+                <span className="ml-1 text-[10px] text-amber-400" title={QTY_LABEL[t.qty_status] || NORM_LABEL.missing}>
+                  {QTY_LABEL[t.qty_status] ? "к-во?" : "без норма"}
+                </span>
+              )}
+              <span className="block text-[10px] text-muted-foreground">{typeName(types, t.work_type_id)}</span>
+            </span>
+            <span className="text-right">
+              {assigned
+                ? <span title={assigneeNames(t)} data-testid={`cell-crew-${t.id}`}>{t.crew_size}</span>
+                : <EditCell value={t.crew_size} inputMode="numeric" canEdit={edit} testid={`cell-crew-${t.id}`}
+                    onCommit={(v) => (/^\d{1,3}$/.test(v) && Number(v) >= 1 && Number(v) <= 200
+                      ? send(t, { crew_size: Number(v) }) : "Хора: цяло число 1–200")} />}
+            </span>
+            <span className="text-right">
+              <EditCell value={t.duration_days} inputMode="numeric" canEdit={edit} testid={`cell-days-${t.id}`}
+                entered={t.effort_input === "days"} title="работни дни"
+                onCommit={(v) => { const r = readDays(v); return r.error || send(t, { duration_days: r.value }); }} />
+            </span>
+            <span className="text-right">
+              <EditCell value={t.person_days} inputMode="decimal" canEdit={edit} testid={`cell-pdays-${t.id}`}
+                entered={t.effort_input === "person_days"} title="човекодни = дни × хора"
+                onCommit={(v) => { const r = readPersonDays(v); return r.error || send(t, { person_days: r.value }); }} />
+            </span>
+            <span className="text-right">
+              <EditCell value={t.current_start} display={shortBG(t.current_start)} type="date" canEdit={edit}
+                testid={`cell-start-${t.id}`} entered={!!t.pinned_start}
+                onCommit={(v) => send(t, { pinned_start: v })} />
+            </span>
+            <span className="text-right">
+              <EditCell value={t.current_finish} display={shortBG(t.current_finish)} type="date" canEdit={edit}
+                testid={`cell-finish-${t.id}`}
+                onCommit={(v) => (v < t.current_start ? `Краят е преди началото (${shortBG(t.current_start)})`
+                  : send(t, { finish_date: v }))} />
+            </span>
+            <span>
+              <EditCell value={formatPredecessors(t.predecessors, noOf)} canEdit={edit} testid={`cell-preds-${t.id}`}
+                entered={t.deps_source === "manual"}
+                onCommit={(v) => { const r = parsePredecessors(v, idOf, t.id); return r.error || send(t, { predecessors: r.deps }); }} />
+            </span>
+            <span className="text-right">
+              {edit && (
+                <button type="button" data-cell-edit="1" className="text-muted-foreground hover:text-red-400"
+                  title="Махни от графика (не се трие — връща се от „Махнати задачи“)"
+                  data-testid={`remove-${t.id}`} onClick={(e) => { e.stopPropagation(); onRemove(t); }}>✕</button>
+              )}
+            </span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/** „+ Нова задача“ — a task outside the offer (Р177). */
+export function NewTaskForm({ types, tasks, busy, onCreate, onClose }) {
+  const [f, setF] = useState({ name: "", work_type_id: "", effort: "duration_days", amount: "", crew: "1", preds: "" });
+  const [error, setError] = useState(null);
+  const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
+  const idOf = Object.fromEntries(tasks.map((t) => [t.row_no, t.id]));
+  const submit = async () => {
+    const name = f.name.trim();
+    if (!name || name.length > 200) { setError("Името е задължително (до 200 знака)"); return; }
+    const body = { name };
+    if (f.work_type_id) body.work_type_id = f.work_type_id;
+    if (f.amount !== "") {
+      const r = f.effort === "duration_days" ? readDays(f.amount) : readPersonDays(f.amount);
+      if (r.error) { setError(r.error); return; }
+      body[f.effort] = r.value;
+    }
+    if (!/^\d{1,3}$/.test(f.crew) || Number(f.crew) < 1) { setError("Хора: цяло число 1–200"); return; }
+    body.crew_size = Number(f.crew);
+    const p = parsePredecessors(f.preds, idOf, null);
+    if (p.error) { setError(p.error); return; }
+    if (p.deps.length) body.predecessors = p.deps;
+    setError(null);
+    if (await onCreate(body)) onClose();
+  };
+  const field = "h-8 text-xs";
+  return (
+    <div className="rounded-lg border border-border bg-card p-3 space-y-2" data-testid="new-task-form">
+      <div className="text-sm font-semibold">Нова задача (извън офертата)</div>
+      <div className="grid grid-cols-2 md:grid-cols-6 gap-2 text-xs items-end">
+        <label className="space-y-1 md:col-span-2">
+          <span className="text-muted-foreground">Име</span>
+          <Input className={field} maxLength={200} value={f.name} onChange={(e) => set("name", e.target.value)}
+            placeholder="напр. Скеле — монтаж" data-testid="new-task-name" />
+        </label>
+        <label className="space-y-1">
+          <span className="text-muted-foreground">Тип</span>
+          <select className="w-full h-8 rounded-md border border-border bg-background px-2" value={f.work_type_id}
+            onChange={(e) => set("work_type_id", e.target.value)} data-testid="new-task-type">
+            <option value="">Общи работи (извън веригата)</option>
+            {types.filter((t) => t.is_active !== false).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+          </select>
+        </label>
+        <label className="space-y-1">
+          <span className="text-muted-foreground">
+            <select className="bg-transparent" value={f.effort} onChange={(e) => set("effort", e.target.value)} data-testid="new-task-effort">
+              <option value="duration_days">Дни</option><option value="person_days">Човекодни</option>
+            </select>
+          </span>
+          <Input className={field} value={f.amount} onChange={(e) => set("amount", e.target.value)} data-testid="new-task-amount" />
+        </label>
+        <label className="space-y-1">
+          <span className="text-muted-foreground">Хора</span>
+          <Input className={field} type="number" min={1} value={f.crew} onChange={(e) => set("crew", e.target.value)} data-testid="new-task-crew" />
+        </label>
+        <label className="space-y-1">
+          <span className="text-muted-foreground">Предх.</span>
+          <Input className={field} value={f.preds} placeholder="напр. 1; 2НН+3" onChange={(e) => set("preds", e.target.value)} data-testid="new-task-preds" />
+        </label>
+      </div>
+      {error && <div className="text-xs text-red-400" data-testid="new-task-error">{error}</div>}
+      <div className="flex justify-end gap-2">
+        <Button variant="ghost" size="sm" onClick={onClose}>Откажи</Button>
+        <Button size="sm" disabled={busy} onClick={submit} data-testid="new-task-save">Добави</Button>
+      </div>
+    </div>
+  );
+}
+
+/** Measure the rows of the table so the bars stay on them (a wrapped name makes a row taller). */
+function useRowHeights(count) {
+  const rowRefs = useRef([]);
+  const [heights, setHeights] = useState([]);
+  const measure = useCallback(() => {
+    const next = Array.from({ length: count }, (_, i) => rowRefs.current[i]?.getBoundingClientRect?.().height || 0);
+    setHeights((prev) => (prev.length === next.length && prev.every((h, i) => Math.abs(h - next[i]) < 0.5) ? prev : next));
+  }, [count]);
+  useLayoutEffect(() => { measure(); });
+  useEffect(() => {
+    if (typeof ResizeObserver === "undefined") return undefined;
+    const ro = new ResizeObserver(() => measure());
+    rowRefs.current.slice(0, count).forEach((el) => el && ro.observe(el));
+    return () => ro.disconnect();
+  }, [count, measure]);
+  return { rowRefs, heights };
+}
+
 // ═══════════════════════════════════════════════════════════════════ page
 export default function ProjectSchedulePage() {
   const { projectId } = useParams();
@@ -483,6 +780,8 @@ export default function ProjectSchedulePage() {
   const [showTypes, setShowTypes] = useState(false);
   const [startDate, setStartDate] = useState("");
   const [baselineReason, setBaselineReason] = useState(null);
+  const [showNew, setShowNew] = useState(false);
+  const [deadlineDraft, setDeadlineDraft] = useState(null);
 
   const load = useCallback(async () => {
     try {
@@ -522,8 +821,12 @@ export default function ProjectSchedulePage() {
   const types = data?.work_types || [];
   const holidays = data?.calendar?.holidays || [];
   const holidaySet = useMemo(() => holidaySetOf(holidays), [holidays]);
+  // the table's order is the server's: № by the offer's order, the tasks added by hand last
   const tasks = useMemo(() => (data?.tasks || []).filter((t) => t.active !== false), [data]);
-  const inactive = (data?.tasks || []).length - tasks.length;
+  const removed = useMemo(() => (data?.tasks || []).filter((t) => t.active === false && t.inactive_reason === "manual_removed"), [data]);
+  const inactive = (data?.tasks || []).filter((t) => t.active === false && t.inactive_reason !== "manual_removed").length;
+  const { rowRefs, heights } = useRowHeights(tasks.length);
+  const deadline = data?.deadline || null;
   const rev = schedule?.revision;
   const plan = schedule?.current_plan || {};
   const selected = tasks.find((t) => t.id === selectedId) || null;
@@ -531,6 +834,21 @@ export default function ProjectSchedulePage() {
 
   const patchTask = useCallback((task, body) => send("patch", `/projects/${projectId}/schedule/tasks/${task.id}`,
     { ...body, expected_revision: rev }, "Графикът е преизчислен"), [send, projectId, rev]);
+  const createTask = useCallback((body) => send("post", `/projects/${projectId}/schedule/tasks`,
+    { ...body, expected_revision: rev }, "Задачата е добавена"), [send, projectId, rev]);
+  const removeTask = useCallback((task) => {
+    // ✕ never deletes: the task leaves the plan with a reason and comes back from „Махнати задачи“
+    const reason = window.prompt(`Защо махате „${taskName(task)}“ от графика? (задачата не се трие)`);
+    if (reason === null) return null;
+    if (!reason.trim()) {
+      toast.error("Посочете причина");
+      return null;
+    }
+    return send("post", `/projects/${projectId}/schedule/tasks/${task.id}/deactivate`,
+      { reason: reason.trim(), expected_revision: rev }, "Задачата е махната от графика");
+  }, [send, projectId, rev]);
+  const restoreTask = useCallback((task) => send("post", `/projects/${projectId}/schedule/tasks/${task.id}/restore`,
+    { expected_revision: rev }, "Задачата е върната"), [send, projectId, rev]);
   const onMove = useCallback((task, newStart) => patchTask(task, { pinned_start: newStart }), [patchTask]);
   const onStretch = useCallback((task, newEnd) => {
     const n = Math.max(1, workdaysBetween(task.current_start, newEnd, holidaySet));
@@ -658,6 +976,31 @@ export default function ProjectSchedulePage() {
             {plan.qty_invalid_count > 0 && <span className="text-amber-400" data-testid="qty-invalid">{plan.qty_invalid_count} с липсващо/невалидно количество (щриховани)</span>}
             {inactive > 0 && <span>{inactive} изключени (офертата не е приета)</span>}
           </div>
+          <div className="flex flex-wrap items-center gap-2 text-xs" data-testid="deadline-bar">
+            <Flag className="w-4 h-4 text-red-400" />
+            <span className="text-muted-foreground">Краен срок (крайната дата на обекта):</span>
+            {canEdit ? (
+              <>
+                <Input type="date" className="h-7 text-xs w-36" value={deadlineDraft ?? deadline ?? ""}
+                  onChange={(e) => setDeadlineDraft(e.target.value)} data-testid="deadline-input" />
+                {deadlineDraft && deadlineDraft !== deadline && (
+                  <Button size="sm" variant="outline" className="h-7 text-xs" disabled={busy} data-testid="deadline-save"
+                    onClick={async () => {
+                      // one source: the project's own edit, with the project's rights
+                      const ok = await send("put", `/projects/${projectId}`, { end_date: deadlineDraft }, "Крайният срок е сменен");
+                      if (ok) setDeadlineDraft(null);
+                    }}>Запиши срока</Button>
+                )}
+              </>
+            ) : (
+              <b data-testid="deadline-text">{deadline ? formatBG(deadline) : "няма"}</b>
+            )}
+            {plan.deadline_overrun_workdays > 0 && (
+              <span className="rounded-md border border-red-500/50 bg-red-500/10 px-2 py-1 text-red-400 font-semibold" data-testid="deadline-overrun">
+                Планът свършва {shortBG(plan.finish)} — {plan.deadline_overrun_workdays} р.д. след срока
+              </span>
+            )}
+          </div>
           {plan.norm_missing_count > 0 && (
             <div className="flex flex-wrap items-center gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-300" data-testid="norm-missing-banner">
               <span>
@@ -682,37 +1025,55 @@ export default function ProjectSchedulePage() {
             {data.calendar?.outside_covered_years && <span className="text-amber-400">Извън 2026–2027 празниците не са въведени — само съботи и недели</span>}
           </div>
 
+          {canEdit && (
+            <div className="flex justify-start">
+              <Button size="sm" variant="outline" className="text-xs" disabled={busy} onClick={() => setShowNew((v) => !v)}
+                data-testid="new-task">
+                <Plus className="w-4 h-4 mr-1" />Нова задача
+              </Button>
+            </div>
+          )}
+          {canEdit && showNew && (
+            <NewTaskForm types={types} tasks={tasks} busy={busy} onCreate={createTask} onClose={() => setShowNew(false)} />
+          )}
+
           <div className="rounded-lg border border-border bg-card overflow-auto max-h-[72vh]" data-testid="gantt">
-            <div className="flex min-w-max">
-              <div className="sticky left-0 z-10 bg-card border-r border-border w-[34rem] shrink-0">
-                <div className="grid grid-cols-[1fr_7rem_3.5rem_3rem_4.5rem_4.5rem] items-end text-[11px] text-muted-foreground px-2 border-b border-border"
-                  style={{ height: HEADER }}>
-                  <span className="pb-1">Задача</span><span className="pb-1">Тип</span><span className="pb-1 text-right">ч</span>
-                  <span className="pb-1 text-right">Хора</span><span className="pb-1 text-right">Начало</span><span className="pb-1 text-right">Край</span>
-                </div>
-                {tasks.map((t) => (
-                  <button type="button" key={t.id} onClick={() => setSelectedId(t.id)} data-testid={`task-row-${t.id}`}
-                    className={`grid grid-cols-[1fr_7rem_3.5rem_3rem_4.5rem_4.5rem] items-center w-full text-left text-xs px-2 border-b border-border/40 ${t.id === selectedId ? "bg-blue-500/10" : ""}`}
-                    style={{ height: ROW }}>
-                    <span className={`truncate ${t.critical ? "text-red-400" : ""}`} title={t.line?.activity_name}>{t.line?.activity_name || "—"}</span>
-                    <span className="truncate text-muted-foreground">{typeName(types, t.work_type_id)}</span>
-                    <span className="text-right">{t.planned_hours ?? <span className="text-amber-400" title={QTY_LABEL[t.qty_status] || NORM_LABEL.missing}>{QTY_LABEL[t.qty_status] ? "к-во?" : "без норма"}</span>}</span>
-                    <span className="text-right">{t.crew_size}</span>
-                    <span className="text-right">{formatBG(t.current_start).slice(0, 5)}</span>
-                    <span className="text-right">{formatBG(t.current_finish).slice(0, 5)}</span>
-                  </button>
-                ))}
+            <div className="flex min-w-max items-start">
+              <div className="sticky left-0 z-10 bg-card border-r border-border w-[47rem] shrink-0">
+                <ScheduleTable tasks={tasks} types={types} canEdit={canEdit} busy={busy} selectedId={selectedId}
+                  onSelect={setSelectedId} onPatch={patchTask} onRemove={removeTask} rowRefs={rowRefs} />
               </div>
               <div>
                 <GanttChart tasks={tasks} holidays={holidays} zoom={zoom} canEdit={canEdit && !busy}
-                  onMove={onMove} onStretch={onStretch} onSelect={setSelectedId} selectedId={selectedId} />
+                  onMove={onMove} onStretch={onStretch} onSelect={setSelectedId} selectedId={selectedId}
+                  rowHeights={heights} deadline={deadline} />
               </div>
             </div>
           </div>
           <div className="text-[11px] text-muted-foreground">
-            Синьо — задача, червено — критичен път, щриховано — няма норма. Сиво — съботи и недели, розово — официални празници.
-            {canEdit && " Влачете лентата, за да я преместите; влачете десния ѝ край, за да я удължите. Кликнете задача за подробности."}
+            Синьо — задача, червено — критичен път, щриховано — няма норма. Сиво — съботи и недели, розово — официални празници,
+            червена пунктирана линия — крайният срок.
+            {canEdit && " Кликнете клетка, за да я промените (Enter записва, Esc отказва); синьото число е въведеното — другото се смята. Влачете лентата, за да я преместите, и десния ѝ край, за да я удължите."}
           </div>
+          {removed.length > 0 && (
+            <details className="rounded-lg border border-border bg-card px-3 py-2 text-xs" data-testid="removed-tasks">
+              <summary className="cursor-pointer text-muted-foreground">Махнати задачи ({removed.length})</summary>
+              <div className="mt-2 space-y-1">
+                {removed.map((t) => (
+                  <div key={t.id} className="flex items-center gap-2" data-testid={`removed-${t.id}`}>
+                    <span className="text-muted-foreground tabular-nums">№{t.row_no}</span>
+                    <span className="flex-1">{taskName(t)}{t.removed_reason ? <span className="text-muted-foreground"> — {t.removed_reason}</span> : null}</span>
+                    {canEdit && (
+                      <Button size="sm" variant="outline" className="h-6 text-xs" disabled={busy}
+                        onClick={() => restoreTask(t)} data-testid={`restore-${t.id}`}>
+                        <RotateCcw className="w-3 h-3 mr-1" />Върни
+                      </Button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </details>
+          )}
           {selected && (
             <TaskEditor task={selected} tasks={tasks} types={types} people={data.people} canEdit={canEdit} busy={busy}
               onClose={() => setSelectedId(null)} onSave={patchTask} />

@@ -167,3 +167,16 @@ def parse_date(value: Optional[str]) -> Optional[date]:
 
 def workdays(days: Iterable[date]) -> List[date]:
     return [d for d in days if is_workday(d)]
+
+
+def workdays_between(start: date, finish: date) -> int:
+    """Working days in [start, finish], both included (0 when finish < start) — „Край“
+    typed on the screen becomes this many days of work (Р177)."""
+    if finish < start:
+        return 0
+    n, d = 0, start
+    while d <= finish:
+        if is_workday(d):
+            n += 1
+        d += timedelta(days=1)
+    return n

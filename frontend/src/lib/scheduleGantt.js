@@ -50,9 +50,10 @@ export function workdaysBetween(start, end, holidaySet) {
  * latest finish, plus ``padDays`` on the right. Returns ``{origin, days: [...]}`` where each
  * day is ``{iso, weekend, holiday, monthStart, weekStart, label}``.
  */
-export function buildTimeline(tasks, holidays, padDays = 7, fallbackStart) {
+export function buildTimeline(tasks, holidays, padDays = 7, fallbackStart, alsoShow = []) {
   const starts = tasks.map((t) => t.current_start).filter(Boolean);
-  const ends = tasks.map((t) => t.current_finish).filter(Boolean);
+  // ``alsoShow``: dates that must be on the axis too (the deadline, Р177)
+  const ends = [...tasks.map((t) => t.current_finish), ...alsoShow].filter(Boolean);
   const first = starts.length ? starts.reduce((a, b) => (a < b ? a : b)) : fallbackStart;
   const last = ends.length ? ends.reduce((a, b) => (a > b ? a : b)) : first;
   if (!first) return { origin: null, days: [] };
@@ -108,6 +109,58 @@ export function arrowPath(pred, succ, dep, rowHeight) {
   // the successor starts before the link point (an overlap): step down, back, and in
   const mid = y1 + (y2 > y1 ? rowHeight / 2 : -rowHeight / 2);
   return `M${x1},${y1} H${out} V${mid} H${x2 - 6} V${y2} H${x2}`;
+}
+
+/** The x of the deadline line: the END of the deadline day (work on that day is on time). */
+export function deadlineX(deadline, origin, dayWidth) {
+  return xOf(deadline, origin, dayWidth) + dayWidth;
+}
+
+// ═══════════════════════════════════════════════ „Предх.“ as text (Р177)
+// „1“ = КН (край → начало, FS) after №1; „2НН+3“ = НН (начало → начало, SS) after №2 with
+// +3 working days; „1КН-2“ = КН with −2 (an overlap); „3(20%)“ = after №3 with a 20 %
+// overlap (the % itself is set in the task dialog). Several links: separated by „;“.
+const DEP_RE = /^(\d{1,4})\s*(КН|НН|FS|SS)?\s*(?:([+-])\s*(\d{1,3}))?\s*(?:\(\s*(\d{1,3}(?:[.,]\d+)?)\s*%\s*\))?$/;
+const MAX_LAG = 365;
+
+/** Text of the links of a task, by the row numbers of the predecessors (unknown ones are left out). */
+export function formatPredecessors(deps, noOf) {
+  return (deps || []).map((d) => {
+    const no = noOf[d.predecessor_id];
+    if (!no) return null;
+    const lag = Number(d.lag_days || 0);
+    const pct = d.overlap_percent ? `(${d.overlap_percent}%)` : "";
+    const lagText = lag ? `${lag > 0 ? "+" : "-"}${Math.abs(lag)}` : "";
+    if (d.type === "SS") return `${no}НН${lagText}${pct}`;
+    return lag ? `${no}КН${lagText}${pct}` : `${no}${pct}`;
+  }).filter(Boolean).join("; ");
+}
+
+/**
+ * Parse „Предх.“: ``{deps}`` ready for the server, or ``{error}`` (Bulgarian) — then nothing
+ * is sent. ``idOf``: row number → task id of the ACTIVE tasks; ``selfId``: the task itself.
+ */
+export function parsePredecessors(text, idOf, selfId) {
+  const deps = [];
+  const seen = new Set();
+  const parts = String(text || "").split(";").map((x) => x.trim()).filter(Boolean);
+  for (const part of parts) {
+    const m = DEP_RE.exec(part.toUpperCase().replace(/\s+/g, ""));
+    if (!m) return { error: `„${part}“ не е връзка — пример: 1; 2НН+3; 1КН-2` };
+    const no = Number(m[1]);
+    const id = idOf[no];
+    if (!id) return { error: `Няма задача №${no} в графика` };
+    if (id === selfId) return { error: "Задача не може да зависи от себе си" };
+    if (seen.has(id)) return { error: `№${no} е посочена два пъти` };
+    seen.add(id);
+    const lag = m[4] ? Number(m[4]) * (m[3] === "-" ? -1 : 1) : 0;
+    if (Math.abs(lag) > MAX_LAG) return { error: `Отместването е до ±${MAX_LAG} работни дни` };
+    const pct = m[5] ? Number(m[5].replace(",", ".")) : null;
+    if (pct !== null && pct > 100) return { error: "Застъпването е до 100 %" };
+    deps.push({ predecessor_id: id, type: m[2] === "НН" || m[2] === "SS" ? "SS" : "FS",
+      lag_days: lag, overlap_percent: pct || null });
+  }
+  return { deps };
 }
 
 export function holidaySetOf(holidays) {

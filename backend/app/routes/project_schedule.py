@@ -144,9 +144,10 @@ async def update_work_type(type_id: str, body: Optional[Dict[str, Any]] = Body(N
 @router.get("/projects/{project_id}/schedule")
 async def get_schedule(project_id: str, request: Request,
                        user: dict = Depends(get_current_user)):
-    """The schedule, its tasks (with the offer line each points to), the catalog, the
-    holidays around its range and its baselines. ``forecast`` is empty (Е3). Without the
-    finance right: no average rate of the catalog."""
+    """The schedule, its tasks (with the offer line each points to, and the stable ``row_no``),
+    the catalog, the holidays around its range and its baselines. ``forecast`` is empty (Е3).
+    ``deadline`` is the project's „Крайна дата“ and ``current_plan.deadline_overrun_workdays``
+    how many working days the plan ends after it (Р177). Without the finance right: no rate."""
     await _readable(user, project_id)
     can_edit = await can_manage_project(user, project_id)
     # the people a task may be assigned to — for the manager only (Р176)
@@ -222,8 +223,11 @@ async def update_schedule_task(project_id: str, task_id: str,
     (drag; null = back to automatic), ``duration_days`` (stretch; null = computed),
     ``predecessors`` ([{predecessor_id, type FS|SS, lag_days, overlap_percent}]),
     ``assignee_ids`` (Р176: active users of this tenant, up to 20; the crew becomes their
-    number and ``crew_size`` is refused while anyone is assigned); needs
-    ``expected_revision``. Everything is recalculated (CPM) with the rates read again."""
+    number and ``crew_size`` is refused while anyone is assigned), and (Р177) ``person_days``
+    (days = ⌈person-days ÷ people⌉), ``finish_date`` (the working days from the task's start
+    to that date, inclusive) — at most one of duration_days / person_days / finish_date — and
+    ``name`` (a task added by hand only); needs ``expected_revision``. Everything is
+    recalculated (CPM) with the rates read again."""
     await _manageable(user, project_id)
     key = lifecycle.require_key(idempotency_key)
     data = _body(body)
@@ -232,6 +236,65 @@ async def update_schedule_task(project_id: str, task_id: str,
     async def work(session):
         return await svc.update_task(tenant, user, project_id, task_id, data, session, key)
     return await _run(user, key, "schedule.task.update",
+                      {"project_id": project_id, "task_id": task_id, "body": data}, work)
+
+
+@router.post("/projects/{project_id}/schedule/tasks", status_code=201)
+async def create_schedule_task(project_id: str, body: Optional[Dict[str, Any]] = Body(None),
+                               user: dict = Depends(get_current_user),
+                               idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key")):
+    """„+ Нова задача“ (Р177) — a task outside the offer: ``name`` (required, up to 200),
+    optional ``work_type_id``, ``duration_days`` OR ``person_days``, ``crew_size`` OR
+    ``assignee_ids``, ``predecessors``; needs ``expected_revision``."""
+    await _manageable(user, project_id)
+    key = lifecycle.require_key(idempotency_key)
+    data = _body(body)
+    tenant = _tenant(user)
+
+    async def work(session):
+        return await svc.create_task(tenant, user, project_id, data, session, key)
+    return await _run(user, key, "schedule.task.create",
+                      {"project_id": project_id, "body": data}, work)
+
+
+@router.post("/projects/{project_id}/schedule/tasks/{task_id}/deactivate")
+async def deactivate_schedule_task(project_id: str, task_id: str,
+                                   body: Optional[Dict[str, Any]] = Body(None),
+                                   user: dict = Depends(get_current_user),
+                                   idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key")):
+    """„✕“ (Р177): take a task out of the plan — never a delete. ``reason`` is required;
+    needs ``expected_revision``. It comes back only with …/restore."""
+    await _manageable(user, project_id)
+    key = lifecycle.require_key(idempotency_key)
+    data = _body(body)
+    reason = lifecycle.require_reason(data.get("reason"))
+    tenant = _tenant(user)
+
+    async def work(session):
+        return await svc.set_task_active(tenant, user, project_id, task_id, False, reason,
+                                         data, session, key)
+    return await _run(user, key, "schedule.task.deactivate",
+                      {"project_id": project_id, "task_id": task_id, "body": data}, work)
+
+
+@router.post("/projects/{project_id}/schedule/tasks/{task_id}/restore")
+async def restore_schedule_task(project_id: str, task_id: str,
+                                body: Optional[Dict[str, Any]] = Body(None),
+                                user: dict = Depends(get_current_user),
+                                idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key")):
+    """„Върни“ (Р177): a task the manager took out comes back; needs ``expected_revision``."""
+    await _manageable(user, project_id)
+    key = lifecycle.require_key(idempotency_key)
+    data = _body(body)
+    reason = data.get("reason") if isinstance(data.get("reason"), str) else None
+    if reason is not None:
+        reason = lifecycle.require_reason(reason)
+    tenant = _tenant(user)
+
+    async def work(session):
+        return await svc.set_task_active(tenant, user, project_id, task_id, True, reason,
+                                         data, session, key)
+    return await _run(user, key, "schedule.task.restore",
                       {"project_id": project_id, "task_id": task_id, "body": data}, work)
 
 

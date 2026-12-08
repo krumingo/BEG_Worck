@@ -298,3 +298,22 @@ def test_the_visible_rate_origin_is_not_a_money_key_and_the_rate_is():
     assert is_money_key("rate_eur_h") and "rate_eur_h" in MONEY_KEYS
     for k in ("norm_basis", "norm_source", "assignee_ids", "assignees", "crew_size"):
         assert not is_money_key(k), k
+
+
+# ═══════════════════════════════════════════════════════════ Р177: days ↔ person-days
+def test_person_days_become_whole_days_for_the_crew():
+    assert eng.days_from_person_days(10, 3) == 4          # ⌈10 ÷ 3⌉
+    assert eng.days_from_person_days(10, 2) == 5
+    assert eng.days_from_person_days(6, 2) == 3
+    assert eng.days_from_person_days(0.5, 1) == 1         # at least one day
+    assert eng.days_from_person_days(9, 0) == 9           # no crew → one person
+
+
+def test_finish_date_counts_working_days_inclusive():
+    from datetime import date as d
+    from app.services import schedule_calendar as c
+    assert c.workdays_between(d(2027, 1, 15), d(2027, 1, 19)) == 3       # Fri, Mon, Tue
+    assert c.workdays_between(d(2027, 1, 15), d(2027, 1, 15)) == 1
+    assert c.workdays_between(d(2027, 1, 15), d(2027, 1, 14)) == 0
+    # 23.12.2026 → 04.01.2027: Бъдни вечер, Коледа and Нова година are not working days
+    assert c.workdays_between(d(2026, 12, 23), d(2027, 1, 4)) == 5
