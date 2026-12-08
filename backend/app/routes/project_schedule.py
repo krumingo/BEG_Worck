@@ -11,11 +11,14 @@ off — the same answer in every mode):
 * read the catalog: every user of the tenant; write it: Owner / Admin (it is the tenant's
   default for every project).
 
-Money (R20, SEC-02 rule 5): the average €/h of a work type is money — norm × rate is the
-labor price per unit that an offer hides. A caller without ``finance.money_values.read``
-(off/shadow: the legacy finance roles; enforce: the Permission Service) gets both reads
-WITHOUT the rate (:data:`MONEY_KEYS`), without a norm derived from it (``norm_source ==
-labor_rate``) and with ``money_hidden: true``. The schedule never sends
+Money (R20, SEC-02 rule 5): an hourly rate is money — norm × rate is the labor price per
+unit that an offer hides, and a person's rate is his pay (FLOW-037 §3.4). A caller without
+``finance.money_values.read`` (off/shadow: the legacy finance roles; enforce: the
+Permission Service) gets both reads WITHOUT the rate a task used (``rate_eur_h``, Р176) or a
+type's stored ``avg_hourly_rate`` (:data:`MONEY_KEYS`), without a norm derived from a rate
+(``norm_source`` ``worker_rate`` / ``company_rate``) and with ``money_hidden: true``. Who is
+assigned and where the rate came from (``norm_basis``: assigned / company / none) stay
+visible. The schedule never sends
 the offer line's prices at all (``present_task`` / the baseline snapshot carry no price).
 
 Every write needs an ``Idempotency-Key`` (none → 428) and runs in one transaction with its
@@ -40,7 +43,9 @@ router = APIRouter(tags=["Project Schedule"])
 
 CATALOG_WRITE_ROLES = ("Owner", "Admin")
 #: money keys of the schedule's reads — removed for a caller without the finance right
-MONEY_KEYS = frozenset({"avg_hourly_rate", "labor_unit_cost"})
+MONEY_KEYS = frozenset({"avg_hourly_rate", "labor_unit_cost", "rate_eur_h"})
+#: norms computed from a rate (Р176) — hidden with the rate
+NORM_FROM_RATE = frozenset({"worker_rate", "company_rate"})
 
 
 async def _money_view(request: Request, user: dict, out: Dict[str, Any]) -> Dict[str, Any]:
@@ -49,10 +54,10 @@ async def _money_view(request: Request, user: dict, out: Dict[str, Any]) -> Dict
         out["money_hidden"] = False
         return out
     out = without_keys(out, MONEY_KEYS)
-    # a norm DERIVED from the rate (labor €/unit ÷ €/h) goes too: with the rate known from
+    # a norm DERIVED from a rate (labor €/unit ÷ €/h) goes too: with the rate known from
     # anywhere it gives the hidden labor price back; a norm from the offer's hours stays
     for t in out.get("tasks") or []:
-        if isinstance(t, dict) and t.get("norm_source") == "labor_rate":
+        if isinstance(t, dict) and t.get("norm_source") in NORM_FROM_RATE:
             t.pop("norm_hours_per_unit", None)
     out["money_hidden"] = True
     return out
@@ -143,8 +148,10 @@ async def get_schedule(project_id: str, request: Request,
     holidays around its range and its baselines. ``forecast`` is empty (Е3). Without the
     finance right: no average rate of the catalog."""
     await _readable(user, project_id)
-    out = await svc.read_schedule(_tenant(user), project_id)
-    out["can_edit"] = await can_manage_project(user, project_id)
+    can_edit = await can_manage_project(user, project_id)
+    # the people a task may be assigned to — for the manager only (Р176)
+    out = await svc.read_schedule(_tenant(user), project_id, include_people=can_edit)
+    out["can_edit"] = can_edit
     return await _money_view(request, user, out)
 
 
@@ -213,8 +220,10 @@ async def update_schedule_task(project_id: str, task_id: str,
                                idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key")):
     """Manual edit of one task — ``work_type_id``, ``crew_size``, ``zone``, ``pinned_start``
     (drag; null = back to automatic), ``duration_days`` (stretch; null = computed),
-    ``predecessors`` ([{predecessor_id, type FS|SS, lag_days, overlap_percent}]); needs
-    ``expected_revision``. Everything is recalculated (CPM)."""
+    ``predecessors`` ([{predecessor_id, type FS|SS, lag_days, overlap_percent}]),
+    ``assignee_ids`` (Р176: active users of this tenant, up to 20; the crew becomes their
+    number and ``crew_size`` is refused while anyone is assigned); needs
+    ``expected_revision``. Everything is recalculated (CPM) with the rates read again."""
     await _manageable(user, project_id)
     key = lifecycle.require_key(idempotency_key)
     data = _body(body)

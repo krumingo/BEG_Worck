@@ -62,6 +62,23 @@ async def _seed(op):
                                       "active": True})
 
 
+async def seed_rates(op):
+    """Р176: profiles of ORG_A — tech 12 €/h, site 24 €/h, accountant 288 €/day = 36 €/h
+    (company average 24); the viewer has a profile with no rate; an INACTIVE user with
+    1000 €/h and a user of ORG_B with 99 €/h never count for ORG_A."""
+    for uid, prof in (("tech-a", {"hourly_rate": 12}), ("site-a", {"hourly_rate": 24}),
+                      ("acct-a", {"daily_rate": 288, "standard_hours_per_day": 8}),
+                      ("viewer-a", {"pay_type": "Monthly"})):
+        await op.employee_profiles.insert_one({"id": "ep-" + uid, "org_id": ORG_A,
+                                               "user_id": uid, **prof})
+    await op.users.insert_one({"id": "old-a", "org_id": ORG_A, "role": "Technician",
+                               "is_active": False, "first_name": "Стар", "last_name": "Т"})
+    await op.employee_profiles.insert_one({"id": "ep-old", "org_id": ORG_A, "user_id": "old-a",
+                                           "hourly_rate": 1000})
+    await op.employee_profiles.insert_one({"id": "ep-b", "org_id": ORG_B, "user_id": "admin-b",
+                                           "hourly_rate": 99})
+
+
 def run(monkeypatch, scenario, mode="off"):
     import httpx
 
@@ -297,9 +314,10 @@ def test_07_catalog_rate_feeds_the_norm_and_regeneration_keeps_manual_choices(mo
                               json={"avg_hourly_rate": -1})).status_code == 400
         assert (await generate(c)).status_code == 200
         t = by_name((await get(c)).json())["Полагане на гранитогрес"]
-        # 18 €/unit ÷ 15 €/h = 1.2 h/unit × 30 = 36 h
-        assert (t["norm_source"], t["norm_hours_per_unit"], t["planned_hours"]) == \
-            ("labor_rate", 1.2, 36.0)
+        # Р176: the type's stored rate is kept but no longer feeds the norm; no profile has a
+        # rate in this test → no norm, nothing invented
+        assert (t["norm_source"], t["planned_hours"], t["norm_basis"]) == ("missing", None, "none")
+        assert (await op.schedule_work_types.find_one({"name": "Плочки"}))["avg_hourly_rate"] == 15
         data = (await get(c)).json()
         mas = by_name(data)["Зидария с тухли 25 см"]
         r = await patch_task(c, mas["id"], crew_size=5, zone="Ет. 1",
@@ -399,10 +417,12 @@ def _keys(value):
 
 @pytest.mark.parametrize("mode", ["off", "enforce"])
 def test_09_the_rate_is_money_hidden_without_the_finance_right(monkeypatch, mode):
-    """R20 / SEC-02 rule 5: norm × average €/h = the labor price per unit that the offer hides
-    from a non-finance role. Owner / Admin / Accountant see the rate; the SiteManager who
-    manages the project and the Viewer do not — in the catalog and in the schedule."""
+    """R20 / SEC-02 rule 5: norm × €/h = the labor price per unit that the offer hides from a
+    non-finance role, and a person's rate is his pay. Owner / Admin / Accountant see the
+    rates; the SiteManager who manages the project and the Viewer do not — in the catalog
+    and in the schedule — while where the rate came from stays visible."""
     async def scenario(c, op):
+        await seed_rates(op)
         types = (await c.get("/api/schedule/work-types", headers=hdr("admin-a", False))).json()
         tiles = next(t for t in types["items"] if t["name"] == "Плочки")
         r = await c.patch("/api/schedule/work-types/" + tiles["id"], headers=hdr("admin-a"),
@@ -415,6 +435,7 @@ def test_09_the_rate_is_money_hidden_without_the_finance_right(monkeypatch, mode
             assert next(t for t in wt["items"] if t["name"] == "Плочки")["avg_hourly_rate"] == 15.0
             sc = (await get(c, who=who)).json()
             assert sc["money_hidden"] is False and "avg_hourly_rate" in _keys(sc)
+            assert by_name(sc)["Полагане на гранитогрес"]["rate_eur_h"] == 24.0
         for who in ("site-a", "viewer-a", "tech-a"):                  # no finance: no rate
             wt = (await c.get("/api/schedule/work-types", headers=hdr(who, False))).json()
             assert wt["money_hidden"] is True, who
@@ -423,14 +444,26 @@ def test_09_the_rate_is_money_hidden_without_the_finance_right(monkeypatch, mode
         sc = (await get(c, who="site-a")).json()                    # the project's manager
         assert sc["money_hidden"] is True and sc["can_edit"] is True
         assert not _keys(sc) & {"avg_hourly_rate", "labor_unit_cost", "unit_price",
-                                "line_total", "material_unit_cost"}
-        # the schedule itself is whole: hours, durations, the critical path
+                                "line_total", "material_unit_cost", "rate_eur_h"}
+        # the schedule itself is whole: hours, durations, the critical path; the origin of
+        # the rate stays visible, the norm derived from it does not
         t = by_name(sc)["Полагане на гранитогрес"]
-        assert (t["planned_hours"], t["norm_source"]) == (36.0, "labor_rate")
+        assert (t["planned_hours"], t["norm_source"], t["norm_basis"]) == \
+            (22.5, "company_rate", "company")                      # 18 €/u ÷ 24 €/h × 30
         assert "norm_hours_per_unit" not in t                       # derived from the rate
         assert by_name(sc)["Гипсова шпакловка"]["norm_hours_per_unit"] == 0.3   # the offer's
         fin = by_name((await get(c, who="acct-a")).json())["Полагане на гранитогрес"]
-        assert fin["norm_hours_per_unit"] == 1.2
+        assert (fin["norm_hours_per_unit"], fin["rate_eur_h"]) == (0.75, 24.0)
+        # a worker rate is hidden too, the names of the assigned people are not
+        data = (await get(c)).json()
+        r = await patch_task(c, t["id"], assignee_ids=["tech-a"],
+                             expected_revision=data["schedule"]["revision"])
+        assert r.status_code == 200, r.text
+        assert "rate_eur_h" not in r.text                           # the write answer neither
+        t2 = by_name((await get(c, who="site-a")).json())["Полагане на гранитогрес"]
+        assert (t2["norm_source"], t2["norm_basis"], t2["assignees"][0]["name"]) == \
+            ("worker_rate", "assigned", "tech-a T")
+        assert "norm_hours_per_unit" not in t2 and "rate_eur_h" not in t2
         # no 7777-style price of the offer line anywhere (the SEC-02 probe's marker)
         await op.offers.update_one({"id": "off-acc"}, {"$set": {
             "lines.0.unit_price": 7777.77, "lines.0.line_total": 77777.0,
@@ -481,4 +514,91 @@ def test_10_dates_holidays_quantities_and_lines_without_id(monkeypatch):
         data = (await get(c)).json()
         hol = {h["date"] for h in data["calendar"]["holidays"]}
         assert data["schedule"]["current_plan"]["finish"] < "2027-03-03" and "2027-03-03" in hol
+    run(monkeypatch, scenario)
+
+
+# ═══════════════════════════════════════ Р176: the norm from the rate of the assigned people
+def test_11_assigned_people_set_the_rate_and_the_crew(monkeypatch):
+    async def scenario(c, op):
+        await seed_rates(op)
+        assert (await generate(c)).status_code == 200
+        data = (await get(c)).json()
+        tasks = by_name(data)
+        g = tasks["Полагане на гранитогрес"]
+        # nobody assigned → the company average of the ACTIVE people of ORG_A: (12+24+36)/3
+        assert (g["norm_source"], g["norm_basis"], g["rate_eur_h"], g["planned_hours"]) == \
+            ("company_rate", "company", 24.0, 22.5)
+        # the manager gets the people he may assign: active users of his tenant only
+        people = {p["id"]: p["name"] for p in data["people"]}
+        assert {"tech-a", "site-a", "acct-a", "viewer-a"} <= set(people)
+        assert "old-a" not in people and "admin-b" not in people
+        assert "people" not in (await get(c, who="acct-a")).json()  # reads, does not manage
+
+        async def assign(task, ids, who="admin-a", **more):
+            rev = (await get(c)).json()["schedule"]["revision"]
+            return await patch_task(c, task["id"], who=who, assignee_ids=ids,
+                                    expected_revision=rev, **more)
+
+        def now(name):
+            async def _get():
+                return by_name((await get(c)).json())[name]
+            return _get()
+
+        # one person: 18 €/u ÷ 12 €/h = 1.5 h/u × 30 = 45 h, crew 1
+        r = await assign(g, ["tech-a"])
+        assert r.status_code == 200, r.text
+        t = await now("Полагане на гранитогрес")
+        assert (t["norm_source"], t["norm_basis"], t["rate_eur_h"], t["planned_hours"],
+                t["crew_size"]) == ("worker_rate", "assigned", 12.0, 45.0, 1)
+        # two people: the mean 18 €/h → 30 h, crew 2 → 2 days
+        assert (await assign(g, ["tech-a", "site-a"])).status_code == 200
+        t = await now("Полагане на гранитогрес")
+        assert (t["rate_eur_h"], t["planned_hours"], t["crew_size"], t["duration_days"]) == \
+            (18.0, 30.0, 2, 2)
+        assert [a["id"] for a in t["assignees"]] == ["tech-a", "site-a"]
+        # assigned without a rate → the company average, the crew is still the people
+        assert (await assign(g, ["viewer-a"])).status_code == 200
+        t = await now("Полагане на гранитогрес")
+        assert (t["norm_basis"], t["rate_eur_h"], t["planned_hours"], t["crew_size"]) == \
+            ("company", 24.0, 22.5, 1)
+        # the offer's norm wins over any rate; the crew = the three assigned
+        sk = tasks["Гипсова шпакловка"]
+        assert (await assign(sk, ["tech-a", "site-a", "acct-a"])).status_code == 200
+        t = await now("Гипсова шпакловка")
+        assert (t["norm_source"], t["norm_basis"], t["crew_size"], t["duration_days"]) == \
+            ("offer", "none", 3, 3)                                   # 60 h / 24 h a day
+        # crew_size while people are assigned → 400; clearing them gives it back
+        rev = (await get(c)).json()["schedule"]["revision"]
+        r = await patch_task(c, sk["id"], crew_size=5, expected_revision=rev)
+        assert r.status_code == 400 and r.json()["detail"]["error_code"] == "CREW_FROM_ASSIGNEES"
+        r = await assign(sk, [], crew_size=4)
+        assert r.status_code == 200 and r.json()["task"]["crew_size"] == 4, r.text
+        # forbidden: another tenant's user, an inactive one, too many, repeated, not text
+        for bad in (["admin-b"], ["old-a"], ["няма-такъв"], ["tech-a"] * 2,
+                    ["u%d" % i for i in range(21)], "tech-a", [7]):
+            r = await assign(g, bad)
+            assert r.status_code == 400, (bad, r.text)
+            assert r.json()["detail"]["error_code"] == "INVALID_ASSIGNEES"
+        assert (await now("Полагане на гранитогрес"))["assignee_ids"] == ["viewer-a"]
+        # forbidden: only the manager assigns
+        for who in ("tech-a", "viewer-a", "acct-a"):
+            assert (await assign(g, ["tech-a"], who=who)).status_code == 403, who
+        assert (await assign(g, ["tech-a"], who="site-a")).status_code == 200   # P1's manager
+        ev = (await events(op, "schedule.task.update"))[-1]
+        assert ev["structured_diff"]["after"]["assignee_ids"] == ["tech-a"]
+        assert ev["structured_diff"]["before"]["assignee_ids"] == ["viewer-a"]
+        # a baseline keeps its numbers; a changed profile rate shows at the next recalculation
+        url = "/api/projects/%s/schedule/baselines" % P1
+        rev = (await get(c)).json()["schedule"]["revision"]
+        b = (await c.post(url, headers=hdr("admin-a"), json={"reason": "преди смяна на ставка",
+                                                              "expected_revision": rev})).json()
+        full = (await c.get(url + "/" + b["id"], headers=hdr("admin-a", False))).json()
+        await op.employee_profiles.update_one({"user_id": "tech-a"}, {"$set": {"hourly_rate": 6}})
+        rev = (await get(c)).json()["schedule"]["revision"]
+        r = await c.post("/api/projects/%s/schedule/auto-order" % P1, headers=hdr("admin-a"),
+                         json={"expected_revision": rev})
+        assert r.status_code == 200, r.text
+        t = await now("Полагане на гранитогрес")
+        assert (t["rate_eur_h"], t["planned_hours"]) == (6.0, 90.0)          # 18 ÷ 6 × 30
+        assert (await c.get(url + "/" + b["id"], headers=hdr("admin-a", False))).json() == full
     run(monkeypatch, scenario)

@@ -29,9 +29,24 @@ const CATALOG_EDIT_ROLES = ["Owner", "Admin"];
 
 const NORM_LABEL = {
   offer: "норма от офертата",
-  labor_rate: "труд € ÷ средна ставка",
-  missing: "няма норма — 1 ден, въведете ставка или продължителност",
+  worker_rate: "труд € ÷ ставката на назначените",
+  company_rate: "труд € ÷ средната ставка за фирмата",
+  missing: "няма норма — 1 ден: редът няма часове, а няма ставка или цена на труда",
 };
+
+// Р176: where the rate of a task comes from (visible to everyone; the €/h only with the finance right)
+const BASIS_LABEL = { assigned: "ставка на назначените", company: "средна за фирмата" };
+
+/** „ставка на назначените · 18 €/ч“ — the amount only when the server sent it (finance). */
+export function rateText(task) {
+  const basis = BASIS_LABEL[task.norm_basis];
+  if (!basis) return "";
+  return task.rate_eur_h != null ? `${basis} · ${task.rate_eur_h} €/ч` : basis;
+}
+
+export function assigneeNames(task) {
+  return (task.assignees || []).map((a) => a.name).join(", ");
+}
 
 const QTY_LABEL = {
   missing: "няма количество в офертата — 1 ден",
@@ -179,7 +194,7 @@ export function GanttChart({ tasks, holidays, zoom, canEdit, onMove, onStretch, 
             <rect x={x} y={g.y + 7} width={w} height={ROW - 14} rx={4} fill={fill} opacity={d ? 0.7 : 0.9}
               style={{ cursor: canEdit ? "grab" : "pointer" }}
               onPointerDown={(e) => startDrag(e, t, "move")}>
-              <title>{`${t.line?.activity_name || ""}\n${formatBG(t.current_start)} – ${formatBG(t.current_finish)} · ${t.duration_days} р.д.${t.critical ? " · критичен път" : ` · резерв ${t.total_float_days} р.д.`}`}</title>
+              <title>{`${t.line?.activity_name || ""}\n${formatBG(t.current_start)} – ${formatBG(t.current_finish)} · ${t.duration_days} р.д.${t.critical ? " · критичен път" : ` · резерв ${t.total_float_days} р.д.`}${assigneeNames(t) ? `\nХора: ${assigneeNames(t)}` : ""}${rateText(t) ? `\n${rateText(t)}` : ""}`}</title>
             </rect>
             {lacksHours(t) && (
               <rect x={x} y={g.y + 7} width={w} height={ROW - 14} rx={4} fill="url(#gantt-missing)" pointerEvents="none" />
@@ -200,10 +215,35 @@ export function GanttChart({ tasks, holidays, zoom, canEdit, onMove, onStretch, 
 }
 
 // ═══════════════════════════════════════════════════════════════════ task editor
-function TaskEditor({ task, tasks, types, canEdit, onSave, onClose, busy }) {
+/** Р176: pick one or more people for a task (active users of the company, from the server). */
+export function PeoplePicker({ people, value, onChange, disabled }) {
+  const [q, setQ] = useState("");
+  const chosen = new Set(value);
+  const shown = people.filter((p) => !q || p.name.toLowerCase().includes(q.toLowerCase()));
+  const toggle = (id) => onChange(chosen.has(id) ? value.filter((x) => x !== id) : [...value, id]);
+  return (
+    <div className="space-y-1" data-testid="people-picker">
+      <Input className="h-7 text-xs" placeholder="Търси човек" value={q} disabled={disabled}
+        onChange={(e) => setQ(e.target.value)} />
+      <div className="max-h-32 overflow-auto rounded-md border border-border p-1">
+        {shown.map((p) => (
+          <label key={p.id} className="flex items-center gap-2 px-1 py-0.5 text-xs">
+            <input type="checkbox" disabled={disabled} checked={chosen.has(p.id)}
+              onChange={() => toggle(p.id)} data-testid={`person-${p.id}`} />
+            <span className="truncate">{p.name}</span>
+          </label>
+        ))}
+        {!shown.length && <div className="px-1 text-xs text-muted-foreground">Няма хора</div>}
+      </div>
+    </div>
+  );
+}
+
+function TaskEditor({ task, tasks, types, people, canEdit, onSave, onClose, busy }) {
   const [form, setForm] = useState(null);
   useEffect(() => {
     setForm({
+      assignee_ids: [...(task.assignee_ids || [])],
       work_type_id: task.work_type_id,
       crew_size: task.crew_size,
       zone: task.zone || "",
@@ -222,7 +262,10 @@ function TaskEditor({ task, tasks, types, canEdit, onSave, onClose, busy }) {
   const save = () => {
     const body = {};
     if (form.work_type_id !== task.work_type_id) body.work_type_id = form.work_type_id;
-    if (Number(form.crew_size) !== task.crew_size) body.crew_size = Number(form.crew_size);
+    const assigned = form.assignee_ids;
+    if (JSON.stringify(assigned) !== JSON.stringify(task.assignee_ids || [])) body.assignee_ids = assigned;
+    // with people assigned the crew IS their number (the server refuses crew_size then)
+    if (!assigned.length && Number(form.crew_size) !== task.crew_size) body.crew_size = Number(form.crew_size);
     if ((form.zone || null) !== (task.zone || null)) body.zone = form.zone || null;
     if ((form.pinned_start || null) !== (task.pinned_start || null)) body.pinned_start = form.pinned_start || null;
     const dur = form.duration_days === "" ? null : Number(form.duration_days);
@@ -254,7 +297,11 @@ function TaskEditor({ task, tasks, types, canEdit, onSave, onClose, busy }) {
           <div className="text-xs text-muted-foreground">
             {task.line?.offer_no} · {task.line?.qty} {task.line?.unit} · {task.planned_hours ?? "—"} ч ·{" "}
             {QTY_LABEL[task.qty_status] || NORM_LABEL[task.norm_source] || ""}
+            {rateText(task) && <span data-testid="editor-rate"> · {rateText(task)}</span>}
           </div>
+          {assigneeNames(task) && (
+            <div className="text-xs text-muted-foreground" data-testid="editor-assignees">Хора: {assigneeNames(task)}</div>
+          )}
         </div>
         <Button variant="ghost" size="sm" onClick={onClose} aria-label="Затвори"><X className="w-4 h-4" /></Button>
       </div>
@@ -269,8 +316,9 @@ function TaskEditor({ task, tasks, types, canEdit, onSave, onClose, busy }) {
           </select>
         </label>
         <label className="space-y-1">
-          <span className="text-muted-foreground">Хора</span>
-          <Input className={field} type="number" min={1} max={200} disabled={!canEdit} value={form.crew_size}
+          <span className="text-muted-foreground">Брой хора{form.assignee_ids.length ? " (= назначените)" : ""}</span>
+          <Input className={field} type="number" min={1} max={200} disabled={!canEdit || form.assignee_ids.length > 0}
+            value={form.assignee_ids.length || form.crew_size}
             onChange={(e) => set("crew_size", e.target.value)} data-testid="editor-crew" />
         </label>
         <label className="space-y-1">
@@ -290,6 +338,15 @@ function TaskEditor({ task, tasks, types, canEdit, onSave, onClose, busy }) {
             onChange={(e) => set("duration_days", e.target.value)} />
         </label>
       </div>
+      {canEdit && people && (
+        <div className="space-y-1 text-xs max-w-md">
+          <div className="text-muted-foreground">
+            Хора — ставката е на назначените; без назначени — средната за фирмата
+          </div>
+          <PeoplePicker people={people} value={form.assignee_ids} disabled={busy}
+            onChange={(ids) => set("assignee_ids", ids)} />
+        </div>
+      )}
       <div className="space-y-2">
         <div className="text-xs text-muted-foreground">
           Зависимости {task.deps_source === "auto" ? "(автоматични по поредността на типовете)" : "(ръчни)"}
@@ -336,11 +393,11 @@ function TaskEditor({ task, tasks, types, canEdit, onSave, onClose, busy }) {
 }
 
 // ═══════════════════════════════════════════════════════════════════ work types
-function WorkTypesPanel({ types, seeded, canEdit, moneyHidden, onSave, onCreate, onClose, busy }) {
+function WorkTypesPanel({ types, seeded, canEdit, onSave, onCreate, onClose, busy }) {
   const [rows, setRows] = useState([]);
   const [fresh, setFresh] = useState({ name: "", sequence_rank: 50 });
   useEffect(() => {
-    setRows(types.map((t) => ({ ...t, _rate: t.avg_hourly_rate ?? "", _ov: t.default_overlap?.value ?? 0, _kind: t.default_overlap?.kind || "percent" })));
+    setRows(types.map((t) => ({ ...t, _ov: t.default_overlap?.value ?? 0, _kind: t.default_overlap?.kind || "percent" })));
   }, [types]);
   const set = (id, k, v) => setRows((rs) => rs.map((r) => (r.id === id ? { ...r, [k]: v } : r)));
   const save = (r) => {
@@ -348,8 +405,6 @@ function WorkTypesPanel({ types, seeded, canEdit, moneyHidden, onSave, onCreate,
     const body = {};
     if (r.name !== orig.name) body.name = r.name;
     if (Number(r.sequence_rank) !== orig.sequence_rank) body.sequence_rank = Number(r.sequence_rank);
-    const rate = r._rate === "" ? null : Number(r._rate);
-    if (!moneyHidden && rate !== (orig.avg_hourly_rate ?? null)) body.avg_hourly_rate = rate;
     if (r._kind !== orig.default_overlap?.kind || Number(r._ov) !== Number(orig.default_overlap?.value)) {
       body.default_overlap = { kind: r._kind, value: Number(r._ov) };
     }
@@ -368,8 +423,7 @@ function WorkTypesPanel({ types, seeded, canEdit, moneyHidden, onSave, onCreate,
         <div>
           <div className="text-sm font-semibold">Типове работа</div>
           <div className="text-xs text-muted-foreground">
-            Поредност (по-малкото е по-рано), застъпване с предходния и средна ставка €/ч за норма, когато офертата няма часове.
-            {moneyHidden && " Ставките не се показват — нямате достъп до финансови стойности."}
+            Поредност (по-малкото е по-рано) и застъпване с предходния. Ставката за нормата е на назначените хора или средната за фирмата (профилите на служителите).
             {!seeded && " Каталогът още е по подразбиране — записва се при първата промяна."}
             {canEdit ? " Промените влизат в графика при „Обнови от офертите“ или „Подреди автоматично“." : " Само собственик/админ променя каталога."}
           </div>
@@ -381,7 +435,7 @@ function WorkTypesPanel({ types, seeded, canEdit, moneyHidden, onSave, onCreate,
           <thead className="text-muted-foreground">
             <tr className="text-left">
               <th className="py-1 pr-2">Тип</th><th className="pr-2">Поредност</th><th className="pr-2">Застъпване</th>
-              {!moneyHidden && <th className="pr-2">Ставка €/ч</th>}<th className="pr-2">Във веригата</th><th className="pr-2">Активен</th><th />
+<th className="pr-2">Във веригата</th><th className="pr-2">Активен</th><th />
             </tr>
           </thead>
           <tbody>
@@ -395,7 +449,6 @@ function WorkTypesPanel({ types, seeded, canEdit, moneyHidden, onSave, onCreate,
                     <option value="percent">%</option><option value="days">дни</option>
                   </select>
                 </td>
-                {!moneyHidden && <td className="pr-2 w-24"><Input className={cell} type="number" min={0} step="0.5" disabled={!canEdit} value={r._rate} placeholder="—" data-testid="work-type-rate" onChange={(e) => set(r.id, "_rate", e.target.value)} /></td>}
                 <td className="pr-2 text-center"><input type="checkbox" disabled={!canEdit} checked={!!r.auto_link} onChange={(e) => set(r.id, "auto_link", e.target.checked)} /></td>
                 <td className="pr-2 text-center"><input type="checkbox" disabled={!canEdit} checked={r.is_active !== false} onChange={(e) => set(r.id, "is_active", e.target.checked)} /></td>
                 <td>{canEdit && <Button size="sm" variant="outline" className="h-7 text-xs" disabled={busy} onClick={() => save(r)}>Запиши</Button>}</td>
@@ -562,7 +615,7 @@ export default function ProjectSchedulePage() {
       )}
 
       {showTypes && (
-        <WorkTypesPanel types={types} seeded={data.catalog_seeded} busy={busy} moneyHidden={!!data.money_hidden}
+        <WorkTypesPanel types={types} seeded={data.catalog_seeded} busy={busy}
           canEdit={CATALOG_EDIT_ROLES.includes(user?.role)}
           onClose={() => setShowTypes(false)}
           onSave={(id, body) => send("patch", `/schedule/work-types/${id}`, body, "Типът е записан")}
@@ -609,14 +662,10 @@ export default function ProjectSchedulePage() {
             <div className="flex flex-wrap items-center gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-300" data-testid="norm-missing-banner">
               <span>
                 <b>{plan.norm_missing_count} от {plan.task_count} задачи нямат норма</b> — стоят по 1 ден и са щриховани.
-                Редът на офертата няма часове на единица и нормата не може да се изведе: тя е цена на труда ÷ средна ставка €/ч на типа работа, а за типа няма ставка (или редът няма цена на труда).
-                {!CATALOG_EDIT_ROLES.includes(user?.role) && " Ставките се въвеждат от собственик/админ в „Типове работа“."}
+                Редът на офертата няма часове на единица и нормата не може да се изведе: тя е цена на труда ÷ ставка €/ч —
+                на назначените хора, а без тях средната за фирмата от профилите на служителите. Няма такава ставка или редът няма цена на труда.
+                {canEdit && " Назначете хора на задачата (със ставка в профила) или задайте продължителност ръчно."}
               </span>
-              {CATALOG_EDIT_ROLES.includes(user?.role) && !data.money_hidden && (
-                <Button size="sm" variant="outline" className="h-7 text-xs" data-testid="open-rates" onClick={() => setShowTypes(true)}>
-                  Въведи ставки по тип работа
-                </Button>
-              )}
             </div>
           )}
           <div className="flex flex-wrap gap-4 text-xs text-muted-foreground">
@@ -665,7 +714,7 @@ export default function ProjectSchedulePage() {
             {canEdit && " Влачете лентата, за да я преместите; влачете десния ѝ край, за да я удължите. Кликнете задача за подробности."}
           </div>
           {selected && (
-            <TaskEditor task={selected} tasks={tasks} types={types} canEdit={canEdit} busy={busy}
+            <TaskEditor task={selected} tasks={tasks} types={types} people={data.people} canEdit={canEdit} busy={busy}
               onClose={() => setSelectedId(null)} onSave={patchTask} />
           )}
         </>
