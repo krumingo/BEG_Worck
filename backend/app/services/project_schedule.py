@@ -27,7 +27,7 @@ task whose offer is no longer accepted is deactivated.
 from __future__ import annotations
 
 import uuid
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Sequence
 
 from pymongo.errors import BulkWriteError, DuplicateKeyError
@@ -40,6 +40,15 @@ from app.services.project_lifecycle import audit, now_iso, refuse
 SOURCE_FLOW = "FLOW-027"
 #: the most people one task may have assigned (Р176)
 MAX_ASSIGNEES = 20
+#: the longest name of a task added by hand (Р177)
+MAX_TASK_NAME = 200
+#: the most person-days one task may be given (Р177)
+MAX_PERSON_DAYS = 100000
+#: why a task left the plan: its offer is no longer accepted (it returns with the offer) or
+#: the manager took it out („✕“, Р177 — it returns only with „Върни“)
+INACTIVE_OFFER, INACTIVE_MANUAL = "offer_not_accepted", "manual_removed"
+#: the three ways to give the work of a task (Р177); at most one per request
+EFFORT_FIELDS = ("duration_days", "person_days", "finish_date")
 DEFAULT_ID_PREFIX = "default:"
 
 _indexed: set = set()
@@ -195,6 +204,19 @@ async def offer_lines(tenant, project_id: str, session=None) -> Dict[str, Dict[s
     return {o["id"]: o for o in rows}
 
 
+def is_manual(task: Dict[str, Any]) -> bool:
+    """A task added by hand („+ Нова задача“, Р177): it keeps its own name and points to no
+    offer line (``source.line_id`` is ``manual:<id>``, so the one-task-per-line index holds)."""
+    return (task.get("source") or {}).get("kind") == "manual"
+
+
+def row_order(tasks: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """The stable order of the table (Р177): the offer's order (``sort_key``), the tasks
+    added by hand last, in the order they were added. A task taken out keeps its place."""
+    return sorted(tasks, key=lambda t: (is_manual(t), t.get("sort_key") or "",
+                                        t.get("created_at") or "", t.get("id") or ""))
+
+
 def _line_of(offers: Dict[str, Dict[str, Any]], task: Dict[str, Any]) -> Dict[str, Any]:
     src = task.get("source") or {}
     offer = offers.get(src.get("offer_id")) or {}
@@ -254,9 +276,24 @@ async def rate_book(tenant, session=None) -> Dict[str, Any]:
     return {"rates": rates, "company_rate": company}
 
 
+def deadline_of(project: Dict[str, Any]) -> Optional[date]:
+    """The deadline of the schedule = the project's „Крайна дата“ (``end_date``) — one source,
+    changed only through the project's own edit and rights (Р177)."""
+    d = _stored_date(project.get("end_date"))
+    return d if cal.in_range(d) else None
+
+
+def deadline_overrun(deadline: Optional[date], finish: Optional[date]) -> int:
+    """Working days the plan ends after the deadline (0 when on time or no deadline)."""
+    if deadline is None or finish is None or finish <= deadline:
+        return 0
+    return cal.workdays_between(deadline + timedelta(days=1), finish)
+
+
 async def read_schedule(tenant, project_id: str, include_people: bool = False) -> Dict[str, Any]:
-    await project_or_404(tenant, project_id)
+    project = await project_or_404(tenant, project_id)
     schedule = await tenant.project_schedules.find_one({"project_id": project_id}, {"_id": 0})
+    deadline = deadline_of(project)
     types = await list_work_types(tenant)
     catalog_seeded = bool(types)
     if not types:
@@ -264,6 +301,7 @@ async def read_schedule(tenant, project_id: str, include_people: bool = False) -
     out: Dict[str, Any] = {"schedule": schedule, "tasks": [], "work_types": types,
                            "catalog_seeded": catalog_seeded, "baselines": [],
                            "forecast": None,
+                           "deadline": deadline.isoformat() if deadline else None,
                            "calendar": {"id": cal.CALENDAR_ID,
                                         "covered_years": list(cal.COVERED_YEARS),
                                         "holidays": []}}
@@ -274,10 +312,13 @@ async def read_schedule(tenant, project_id: str, include_people: bool = False) -
         return out
     offers = await offer_lines(tenant, project_id)
     tasks = await tenant.schedule_tasks.find({"project_id": project_id}, {"_id": 0}).to_list(5000)
-    tasks.sort(key=lambda t: (not t.get("active", True), t.get("current_start") or "",
-                              t.get("sort_key") or ""))
+    tasks = row_order(tasks)
     everyone = {p["id"]: p for p in await tenant_people(tenant, active_only=False)}
-    out["tasks"] = [present_task(t, offers, everyone) for t in tasks]
+    out["tasks"] = []
+    for no, t in enumerate(tasks, start=1):
+        shown = present_task(t, offers, everyone)
+        shown["row_no"] = no            # „№“ — stable: the offer's order, manual ones last
+        out["tasks"].append(shown)
     if include_people:
         # the people the manager may assign: active users of this tenant only
         out["people"] = [{"id": p["id"], "name": p["name"], "role": p["role"]}
@@ -285,6 +326,9 @@ async def read_schedule(tenant, project_id: str, include_people: bool = False) -
     out["baselines"] = await list_baselines(tenant, project_id)
     plan = schedule.get("current_plan") or {}
     start, finish = cal.parse_date(plan.get("start")), cal.parse_date(plan.get("finish"))
+    # read now, not stored: the deadline changes on the project without touching the plan
+    schedule["current_plan"] = {**plan, "deadline_overrun_workdays":
+                                deadline_overrun(deadline, finish)}
     if start and finish:
         out["calendar"]["holidays"] = cal.screen_holidays(start, finish)
         out["calendar"]["outside_covered_years"] = not (cal.covers(start) and cal.covers(finish))
@@ -346,9 +390,22 @@ async def recompute(tenant, schedule: Dict[str, Any], session, *,
         assignees = t.get("assignee_ids") or []
         if assignees:
             t["crew_size"] = len(assignees)          # the crew IS the assigned people (Р176)
+        crew = t.get("crew_size") or 1
+        if t.get("effort_input") == "person_days" and t.get("person_days_input"):
+            # entered in person-days: the days follow the people (Р177)
+            t["duration_override_days"] = min(
+                eng.MAX_DURATION_DAYS, eng.days_from_person_days(t["person_days_input"], crew))
         rate, rate_source = eng.task_rate(assignees, book["rates"], book["company_rate"])
-        nums = eng.task_numbers(_line_of(offers, t), rate, rate_source,
-                                t.get("crew_size") or 1, t.get("duration_override_days"))
+        manual = is_manual(t)
+        nums = eng.task_numbers({} if manual else _line_of(offers, t), rate, rate_source,
+                                crew, t.get("duration_override_days"))
+        if manual:
+            # no offer line: no norm, quantity or rate — the work is the days the manager gave
+            nums.update({"norm_hours_per_unit": None, "norm_source": "manual",
+                         "planned_hours": None, "qty_status": "manual", "rate_eur_h": None,
+                         "norm_basis": eng.RATE_NONE})
+        # person-days are always shown (days × people); not money
+        nums["person_days"] = nums["duration_days"] * nums["crew_size"]
         t.update(nums)
         pin = cal.parse_date(t.get("pinned_start"))
         cpm_in.append({"id": t["id"], "duration_days": nums["duration_days"],
@@ -483,7 +540,7 @@ async def generate(tenant, user, project_id: str, body: Dict[str, Any], session,
                 old = by_line[lid]
                 # the offer is Accepted again: its task comes back, with its manual choices
                 # (type, crew, zone, start, duration); its links return to the automatic order
-                if not old.get("active", True) and old.get("inactive_reason") == "offer_not_accepted" \
+                if not old.get("active", True) and old.get("inactive_reason") == INACTIVE_OFFER \
                         and (old.get("source") or {}).get("offer_id") == o["id"]:
                     old.update({"active": True, "inactive_reason": None, "deps_source": "auto",
                                 "predecessors": []})
@@ -504,7 +561,8 @@ async def generate(tenant, user, project_id: str, body: Dict[str, Any], session,
                     "crew_size": eng.suggested_crew(nums["planned_hours"]), "zone": None,
                     "assignee_ids": [],
                     "predecessors": [], "deps_source": "auto", "pinned_start": None,
-                    "duration_override_days": None,
+                    "duration_override_days": None, "effort_input": None,
+                    "person_days_input": None,
                     "created_at": now, "created_by": user["id"]}
             await tenant.schedule_tasks.insert_one(dict(task), session=session)
             task.pop("_id", None)
@@ -512,8 +570,11 @@ async def generate(tenant, user, project_id: str, body: Dict[str, Any], session,
             by_line[lid] = task
             created.append(task["id"])
     for t in existing:
-        if t.get("active", True) and (t.get("source") or {}).get("offer_id") not in accepted_ids:
-            t["active"], t["inactive_reason"] = False, "offer_not_accepted"
+        # a task added by hand has no offer: „Обнови от офертите“ never takes it out, and
+        # one the manager took out (manual_removed) is not brought back here (Р177)
+        if t.get("active", True) and not is_manual(t) \
+                and (t.get("source") or {}).get("offer_id") not in accepted_ids:
+            t["active"], t["inactive_reason"] = False, INACTIVE_OFFER
             t["predecessors"] = []
             deactivated.append(t["id"])
     # links of the remaining tasks that pointed to a deactivated one are dropped
@@ -571,13 +632,125 @@ def _check_revision(schedule: Dict[str, Any], expected: Any) -> int:
 
 # ═══════════════════════════════════════════════════════════════════════ manual edits
 TASK_FIELDS = ("work_type_id", "crew_size", "zone", "pinned_start", "duration_days",
-               "predecessors", "assignee_ids")
+               "predecessors", "assignee_ids", "name", "person_days", "finish_date")
+#: where a request field is kept on the task (for the audit's before / after)
+_STORED_AS = {"duration_days": "duration_override_days", "finish_date": "duration_override_days",
+              "person_days": "person_days_input"}
+
+
+def _pick_type(types: Sequence[Dict[str, Any]], wt_id: Any) -> Dict[str, Any]:
+    """An active work type by id (or ``default:<code>``); 400 otherwise."""
+    found = None
+    if isinstance(wt_id, str):
+        if wt_id.startswith(DEFAULT_ID_PREFIX):
+            found = next((t for t in types if t.get("code") == wt_id[len(DEFAULT_ID_PREFIX):]), None)
+        else:
+            found = next((t for t in types if t["id"] == wt_id), None)
+    if found is None or not found.get("is_active", True):
+        raise refuse(400, "INVALID_WORK_TYPE", "Изберете активен тип работа")
+    return found
+
+
+def _task_name(value: Any) -> str:
+    name = value.strip() if isinstance(value, str) else ""
+    if not name or len(name) > MAX_TASK_NAME:
+        raise refuse(400, "INVALID_NAME",
+                     "Името на задачата е задължително (до %d знака)" % MAX_TASK_NAME)
+    return name
+
+
+async def _check_assignees(tenant, ids: Any, session) -> List[str]:
+    """Р176: a list of different ACTIVE users of this tenant (TenantData: another tenant's
+    user is never found), at most :data:`MAX_ASSIGNEES`; 400 otherwise."""
+    if not isinstance(ids, list) or len(ids) > MAX_ASSIGNEES \
+            or any(not isinstance(x, str) or not x.strip() for x in ids) \
+            or len(set(ids)) != len(ids):
+        raise refuse(400, "INVALID_ASSIGNEES",
+                     "Хората са списък от различни потребители (до %d)" % MAX_ASSIGNEES)
+    if ids:
+        found = await tenant.users.find({"id": {"$in": ids}, "is_active": True},
+                                        {"_id": 0, "id": 1}, session=session).to_list(len(ids))
+        if len(found) != len(ids):
+            raise refuse(400, "INVALID_ASSIGNEES",
+                         "Назначават се само активни потребители на фирмата")
+    return list(ids)
+
+
+def _check_crew(c: Any) -> int:
+    if isinstance(c, bool) or not isinstance(c, int) or not 1 <= c <= eng.MAX_CREW:
+        raise refuse(400, "INVALID_CREW", "Хората са цяло число от 1 до %d" % eng.MAX_CREW)
+    return c
+
+
+def _check_days(d: Any) -> int:
+    if isinstance(d, bool) or not isinstance(d, int) or not 1 <= d <= eng.MAX_DURATION_DAYS:
+        raise refuse(400, "INVALID_DURATION",
+                     "Продължителността е цяло число работни дни (1–%d)" % eng.MAX_DURATION_DAYS)
+    return d
+
+
+def _check_person_days(p: Any) -> float:
+    import math
+    if isinstance(p, bool) or not isinstance(p, (int, float)) or not math.isfinite(float(p)) \
+            or not 0 < p <= MAX_PERSON_DAYS:
+        raise refuse(400, "INVALID_PERSON_DAYS",
+                     "Човекодните са число над 0 (до %d)" % MAX_PERSON_DAYS)
+    return round(float(p), 2)
+
+
+def _one_effort(changes: Dict[str, Any]) -> None:
+    given = [k for k in EFFORT_FIELDS if k in changes]
+    if len(given) > 1:
+        raise refuse(400, "ONE_EFFORT_FIELD",
+                     "Въведете само едно от: дни, човекодни или крайна дата")
+
+
+def _set_effort(task: Dict[str, Any], field: str, value: Any, start: Optional[date]) -> None:
+    """Р177: the work of a task, given one way — days, person-days or a finish date — and
+    remembered (``effort_input``) so that a change of the people moves the right number:
+    entered in person-days → the days follow; entered in days → the person-days follow.
+    ``null`` returns the task to the computed duration."""
+    if value is None:
+        task.update({"duration_override_days": None, "effort_input": None,
+                     "person_days_input": None})
+        return
+    if field == "duration_days":
+        task.update({"duration_override_days": _check_days(value), "effort_input": "days",
+                     "person_days_input": None})
+    elif field == "person_days":
+        p = _check_person_days(value)
+        days = eng.days_from_person_days(p, task.get("crew_size") or 1)
+        if days > eng.MAX_DURATION_DAYS:
+            raise refuse(400, "INVALID_PERSON_DAYS", "Твърде много човекодни за толкова хора")
+        task.update({"duration_override_days": days, "effort_input": "person_days",
+                     "person_days_input": p})
+    else:   # finish_date: the working days from the task's start to that date, inclusive
+        finish = cal.parse_date(value) if isinstance(value, str) else None
+        if not cal.in_range(finish):
+            raise refuse(400, "INVALID_FINISH", "Невалидна крайна дата")
+        if start is None:
+            raise refuse(409, "TASK_NOT_PLANNED", "Задачата още няма начало — обновете графика")
+        if finish < start:
+            raise refuse(400, "INVALID_FINISH",
+                         "Крайната дата е преди началото на задачата (%s)"
+                         % start.strftime("%d.%m.%Y"))
+        days = cal.workdays_between(start, finish)
+        task.update({"duration_override_days": _check_days(max(1, days)),
+                     "effort_input": "days", "person_days_input": None})
+
+
+def _task_answer(t: Dict[str, Any]) -> Dict[str, Any]:
+    return {k: t.get(k) for k in ("id", "name", "active", "current_start", "current_finish",
+                                  "duration_days", "crew_size", "person_days", "effort_input",
+                                  "critical", "assignee_ids", "norm_source", "norm_basis",
+                                  "inactive_reason")}
 
 
 async def update_task(tenant, user, project_id: str, task_id: str, body: Dict[str, Any],
                       session, key: str) -> Dict[str, Any]:
-    """A manual change of one task: type, crew, zone, start (drag), duration (stretch) or
-    links. Everything is recalculated; links edited here stop following the automatic order."""
+    """A manual change of one task: type, people, zone, start (drag / calendar), the work
+    (days, person-days or a finish date — Р177), links, or the name of a task added by hand.
+    Everything is recalculated; links edited here stop following the automatic order."""
     schedule = await schedule_or_404(tenant, project_id, session)
     expected = _check_revision(schedule, body.get("expected_revision"))
     tasks = await tenant.schedule_tasks.find({"project_id": project_id}, {"_id": 0},
@@ -586,38 +759,28 @@ async def update_task(tenant, user, project_id: str, task_id: str, body: Dict[st
     if task is None:
         raise refuse(404, "TASK_NOT_FOUND", "Задачата не е от този график")
     if not task.get("active", True):
-        raise refuse(409, "TASK_INACTIVE", "Задачата е изключена (офертата ѝ вече не е приета)")
+        raise refuse(409, "TASK_INACTIVE", "Задачата е махната от графика — върнете я първо")
     changes = {k: body[k] for k in TASK_FIELDS if k in body}
     if not changes:
         raise refuse(400, "NOTHING_TO_CHANGE", "Няма промяна")
+    _one_effort(changes)
     types = await ensure_catalog(tenant, user, session)
-    before = {k: task.get(k if k != "duration_days" else "duration_override_days")
-              for k in changes}
+
+    def stored(k):
+        return task.get(_STORED_AS.get(k, k))
+    before = {k: stored(k) for k in changes}
+    before["effort_input"] = task.get("effort_input")
+    if "name" in changes:
+        if not is_manual(task):
+            raise refuse(400, "NAME_FROM_OFFER",
+                         "Името идва от реда на офертата — сменя се само при ръчна задача")
+        task["name"] = _task_name(changes["name"])
     if "work_type_id" in changes:
-        wt_id = changes["work_type_id"]
-        found = None
-        if isinstance(wt_id, str):
-            if wt_id.startswith(DEFAULT_ID_PREFIX):
-                found = next((t for t in types if t.get("code") == wt_id[len(DEFAULT_ID_PREFIX):]), None)
-            else:
-                found = next((t for t in types if t["id"] == wt_id), None)
-        if found is None or not found.get("is_active", True):
-            raise refuse(400, "INVALID_WORK_TYPE", "Изберете активен тип работа")
+        found = _pick_type(types, changes["work_type_id"])
         task["work_type_id"], task["work_type_source"] = found["id"], "manual"
     if "assignee_ids" in changes:
-        ids = changes["assignee_ids"]
-        if not isinstance(ids, list) or len(ids) > MAX_ASSIGNEES \
-                or any(not isinstance(x, str) or not x.strip() for x in ids) \
-                or len(set(ids)) != len(ids):
-            raise refuse(400, "INVALID_ASSIGNEES",
-                         "Хората са списък от различни потребители (до %d)" % MAX_ASSIGNEES)
-        if ids:
-            found = await tenant.users.find({"id": {"$in": ids}, "is_active": True},
-                                            {"_id": 0, "id": 1}, session=session).to_list(len(ids))
-            if len(found) != len(ids):
-                raise refuse(400, "INVALID_ASSIGNEES",
-                             "Назначават се само активни потребители на фирмата")
-        task["assignee_ids"] = list(ids)
+        ids = await _check_assignees(tenant, changes["assignee_ids"], session)
+        task["assignee_ids"] = ids
         if ids:
             task["crew_size"] = len(ids)
     if "crew_size" in changes:
@@ -625,10 +788,7 @@ async def update_task(tenant, user, project_id: str, task_id: str, body: Dict[st
             raise refuse(400, "CREW_FROM_ASSIGNEES",
                          "Броят хора идва от назначените — махнете назначените, за да въведете "
                          "брой ръчно")
-        c = changes["crew_size"]
-        if isinstance(c, bool) or not isinstance(c, int) or not 1 <= c <= eng.MAX_CREW:
-            raise refuse(400, "INVALID_CREW", "Хората са цяло число от 1 до %d" % eng.MAX_CREW)
-        task["crew_size"] = c
+        task["crew_size"] = _check_crew(changes["crew_size"])
     if "zone" in changes:
         z = changes["zone"]
         if z is not None and (not isinstance(z, str) or len(z) > 60):
@@ -643,13 +803,11 @@ async def update_task(tenant, user, project_id: str, task_id: str, body: Dict[st
             if not cal.in_range(d):
                 raise refuse(400, "INVALID_DATE", "Невалидна начална дата")
             task["pinned_start"] = cal.next_workday(d).isoformat()
-    if "duration_days" in changes:
-        d = changes["duration_days"]
-        if d is not None and (isinstance(d, bool) or not isinstance(d, int)
-                              or not 1 <= d <= eng.MAX_DURATION_DAYS):
-            raise refuse(400, "INVALID_DURATION",
-                         "Продължителността е цяло число работни дни (1–%d)" % eng.MAX_DURATION_DAYS)
-        task["duration_override_days"] = d
+    for field in EFFORT_FIELDS:
+        if field in changes:
+            start = cal.parse_date(task.get("pinned_start") if "pinned_start" in changes
+                                   and task.get("pinned_start") else task.get("current_start"))
+            _set_effort(task, field, changes[field], start)
     if "predecessors" in changes:
         try:
             deps = eng.validate_dependencies(
@@ -661,8 +819,8 @@ async def update_task(tenant, user, project_id: str, task_id: str, body: Dict[st
     out = await recompute(tenant, schedule, session, tasks=tasks, types=types,
                           expected_revision=expected)
     after_task = next(t for t in out["tasks"] if t["id"] == task_id)
-    after = {k: after_task.get(k if k != "duration_days" else "duration_override_days")
-             for k in changes}
+    after = {k: after_task.get(_STORED_AS.get(k, k)) for k in changes}
+    after["effort_input"] = after_task.get("effort_input")
     await audit(session, user, action="schedule.task.update", entity_type="schedule_task",
                 entity_id=task_id, reason=body.get("reason"), key=key, source_flow=SOURCE_FLOW,
                 diff={"project_id": project_id, "before": before, "after": after,
@@ -670,10 +828,119 @@ async def update_task(tenant, user, project_id: str, task_id: str, body: Dict[st
                                       "finish": after_task.get("current_finish")},
                       "revision_after": schedule["revision"]})
     return {"revision": schedule["revision"], "current_plan": out["plan"],
-            "task": {k: after_task.get(k) for k in ("id", "current_start", "current_finish",
-                                                     "duration_days", "crew_size", "critical",
-                                                     "assignee_ids", "norm_source",
-                                                     "norm_basis")}}
+            "task": _task_answer(after_task)}
+
+
+async def create_task(tenant, user, project_id: str, body: Dict[str, Any], session,
+                      key: str) -> Dict[str, Any]:
+    """„+ Нова задача“ (Р177): a task outside the offer. Its name is kept on the task
+    (``source.kind = manual``); type (else „Общи работи“, outside the chain), the work as days OR
+    person-days, people (assigned or a number) and links are optional."""
+    schedule = await schedule_or_404(tenant, project_id, session)
+    expected = _check_revision(schedule, body.get("expected_revision"))
+    name = _task_name(body.get("name"))
+    _one_effort({k: body[k] for k in EFFORT_FIELDS if k in body})
+    if body.get("finish_date") is not None:
+        raise refuse(400, "INVALID_FINISH", "Новата задача се въвежда с дни или човекодни")
+    types = await ensure_catalog(tenant, user, session)
+    tasks = await tenant.schedule_tasks.find({"project_id": project_id}, {"_id": 0},
+                                             session=session).to_list(5000)
+    task_id = str(uuid.uuid4())
+    if body.get("work_type_id") is not None:
+        wt_id, wt_src = _pick_type(types, body["work_type_id"])["id"], "manual"
+    else:
+        # no type chosen → „Общи работи“, outside the automatic chain: a task added by hand
+        # follows only the links the manager gives it. A type guessed from its name could
+        # chain it by rank against those links (e.g. „Скеле — монтаж и демонтаж“ → Демонтаж,
+        # rank 10, ahead of the masonry it was linked after → a cycle)
+        wt_id, wt_src = eng.suggest_work_type({}, types)
+    ids = await _check_assignees(tenant, body.get("assignee_ids") or [], session)
+    if ids and body.get("crew_size") is not None:
+        raise refuse(400, "CREW_FROM_ASSIGNEES",
+                     "Броят хора идва от назначените — не въвеждайте и брой")
+    crew = len(ids) if ids else _check_crew(body.get("crew_size") or 1)
+    deps, deps_source = [], "auto"
+    if body.get("predecessors"):
+        try:
+            deps = eng.validate_dependencies(task_id, body["predecessors"],
+                                             [t["id"] for t in tasks if t.get("active", True)])
+        except ValueError as exc:
+            raise refuse(400, "INVALID_DEPENDENCY", str(exc))
+        deps_source = "manual"
+    manual_count = sum(1 for t in tasks if is_manual(t))
+    now = now_iso()
+    task = {"id": task_id, "project_id": project_id, "schedule_id": schedule["id"],
+            "name": name,
+            "source": {"kind": "manual", "offer_id": None, "line_id": "manual:" + task_id},
+            "active": True, "inactive_reason": None,
+            "sort_key": "manual-%05d" % (manual_count + 1),
+            "work_type_id": wt_id, "work_type_source": wt_src, "crew_size": crew, "zone": None,
+            "assignee_ids": ids, "predecessors": deps, "deps_source": deps_source,
+            "pinned_start": None, "duration_override_days": None, "effort_input": None,
+            "person_days_input": None, "created_at": now, "created_by": user["id"]}
+    for field in ("duration_days", "person_days"):
+        if body.get(field) is not None:
+            _set_effort(task, field, body[field], None)
+    await tenant.schedule_tasks.insert_one(dict(task), session=session)
+    task.pop("_id", None)
+    tasks.append(task)
+    out = await recompute(tenant, schedule, session, tasks=tasks, types=types,
+                          expected_revision=expected)
+    after = next(t for t in out["tasks"] if t["id"] == task_id)
+    await audit(session, user, action="schedule.task.create", entity_type="schedule_task",
+                entity_id=task_id, reason=body.get("reason"), key=key, source_flow=SOURCE_FLOW,
+                diff={"project_id": project_id,
+                      "after": {k: after.get(k) for k in (
+                          "name", "work_type_id", "crew_size", "assignee_ids", "effort_input",
+                          "duration_override_days", "person_days_input", "predecessors",
+                          "current_start", "current_finish")},
+                      "revision_after": schedule["revision"]})
+    return {"revision": schedule["revision"], "current_plan": out["plan"],
+            "task": _task_answer(after)}
+
+
+async def set_task_active(tenant, user, project_id: str, task_id: str, active: bool,
+                          reason: Optional[str], body: Dict[str, Any], session,
+                          key: str) -> Dict[str, Any]:
+    """„✕“ / „Върни“ (Р177). Taking a task out never deletes it: ``active = false`` with
+    ``inactive_reason = manual_removed``, the reason, who and when; links to it are skipped
+    by the CPM. „Върни“ brings back only a task the manager took out — one whose offer is no
+    longer accepted returns with the offer („Обнови от офертите“), never here."""
+    schedule = await schedule_or_404(tenant, project_id, session)
+    expected = _check_revision(schedule, body.get("expected_revision"))
+    tasks = await tenant.schedule_tasks.find({"project_id": project_id}, {"_id": 0},
+                                             session=session).to_list(5000)
+    task = next((t for t in tasks if t["id"] == task_id), None)
+    if task is None:
+        raise refuse(404, "TASK_NOT_FOUND", "Задачата не е от този график")
+    now = now_iso()
+    if not active:
+        if not task.get("active", True):
+            raise refuse(409, "TASK_INACTIVE", "Задачата вече е махната от графика")
+        task.update({"active": False, "inactive_reason": INACTIVE_MANUAL,
+                     "removed_reason": reason, "removed_by": user["id"], "removed_at": now})
+        action = "schedule.task.deactivate"
+    else:
+        if task.get("active", True):
+            raise refuse(409, "TASK_ACTIVE", "Задачата е в графика")
+        if task.get("inactive_reason") != INACTIVE_MANUAL:
+            raise refuse(409, "TASK_NOT_RESTORABLE",
+                         "Задачата е изключена, защото офертата ѝ не е приета — връща се с "
+                         "приемането на офертата")
+        task.update({"active": True, "inactive_reason": None, "restored_by": user["id"],
+                     "restored_at": now})
+        action = "schedule.task.restore"
+    out = await recompute(tenant, schedule, session, tasks=tasks, expected_revision=expected)
+    after = next(t for t in out["tasks"] if t["id"] == task_id)
+    await audit(session, user, action=action, entity_type="schedule_task", entity_id=task_id,
+                reason=reason, key=key, source_flow=SOURCE_FLOW,
+                diff={"project_id": project_id, "active_after": active,
+                      "inactive_reason_after": after.get("inactive_reason"),
+                      "revision_after": schedule["revision"],
+                      "plan_after": {k: out["plan"][k] for k in ("start", "finish",
+                                                                  "duration_workdays")}})
+    return {"revision": schedule["revision"], "current_plan": out["plan"],
+            "task": _task_answer(after)}
 
 
 async def update_settings(tenant, user, project_id: str, body: Dict[str, Any], session,
@@ -709,7 +976,8 @@ async def auto_order(tenant, user, project_id: str, body: Dict[str, Any], sessio
     for t in tasks:
         if t.get("deps_source") == "manual" or t.get("pinned_start") or t.get("duration_override_days"):
             cleared += 1
-        t.update({"deps_source": "auto", "pinned_start": None, "duration_override_days": None})
+        t.update({"deps_source": "auto", "pinned_start": None, "duration_override_days": None,
+                  "effort_input": None, "person_days_input": None})
     out = await recompute(tenant, schedule, session, tasks=tasks, expected_revision=expected)
     await audit(session, user, action="schedule.auto_order", entity_type="project_schedule",
                 entity_id=schedule["id"], reason=body.get("reason"), key=key,
@@ -743,7 +1011,7 @@ async def create_baseline(tenant, user, project_id: str, reason: str, body: Dict
         line = _line_of(offers, t)
         snap_tasks.append({
             "task_id": t["id"], "source": t.get("source"),
-            "activity_name": line.get("activity_name"), "qty": line.get("qty"),
+            "activity_name": line.get("activity_name") or t.get("name"), "qty": line.get("qty"),
             "unit": line.get("unit"), "work_type_id": t.get("work_type_id"),
             "planned_hours": t.get("planned_hours"), "crew_size": t.get("crew_size"),
             "duration_days": t.get("duration_days"), "start": t.get("current_start"),

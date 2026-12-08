@@ -238,6 +238,13 @@ def task_numbers(line: Dict[str, Any], rate: Optional[float], rate_source: str, 
             "rate_eur_h": used_rate, "norm_basis": used_source}
 
 
+def days_from_person_days(person_days: float, crew_size: int) -> int:
+    """Р177: work entered in person-days → whole working days for the crew,
+    ⌈person-days ÷ people⌉, at least one."""
+    crew = max(1, int(crew_size or 1))
+    return max(1, math.ceil(float(person_days) / crew - 1e-9))
+
+
 def suggested_crew(hours: Optional[float]) -> int:
     """A first crew size for a new task: 1 person up to 5 days of work, 2 up to 20 days of
     one person, else 3. Only a starting value — the manager sets the real one."""
