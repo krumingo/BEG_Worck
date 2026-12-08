@@ -195,7 +195,7 @@ def test_valid_levels(value, expected):
 
 
 @pytest.mark.parametrize("value", [["("], [""], "боя", [1], ["x" * 61], ["(a+)+$"],
-                                   [r"гк"], ["q_?2"], ['"гк'], ['""'], ["a|b"], ["шп.*"]])
+                                   [r"\bгк\b"], ["q_?2"], ['"гк'], ['""'], ["a|b"], ["шп.*"]])
 def test_keywords_must_be_plain_words(value):
     with pytest.raises(HTTPException) as e:
         ws.check_keywords(value)
