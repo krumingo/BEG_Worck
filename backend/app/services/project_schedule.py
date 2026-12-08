@@ -30,6 +30,8 @@ import uuid
 from datetime import date, datetime, timezone
 from typing import Any, Dict, List, Optional, Sequence
 
+from pymongo.errors import BulkWriteError, DuplicateKeyError
+
 from app.services import schedule_calendar as cal
 from app.services import schedule_engine as eng
 from app.services.project_lifecycle import audit, now_iso, refuse
@@ -94,7 +96,12 @@ async def ensure_catalog(tenant, user, session) -> List[Dict[str, Any]]:
     now = now_iso()
     docs = [{"id": str(uuid.uuid4()), **t, "created_at": now, "created_by": user["id"],
              "updated_at": now, "updated_by": user["id"]} for t in eng.default_catalog()]
-    await tenant.schedule_work_types.insert_many(docs, session=session)
+    try:
+        await tenant.schedule_work_types.insert_many(docs, session=session)
+    except (DuplicateKeyError, BulkWriteError):
+        # two first writes at once: the other one seeded the catalog — ask to retry
+        raise refuse(409, "CATALOG_CHANGED",
+                     "Каталогът току-що беше създаден от друга заявка — опитайте отново")
     return await list_work_types(tenant, session)
 
 
@@ -231,7 +238,7 @@ async def read_schedule(tenant, project_id: str) -> Dict[str, Any]:
     plan = schedule.get("current_plan") or {}
     start, finish = cal.parse_date(plan.get("start")), cal.parse_date(plan.get("finish"))
     if start and finish:
-        out["calendar"]["holidays"] = cal.holidays_between(start, finish)
+        out["calendar"]["holidays"] = cal.screen_holidays(start, finish)
         out["calendar"]["outside_covered_years"] = not (cal.covers(start) and cal.covers(finish))
     return out
 
@@ -314,7 +321,8 @@ async def recompute(tenant, schedule: Dict[str, Any], session, *,
         keep = {k: v for k, v in t.items() if k not in ("id", "org_id", "_id")}
         await tenant.schedule_tasks.update_one({"id": t["id"]}, {"$set": keep}, session=session)
     plan = {"start": None, "finish": None, "duration_workdays": 0, "task_count": len(active),
-            "critical_count": 0, "total_planned_hours": 0.0, "norm_missing_count": 0}
+            "critical_count": 0, "total_planned_hours": 0.0, "norm_missing_count": 0,
+            "qty_invalid_count": 0}
     if result["finish"] is not None:
         plan.update({"start": calendar.date_of(result["start"]).isoformat(),
                      "finish": calendar.date_of(result["finish"]).isoformat(),
@@ -323,7 +331,9 @@ async def recompute(tenant, schedule: Dict[str, Any], session, *,
                      "total_planned_hours": round(sum(t.get("planned_hours") or 0
                                                       for t in active), 2),
                      "norm_missing_count": sum(1 for t in active
-                                               if t.get("norm_source") == "missing")})
+                                               if t.get("norm_source") == "missing"),
+                     "qty_invalid_count": sum(1 for t in active
+                                              if t.get("qty_status") in ("missing", "invalid"))})
     rev = schedule.get("revision") or 0
     expected = rev if expected_revision is None else expected_revision
     res = await tenant.project_schedules.update_one(
@@ -371,10 +381,18 @@ async def generate(tenant, user, project_id: str, body: Dict[str, Any], session,
     now = now_iso()
     schedule = await tenant.project_schedules.find_one({"project_id": project_id}, {"_id": 0},
                                                        session=session)
-    start = cal.parse_date(body.get("project_start")) \
-        or (cal.parse_date(schedule.get("project_start")) if schedule else None) \
-        or cal.parse_date(project.get("planned_start")) or cal.parse_date(project.get("start_date")) \
-        or _today()
+    requested = body.get("project_start")
+    if requested is not None:
+        requested = cal.parse_date(requested) if isinstance(requested, str) else None
+        if not cal.in_range(requested):
+            raise refuse(400, "INVALID_DATE", "Невалидна начална дата (години %d–%d)"
+                         % (cal.MIN_YEAR, cal.MAX_YEAR))
+    # a stored date outside 2000–2100 (or not a date) is skipped, never a 500
+    candidates = [requested,
+                  cal.parse_date(schedule.get("project_start")) if schedule else None,
+                  _stored_date(project.get("planned_start")),
+                  _stored_date(project.get("start_date"))]
+    start = next((d for d in candidates if cal.in_range(d)), None) or _today()
     start = cal.next_workday(start)
     created_schedule = schedule is None
     if schedule is None:
@@ -398,11 +416,23 @@ async def generate(tenant, user, project_id: str, body: Dict[str, Any], session,
         session=session).to_list(5000)
     pkg_of_line = {p.get("offer_line_id"): p["id"] for p in packages if p.get("offer_line_id")}
     tmap = {t["id"]: t for t in types}
-    created, deactivated = [], []
+    created, deactivated, reactivated = [], [], []
+    lines_without_id = 0
     for o in sorted(chosen, key=lambda x: (x.get("offer_no") or "", x["id"])):
         for i, line in enumerate(o.get("lines") or []):
             lid = line.get("id")
-            if not lid or lid in by_line:
+            if not lid:
+                lines_without_id += 1      # a line the schedule cannot point to
+                continue
+            if lid in by_line:
+                old = by_line[lid]
+                # the offer is Accepted again: its task comes back, with its manual choices
+                # (type, crew, zone, start, duration); its links return to the automatic order
+                if not old.get("active", True) and old.get("inactive_reason") == "offer_not_accepted" \
+                        and (old.get("source") or {}).get("offer_id") == o["id"]:
+                    old.update({"active": True, "inactive_reason": None, "deps_source": "auto",
+                                "predecessors": []})
+                    reactivated.append(old["id"])
                 continue
             wt_id, wt_src = eng.suggest_work_type(line, types)
             nums = eng.task_numbers(line, tmap.get(wt_id or ""), 1)
@@ -444,13 +474,25 @@ async def generate(tenant, user, project_id: str, body: Dict[str, Any], session,
                 key=key, source_flow=SOURCE_FLOW,
                 diff={"project_id": project_id, "created_schedule": created_schedule,
                       "offers": extra["source_offer_ids"], "tasks_created": len(created),
-                      "tasks_deactivated": deactivated, "project_start": extra["project_start"],
+                      "tasks_deactivated": deactivated, "tasks_reactivated": reactivated,
+                      "lines_without_id": lines_without_id,
+                      "project_start": extra["project_start"],
                       "revision_after": schedule["revision"],
                       "plan_after": {k: out["plan"][k] for k in ("start", "finish",
                                                                   "duration_workdays")}})
     return {"schedule_id": schedule["id"], "revision": schedule["revision"],
             "tasks_created": len(created), "tasks_deactivated": len(deactivated),
+            "tasks_reactivated": len(reactivated), "lines_without_id": lines_without_id,
             "current_plan": out["plan"]}
+
+
+def _stored_date(value: Any) -> Optional[date]:
+    """A date kept on the project (text or datetime); anything else is None."""
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    return cal.parse_date(value) if isinstance(value, str) else None
 
 
 async def schedule_or_404(tenant, project_id: str, session) -> Dict[str, Any]:
@@ -521,7 +563,7 @@ async def update_task(tenant, user, project_id: str, task_id: str, body: Dict[st
             task["pinned_start"] = None
         else:
             d = cal.parse_date(p) if isinstance(p, str) else None
-            if d is None or not 2000 <= d.year <= 2100:
+            if not cal.in_range(d):
                 raise refuse(400, "INVALID_DATE", "Невалидна начална дата")
             task["pinned_start"] = cal.next_workday(d).isoformat()
     if "duration_days" in changes:
@@ -561,7 +603,7 @@ async def update_settings(tenant, user, project_id: str, body: Dict[str, Any], s
     schedule = await schedule_or_404(tenant, project_id, session)
     expected = _check_revision(schedule, body.get("expected_revision"))
     d = cal.parse_date(body.get("project_start")) if isinstance(body.get("project_start"), str) else None
-    if d is None or not 2000 <= d.year <= 2100:
+    if not cal.in_range(d):
         raise refuse(400, "INVALID_DATE", "Невалидна начална дата")
     before = schedule.get("project_start")
     schedule["project_start"] = cal.next_workday(d).isoformat()
@@ -605,8 +647,8 @@ async def create_baseline(tenant, user, project_id: str, reason: str, body: Dict
     project, with the reason and the author. The current plan stays separate and keeps
     changing; the baseline never does (FLOW-027)."""
     schedule = await schedule_or_404(tenant, project_id, session)
-    if body.get("expected_revision") is not None:
-        _check_revision(schedule, body.get("expected_revision"))
+    # the baseline is a snapshot of the plan the manager SAW: a stale screen → 409
+    _check_revision(schedule, body.get("expected_revision"))
     tasks = await tenant.schedule_tasks.find({"project_id": project_id, "active": True},
                                              {"_id": 0}, session=session).to_list(5000)
     if not tasks:
