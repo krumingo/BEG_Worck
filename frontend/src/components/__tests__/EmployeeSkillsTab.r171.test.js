@@ -172,3 +172,63 @@ test("a refused read shows the server message", async () => {
   render(<EmployeeSkillsTab userId="w-1" />);
   expect(await screen.findByTestId("skills-error")).toHaveTextContent("Нямате достъп");
 });
+
+// ── PR #106 review fixes
+test("a failed suggestion read is shown, the confirmed levels stay", async () => {
+  mockGet.mockImplementation((url) => {
+    if (url === "/workers/w-1/skills") return Promise.resolve({ data: SKILLS(true) });
+    if (url === "/workers/w-1/skills/suggestions") {
+      return Promise.reject({ response: { data: { detail: { error_code: "ERROR", message: "Грешка в отчетите" } } } });
+    }
+    return Promise.reject(new Error("unexpected " + url));
+  });
+  render(<EmployeeSkillsTab userId="w-1" />);
+  expect(await screen.findByTestId("skills-sugg-error")).toHaveTextContent("Грешка в отчетите");
+  expect(screen.getByTestId("skill-row-t-paint")).toHaveTextContent("70%");
+  expect(screen.queryByTestId("skill-row-t-tiles")).toBeNull();
+});
+
+test("save and remove never share an Idempotency-Key (a failed save keeps its own)", async () => {
+  routeGets(true);
+  mockPut.mockRejectedValue(new Error("Network Error"));             // no response → key kept
+  render(<EmployeeSkillsTab userId="w-1" />);
+  await waitFor(() => screen.getByTestId("skill-edit-t-paint"));
+  fireEvent.click(screen.getByTestId("skill-edit-t-paint"));
+  fireEvent.change(await screen.findByTestId("skill-reason-input"), { target: { value: "Проверка" } });
+  fireEvent.change(screen.getByTestId("skill-level-input"), { target: { value: "80" } });
+  fireEvent.click(screen.getByTestId("skill-save-btn"));
+  await waitFor(() => expect(mockPut).toHaveBeenCalledTimes(1));
+  const putKey = mockPut.mock.calls[0][2].headers["Idempotency-Key"];
+  fireEvent.click(screen.getByText("Отказ"));
+  fireEvent.click(screen.getByTestId("skill-remove-t-paint"));
+  fireEvent.change(await screen.findByTestId("skill-remove-reason"), { target: { value: "Не работи вече" } });
+  fireEvent.click(screen.getByTestId("skill-remove-confirm"));
+  await waitFor(() => expect(mockPost).toHaveBeenCalledTimes(1));
+  const removeKey = mockPost.mock.calls[0][2].headers["Idempotency-Key"];
+  expect(removeKey).toBeTruthy();
+  expect(removeKey).not.toBe(putKey);
+});
+
+test("Типове работа: every change needs a reason, sent with it; one key per type", async () => {
+  routeGets(true);
+  mockPatch.mockResolvedValue({ data: {} });
+  render(<EmployeeSkillsTab userId="w-1" />);
+  await waitFor(() => screen.getByTestId("skill-catalog-btn"));
+  fireEvent.click(screen.getByTestId("skill-catalog-btn"));
+  const toggle = await screen.findByTestId("catalog-toggle-t-paint");
+  expect(toggle).toBeDisabled();                                     // no reason yet
+  expect(screen.getByTestId("catalog-add-btn")).toBeDisabled();
+  expect(screen.getByTestId("catalog-reason-hint")).toBeInTheDocument();
+  fireEvent.change(screen.getByTestId("catalog-reason"), { target: { value: "Не се ползва" } });
+  expect(toggle).not.toBeDisabled();
+  fireEvent.click(toggle);
+  await waitFor(() => expect(mockPatch).toHaveBeenCalledTimes(1));
+  const [url, body, cfg] = mockPatch.mock.calls[0];
+  expect(url).toBe("/skills/work-types/t-paint");
+  expect(body).toEqual({ active: false, reason: "Не се ползва" });
+  expect(cfg.headers["Idempotency-Key"]).toBeTruthy();
+  fireEvent.click(screen.getByTestId("catalog-generic-t-tiles"));
+  await waitFor(() => expect(mockPatch).toHaveBeenCalledTimes(2));
+  expect(mockPatch.mock.calls[1][1]).toEqual({ generic: true, reason: "Не се ползва" });
+  expect(mockPatch.mock.calls[1][2].headers["Idempotency-Key"]).not.toBe(cfg.headers["Idempotency-Key"]);
+});

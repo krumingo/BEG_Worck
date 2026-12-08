@@ -266,7 +266,7 @@ def test_05_another_tenant_is_never_found(monkeypatch):
         r = await remove(c, paint_id, who="admin-b", reason="B")
         assert r.status_code == 404
         r = await c.patch("/api/skills/work-types/%s" % paint_id, headers=hdr("admin-b"),
-                          json={"name": "Чуждо"})
+                          json={"name": "Чуждо", "reason": "B"})
         assert r.status_code == 404
         # B's catalog is its own (virtual) one
         b = (await get(c, "/skills/work-types", "admin-b")).json()
@@ -312,15 +312,20 @@ def test_06_suggestion_from_approved_reports_only_and_read_only(monkeypatch):
 # ═══════════════════════════════════════════════════════════════════ catalog
 def test_07_catalog_add_rename_keywords_deactivate_and_seed_once(monkeypatch):
     async def scenario(c, op):
+        before = await counts(op)
         r = await c.post("/api/skills/work-types", headers=hdr("admin-a"),
                          json={"name": "Скеле", "keywords": ["скел"]})
+        assert r.status_code == 400 and r.json()["detail"]["error_code"] == "REASON_REQUIRED"
+        assert await counts(op) == before                               # nothing seeded either
+        r = await c.post("/api/skills/work-types", headers=hdr("admin-a"),
+                         json={"name": "Скеле", "keywords": ["скел"], "reason": "Ново на обекта"})
         assert r.status_code == 201, r.text
         new = r.json()
         assert new["active"] is True and new["code"].startswith("custom_")
         assert await op.skill_work_types.count_documents({}) == 25
         # seeding is idempotent: further writes never add the 24 again
         await c.post("/api/skills/work-types", headers=hdr("admin-a"),
-                     json={"name": "Покриви", "keywords": ["покрив"]})
+                     json={"name": "Покриви", "keywords": ["покрив"], "reason": "Ново"})
         await put(c, "default:paint", level=10, reason="x")
         assert await op.skill_work_types.count_documents({}) == 26
         assert len(await events(op, "skills.work_types.seed")) == 1
@@ -331,14 +336,34 @@ def test_07_catalog_add_rename_keywords_deactivate_and_seed_once(monkeypatch):
         assert len(rows) == 26 and await op.skill_work_types.count_documents({}) == 26
 
         r = await c.post("/api/skills/work-types", headers=hdr("admin-a"),
-                         json={"name": "скеле", "keywords": []})
+                         json={"name": "скеле", "keywords": [], "reason": "x"})
         assert r.status_code == 409
-        r = await c.post("/api/skills/work-types", headers=hdr("admin-a"),
-                         json={"name": "Лошо", "keywords": ["("]})
-        assert r.status_code == 400 and r.json()["detail"]["error_code"] == "INVALID_KEYWORDS"
+        for bad in (["("], ["(a+)+$"], [r"\bгк\b"]):                    # a regex → 400
+            r = await c.post("/api/skills/work-types", headers=hdr("admin-a"),
+                             json={"name": "Лошо", "keywords": bad, "reason": "x"})
+            assert r.status_code == 400 and r.json()["detail"]["error_code"] == "INVALID_KEYWORDS"
         r = await c.patch("/api/skills/work-types/%s" % new["id"], headers=hdr("admin-a"),
                           json={"name": "Скеле и платформи", "keywords": ["скел", "платформ"]})
+        assert r.status_code == 400 and r.json()["detail"]["error_code"] == "REASON_REQUIRED"
+        r = await c.patch("/api/skills/work-types/%s" % new["id"], headers=hdr("admin-a"),
+                          json={"name": "Скеле и платформи", "keywords": ["скел", "платформ"],
+                                "reason": "По-точно име"})
         assert r.status_code == 200 and r.json()["name"] == "Скеле и платформи"
+        ev = [e for e in await events(op, "skills.work_type.update")
+              if e["entity_id"] == new["id"]][0]
+        assert ev["reason"] == "По-точно име"
+        assert ev["structured_diff"]["after"]["name"] == "Скеле и платформи"
+        # „Боя“ made generic: „Боя врата“ / „Боядисване таван“ now go to the crafts
+        paint = await op.skill_work_types.find_one({"code": "paint"})
+        r = await c.patch("/api/skills/work-types/%s" % paint["id"], headers=hdr("admin-a"),
+                          json={"generic": True, "reason": "Боята е обща"})
+        assert r.status_code == 200 and r.json()["generic"] is True
+        sugg = (await get(c, "/workers/%s/skills/suggestions" % WORKER)).json()
+        by = {i["name"]: i["hours"] for i in sugg["items"]}
+        assert (by["Боя"], by["Дограма/врати"], by["Гипсокартон/сухо"]) == (8.0, 14.0, 8.0)
+        r = await c.patch("/api/skills/work-types/%s" % paint["id"], headers=hdr("admin-a"),
+                          json={"generic": False, "reason": "Назад"})
+        assert r.status_code == 200 and r.json()["generic"] is False
         # deactivating „Боя“: the type stays (never deleted) and stops classifying
         paint = await op.skill_work_types.find_one({"code": "paint"})
         r = await c.patch("/api/skills/work-types/%s" % paint["id"], headers=hdr("admin-a"),
@@ -351,6 +376,69 @@ def test_07_catalog_add_rename_keywords_deactivate_and_seed_once(monkeypatch):
         # a NEW skill on a deactivated type is refused; the existing one is still listed
         r = await put(c, paint["id"], worker="site-a", level=10, reason="x")
         assert r.status_code == 409 and r.json()["detail"]["error_code"] == "WORK_TYPE_INACTIVE"
-        assert len(await events(op, "skills.work_type.update")) == 2
-        assert len(await events(op, "skills.work_type.create")) == 2
+        updates = await events(op, "skills.work_type.update")
+        assert len(updates) == 4 and all(e["reason"] for e in updates)
+        creates = await events(op, "skills.work_type.create")
+        assert len(creates) == 2 and all(e["reason"] for e in creates)
+    run(monkeypatch, scenario)
+
+
+# ═══════════════════════════════════════════════════════════════════ PR #106 review
+def _old(rid, worker, day, entries, status="APPROVED"):
+    return {"id": rid, "org_id": ORG_A, "employee_id": worker, "report_date": day,
+            "approval_status": status, "payroll_status": "none", "day_entries": entries}
+
+
+def _entry(text, hours, eid="e1"):
+    return {"id": eid, "project_id": "prj-1", "work_description": text, "hours_worked": hours}
+
+
+def test_08_old_format_beyond_5000_reports_and_junk_rows_never_fail(monkeypatch):
+    """The worker's old-format lines are read even after 5000 other old reports of the tenant
+    (the filter is in the query now); unapproved, older than 24 months and junk rows (no date,
+    no day_entries, a non-object entry, text / NaN hours) are skipped — never a 500."""
+    async def scenario(c, op):
+        await op.employee_daily_reports.insert_many(
+            [_old("bulk-%d" % i, "site-a", _days_ago(20), [_entry("Боя", 8)])
+             for i in range(5001)])
+        await op.employee_daily_reports.insert_many([
+            _old("mine-1", WORKER, _days_ago(15), [_entry("Зидане с итонг", 16)]),
+            _old("pend-1", WORKER, _days_ago(15), [_entry("Замазка", 100)], status="PENDING"),
+            _old("ancient", WORKER, _months_ago(24, 5), [_entry("Замазка", 100)]),
+            _old("nodate", WORKER, None, [_entry("Замазка", 100)]),
+            _old("noentries", WORKER, _days_ago(14), None),
+            _old("badentry", WORKER, _days_ago(13), ["Замазка", None]),
+            _old("texthours", WORKER, _days_ago(12), [_entry("Замазка", "осем")]),
+            _old("nanhours", WORKER, _days_ago(11), [_entry("Замазка", "nan")]),
+            _rep("new-junk", "Замазка", "abc", _days_ago(10)),
+        ])
+        r = await get(c, "/workers/%s/skills/suggestions" % WORKER)
+        assert r.status_code == 200, r.text
+        by = {i["name"]: i for i in r.json()["items"]}
+        assert (by["Зидария"]["hours"], by["Зидария"]["suggested_percent"]) == (16.0, 4)
+        assert "Замазка" not in by
+        assert by["Дограма/врати"]["hours"] == 6.0                     # old-1 of the seed
+        assert by["Боя"]["hours"] == 24.0                              # bulk is another worker's
+    run(monkeypatch, scenario)
+
+
+def test_09_parallel_first_writes_are_200_or_409_never_500(monkeypatch):
+    """Two first PUTs at once both try to seed the catalog; two PUTs of the same new skill at
+    once both try to create it. Each answers 200 or 409 (CONCURRENT_CHANGE); the catalog is
+    seeded once and there is one skill record."""
+    async def scenario(c, op):
+        rs = await asyncio.gather(
+            put(c, "default:paint", level=40, reason="Първи"),
+            put(c, "default:tiles", level=50, reason="Втори"),
+            put(c, "default:paint", who="owner-a", level=60, reason="Трети"))
+        codes = [r.status_code for r in rs]
+        assert set(codes) <= {200, 409} and 200 in codes, [r.text for r in rs]
+        for r in rs:
+            if r.status_code == 409:
+                assert r.json()["detail"]["error_code"] in ("CONCURRENT_CHANGE",
+                                                            "IDEMPOTENCY_IN_PROGRESS")
+        assert await op.skill_work_types.count_documents({"org_id": ORG_A}) == 24
+        assert len(await events(op, "skills.work_types.seed")) == 1
+        paint = await op.skill_work_types.find_one({"code": "paint"})
+        assert await op.worker_skills.count_documents({"work_type_id": paint["id"]}) <= 1
     run(monkeypatch, scenario)

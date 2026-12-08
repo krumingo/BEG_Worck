@@ -67,23 +67,27 @@ export function buildSkillRows(skills, suggestions) {
 export default function EmployeeSkillsTab({ userId }) {
   const [data, setData] = useState(null);        // GET /workers/:id/skills
   const [sugg, setSugg] = useState(null);        // GET /workers/:id/skills/suggestions
+  const [suggError, setSuggError] = useState(""); // the suggestion failed — shown, never a silent empty
   const [loading, setLoading] = useState(true);
   const [history, setHistory] = useState(null);  // null = closed
   const [edit, setEdit] = useState(null);        // { mode, work_type_id, name, level, note, reason }
   const [removing, setRemoving] = useState(null);
   const [catalogOpen, setCatalogOpen] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [keys] = useState(() => createKeyHolder());
+  // one key holder per kind of write: a failed save never lends its key to a removal
+  const [saveKeys] = useState(() => createKeyHolder());
+  const [removeKeys] = useState(() => createKeyHolder());
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
       const [s, g] = await Promise.all([
         API.get(`/workers/${userId}/skills`),
-        API.get(`/workers/${userId}/skills/suggestions`).catch(() => ({ data: null })),
+        API.get(`/workers/${userId}/skills/suggestions`).catch((err) => ({ error: err })),
       ]);
       setData(s.data);
-      setSugg(g.data);
+      setSugg(g.error ? null : g.data);
+      setSuggError(g.error ? apiErrorText(g.error, "Предложенията от отчетите не можаха да се заредят") : "");
     } catch (err) {
       setData({ skills: [], work_types: [], can_edit: false, error: apiErrorText(err, "Уменията не можаха да се заредят") });
       setSugg(null);
@@ -129,7 +133,7 @@ export default function EmployeeSkillsTab({ userId }) {
     try {
       await API.put(`/workers/${userId}/skills/${encodeURIComponent(edit.work_type_id)}`,
         { level: edit.level, note: edit.note, reason: edit.reason.trim() },
-        idempotencyHeaders(keys.get()));
+        idempotencyHeaders(saveKeys.get()));
       toast.success("Нивото е записано");
       setEdit(null);
       if (history) loadHistory();
@@ -138,7 +142,7 @@ export default function EmployeeSkillsTab({ userId }) {
       err = e;
       toast.error(apiErrorText(e, "Нивото не е записано"));
     } finally {
-      keys.settle(err);
+      saveKeys.settle(err);
       setSaving(false);
     }
   };
@@ -149,7 +153,7 @@ export default function EmployeeSkillsTab({ userId }) {
     let err = null;
     try {
       await API.post(`/workers/${userId}/skills/${encodeURIComponent(removing.work_type_id)}/remove`,
-        { reason: removing.reason.trim() }, idempotencyHeaders(keys.get()));
+        { reason: removing.reason.trim() }, idempotencyHeaders(removeKeys.get()));
       toast.success("Умението е премахнато (остава в историята)");
       setRemoving(null);
       if (history) loadHistory();
@@ -158,7 +162,7 @@ export default function EmployeeSkillsTab({ userId }) {
       err = e;
       toast.error(apiErrorText(e, "Умението не е премахнато"));
     } finally {
-      keys.settle(err);
+      removeKeys.settle(err);
       setSaving(false);
     }
   };
@@ -182,6 +186,12 @@ export default function EmployeeSkillsTab({ userId }) {
         </p>
       </div>
 
+      {suggError && (
+        <p className="text-xs text-destructive" data-testid="skills-sugg-error">
+          {suggError} — показани са само потвърдените нива.
+        </p>
+      )}
+
       <div className="flex flex-wrap items-center gap-2">
         {canEdit && <Button size="sm" onClick={openAdd} disabled={!addable.length} data-testid="skill-add-btn"><Plus className="w-4 h-4 mr-1" /> Добави умение</Button>}
         <Button size="sm" variant="outline" onClick={() => (history ? setHistory(null) : loadHistory())} data-testid="skill-history-btn">
@@ -191,7 +201,7 @@ export default function EmployeeSkillsTab({ userId }) {
       </div>
 
       {rows.length === 0 ? (
-        <p className="text-sm text-muted-foreground py-6 text-center" data-testid="skills-empty">Няма потвърдени умения и няма одобрени отчети за предложение.</p>
+        <p className="text-sm text-muted-foreground py-6 text-center" data-testid="skills-empty">{suggError ? "Няма потвърдени умения." : "Няма потвърдени умения и няма одобрени отчети за предложение."}</p>
       ) : (
         <div className="rounded-lg border overflow-x-auto">
           <Table>
@@ -319,18 +329,28 @@ export default function EmployeeSkillsTab({ userId }) {
   );
 }
 
-/** „Типове работа“ — Owner/Admin: add, rename, edit keywords, deactivate / activate. */
+/** „Типове работа“ — Owner/Admin: add, rename, edit keywords, generic, deactivate / activate.
+ *  Every change needs a „Причина“ (kept in the audit, like the levels). */
 export function SkillCatalogDialog({ types, onClose, onChanged }) {
   const [drafts, setDrafts] = useState(() => Object.fromEntries(
     types.map((t) => [t.id, { name: t.name, keywords: (t.keywords || []).join(", ") }])));
   const [fresh, setFresh] = useState({ name: "", keywords: "" });
+  const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
-  const [keys] = useState(() => createKeyHolder());
+  // one key holder per operation (the new type, each type's edit) — never shared between them
+  const [holders] = useState(() => new Map());
+  const holder = (op) => {
+    if (!holders.has(op)) holders.set(op, createKeyHolder());
+    return holders.get(op);
+  };
 
   const splitKeys = (s) => s.split(",").map((k) => k.trim()).filter(Boolean);
+  const hasReason = !!reason.trim();
 
-  const send = async (fn, okText) => {
+  const send = async (op, fn, okText) => {
+    if (!hasReason) return false;
     setBusy(true);
+    const keys = holder(op);
     let err = null;
     try {
       await fn(idempotencyHeaders(keys.get()));
@@ -346,13 +366,13 @@ export function SkillCatalogDialog({ types, onClose, onChanged }) {
     return !err;
   };
 
-  const patch = (t, body, okText) => send(
-    (h) => API.patch(`/skills/work-types/${encodeURIComponent(t.id)}`, body, h), okText);
+  const patch = (t, body, okText) => send(`patch:${t.id}`,
+    (h) => API.patch(`/skills/work-types/${encodeURIComponent(t.id)}`, { ...body, reason: reason.trim() }, h), okText);
 
   const add = async () => {
     if (!fresh.name.trim()) return;
-    const ok = await send((h) => API.post("/skills/work-types",
-      { name: fresh.name.trim(), keywords: splitKeys(fresh.keywords) }, h), "Типът е добавен");
+    const ok = await send("create", (h) => API.post("/skills/work-types",
+      { name: fresh.name.trim(), keywords: splitKeys(fresh.keywords), reason: reason.trim() }, h), "Типът е добавен");
     if (ok) setFresh({ name: "", keywords: "" });
   };
 
@@ -361,9 +381,16 @@ export function SkillCatalogDialog({ types, onClose, onChanged }) {
       <DialogContent className="sm:max-w-2xl max-h-[85vh] overflow-y-auto" data-testid="skill-catalog">
         <DialogHeader><DialogTitle>Типове работа</DialogTitle></DialogHeader>
         <DialogDescription className="text-xs">
-          Ключовите думи (изрази, разделени със запетая) разпознават дейността в отчетите; първият съвпаднал тип печели.
+          Ключовите думи (разделени със запетая) разпознават дейността в отчетите: думата хваща началото на дума
+          („шпакл“ → „Шпакловка“), в кавички — само цялата дума („"вик"“). Първо се търсят занаятите;
+          „общ“ тип (офис, доставка, монтажи…) взима само това, което никой занаят не е разпознал.
           Тип не се изтрива — само се деактивира.
         </DialogDescription>
+        <div>
+          <Label htmlFor="catalog-reason">Причина за промяната *</Label>
+          <Input id="catalog-reason" className="mt-1 h-8" value={reason} maxLength={500}
+            placeholder="Защо променяте типовете" onChange={(e) => setReason(e.target.value)} data-testid="catalog-reason" />
+        </div>
         <div className="space-y-2">
           {types.map((t) => {
             const d = drafts[t.id] || { name: t.name, keywords: (t.keywords || []).join(", ") };
@@ -372,10 +399,16 @@ export function SkillCatalogDialog({ types, onClose, onChanged }) {
               <div key={t.id} className={`grid grid-cols-1 sm:grid-cols-[1fr_2fr_auto] gap-2 items-center ${t.active === false ? "opacity-60" : ""}`} data-testid={`catalog-row-${t.id}`}>
                 <Input className="h-8 text-sm" value={d.name} onChange={(e) => setDrafts({ ...drafts, [t.id]: { ...d, name: e.target.value } })} />
                 <Input className="h-8 text-xs font-mono" value={d.keywords} onChange={(e) => setDrafts({ ...drafts, [t.id]: { ...d, keywords: e.target.value } })} />
-                <div className="flex gap-1">
-                  <Button size="sm" variant="outline" disabled={!changed || busy}
-                    onClick={() => patch(t, { name: d.name.trim(), keywords: splitKeys(d.keywords) }, "Записано")}>Запази</Button>
-                  <Button size="sm" variant="ghost" disabled={busy} data-testid={`catalog-toggle-${t.id}`}
+                <div className="flex gap-1 items-center">
+                  <label className="flex items-center gap-1 text-[11px] text-muted-foreground mr-1" title="Общ тип: само ако никой занаят не е разпознал дейността">
+                    <input type="checkbox" checked={!!t.generic} disabled={busy || !hasReason}
+                      onChange={() => patch(t, { generic: !t.generic }, t.generic ? "Типът е занаят" : "Типът е общ")}
+                      data-testid={`catalog-generic-${t.id}`} /> общ
+                  </label>
+                  <Button size="sm" variant="outline" disabled={!changed || busy || !hasReason}
+                    onClick={() => patch(t, { name: d.name.trim(), keywords: splitKeys(d.keywords) }, "Записано")}
+                    data-testid={`catalog-save-${t.id}`}>Запази</Button>
+                  <Button size="sm" variant="ghost" disabled={busy || !hasReason} data-testid={`catalog-toggle-${t.id}`}
                     onClick={() => patch(t, { active: t.active === false }, t.active === false ? "Типът е активиран" : "Типът е деактивиран")}>
                     {t.active === false ? "Активирай" : "Деактивирай"}
                   </Button>
@@ -387,8 +420,9 @@ export function SkillCatalogDialog({ types, onClose, onChanged }) {
         <div className="border-t pt-3 grid grid-cols-1 sm:grid-cols-[1fr_2fr_auto] gap-2 items-center">
           <Input className="h-8 text-sm" placeholder="Нов тип" value={fresh.name} onChange={(e) => setFresh({ ...fresh, name: e.target.value })} data-testid="catalog-new-name" />
           <Input className="h-8 text-xs font-mono" placeholder="ключови, думи" value={fresh.keywords} onChange={(e) => setFresh({ ...fresh, keywords: e.target.value })} data-testid="catalog-new-keywords" />
-          <Button size="sm" onClick={add} disabled={!fresh.name.trim() || busy} data-testid="catalog-add-btn"><Plus className="w-4 h-4 mr-1" /> Добави</Button>
+          <Button size="sm" onClick={add} disabled={!fresh.name.trim() || busy || !hasReason} data-testid="catalog-add-btn"><Plus className="w-4 h-4 mr-1" /> Добави</Button>
         </div>
+        {!hasReason && <p className="text-[11px] text-muted-foreground" data-testid="catalog-reason-hint">Напишете причина, за да запишете промяна.</p>}
       </DialogContent>
     </Dialog>
   );
