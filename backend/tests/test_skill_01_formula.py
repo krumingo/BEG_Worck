@@ -3,8 +3,12 @@
 
 * the suggestion formula: min(100, round(hours / 400 × 100)), × 2/3 when the last report of the
   type is older than 12 months, half-up rounding, the 100 cap before the decay;
-* the 24-type default catalog of Р171, in order, and its keyword classification (first match
-  wins, case-insensitive; unmatched → „Друго“, never a skill);
+* the 24-type default catalog of Р171, in order, and its keyword classification (craft types
+  first, the generic ones — office, delivery, warehouse, installations, general — only when no
+  craft matched; first match wins, case-insensitive, a keyword matches at the start of a word;
+  unmatched → „Друго“, never a skill);
+* keywords are plain words, never a regex (PR #106 review: a regex like ``(a+)+$`` could stall
+  the server) — refused with 400, and a regex already stored is ignored;
 * the aggregation of report lines into hours / last date / suggested % per type;
 * the level / keyword validation;
 * there is no delete: no DELETE route and no delete call in the service.
@@ -103,10 +107,40 @@ def test_the_default_catalog_is_the_24_r171_types_in_order():
     ("Обръщане на прозорци", "Дограма/врати"),
     ("XPS цокъл", "Топлоизолация/фасада"),
     ("Общи работи", "Общи работи"),
+    # PR #106 review: the frequent phrases that went to the wrong type
+    ("Доставка и монтаж на гипсокартон", "Гипсокартон/сухо"),  # craft before Доставка/Монтажи
+    ("Гипсокартон с материали", "Гипсокартон/сухо"),
+    ("Шпакловка офис", "Шпакловка"),                          # craft before Управление/офис
+    ("Включване на табло", "Електро"),                       # by „табло“, not „ключ“ in „Включване“
+    ("Монтаж на врати включително каси", "Дограма/врати"),    # „включително“ is not „ключ“
+    ("Грундиране на основата", "Боя"),                        # not Кофраж/бетон („основ“)
+    ("Канал за кабели", "Електро"),                           # „канал“ is not ВиК
+    ("Изолация на тръби", "Топлоизолация/фасада"),            # not ВиК
+    ("Количество бетон", "Кофраж/бетон"),                     # „Количество“ is not „коли“
+    ("Помощ на плочкаджия", "Плочки"),                        # craft before Общи работи
+    ("Доставка на плочки и лепило", "Плочки"),
+    ("Смяна на ключове", "Електро"),
+    ("Монтаж на LED лента", "Електро"),
+    ("Изкоп и основи", "Кофраж/бетон"),
 ])
 def test_classification_first_match_wins(text, expected):
     assert kind(text) == expected
 
+
+@pytest.mark.parametrize("text,expected", [
+    ("Офис", "Управление/офис"),                  # a generic type still classifies on its own
+    ("Доставка на материали", "Доставка/транспорт"),
+    ("Склад", "Склад"),
+    ("Монтаж на мебели", "Монтажи"),
+    ("Пренасяне на материали до склада", "Доставка/транспорт"),
+])
+def test_generic_types_only_when_no_craft_matched(text, expected):
+    assert kind(text) == expected
+
+
+@pytest.mark.parametrize("text", ["Виктор", "Количка", "Включване", "Каменна вата", "Лента"])
+def test_broad_keywords_no_longer_match_inside_other_words(text):
+    assert kind(text) is None
 
 @pytest.mark.parametrize("text", ["", "   ", None, "разни неща", "чакане"])
 def test_unmatched_text_is_other_never_a_type(text):
@@ -133,6 +167,9 @@ def test_aggregate_hours_last_date_percent_and_other():
         {"smr_type": "Плочки", "hours": 120, "date": "2025-10-01"},
         {"smr_type": "разни", "hours": 5, "date": "2026-10-01"},
         {"smr_type": "Боя", "hours": 0, "date": "2026-12-01"},      # zero hours are skipped
+        {"smr_type": "Боя", "hours": "осем", "date": "2026-12-01"},  # junk hours are skipped
+        {"smr_type": "Боя", "hours": float("nan"), "date": "2026-12-01"},
+        {"smr_type": "Боя", "hours": float("inf"), "date": "2026-12-01"},
     ]
     out = ws.aggregate(lines, types(), TODAY)
     by = {i["name"]: i for i in out["items"]}
@@ -157,11 +194,40 @@ def test_valid_levels(value, expected):
     assert ws.check_level(value) == expected
 
 
-@pytest.mark.parametrize("value", [["("], [""], "боя", [1], ["x" * 201]])
-def test_keywords_must_be_valid_regexes(value):
+@pytest.mark.parametrize("value", [["("], [""], "боя", [1], ["x" * 61], ["(a+)+$"],
+                                   [r"гк"], ["q_?2"], ['"гк'], ['""'], ["a|b"], ["шп.*"]])
+def test_keywords_must_be_plain_words(value):
     with pytest.raises(HTTPException) as e:
         ws.check_keywords(value)
-    assert e.value.detail["error_code"] == "INVALID_KEYWORDS"
+    assert e.value.status_code == 400 and e.value.detail["error_code"] == "INVALID_KEYWORDS"
+
+
+def test_plain_keywords_are_accepted_and_escaped():
+    assert ws.check_keywords([" шпакл ", '"вик"', "ел.", "под наем", "q2", "шпакл"]) ==         ["шпакл", '"вик"', "ел.", "под наем", "q2"]
+    assert ws.keyword_pattern("ел.") == r"(?<!\w)ел\."
+    assert ws.keyword_pattern('"вик"') == r"(?<!\w)вик(?!\w)"
+    assert ws.keyword_pattern("под  наем") == r"(?<!\w)под\s+наем"
+
+
+def test_a_stored_regex_keyword_is_ignored_and_cannot_stall_classification():
+    import time
+    evil = [{"id": "x", "code": "x", "name": "Зло", "keywords": ["(a+)+$", "(x+x+)+y"],
+             "sort": 1, "active": True}]
+    assert ws.compile_types(evil) == []                     # no valid keyword → never matches
+    cat = evil + types()
+    started = time.monotonic()
+    assert ws.classify("a" * 5000 + "!", ws.compile_types(cat)) is None
+    assert time.monotonic() - started < 1.0
+
+
+def test_generic_flag_of_the_defaults_and_of_old_stored_types():
+    generic = {t["code"] for t in ws.default_catalog() if t["generic"]}
+    assert generic == {"management", "delivery", "warehouse", "installations", "general"}
+    # a default type stored before the field existed is read by its code; a custom one is a craft
+    assert ws.is_generic({"code": "delivery", "is_default": True}) is True
+    assert ws.is_generic({"code": "paint", "is_default": True}) is False
+    assert ws.is_generic({"code": "custom_1", "is_default": False}) is False
+    assert ws.is_generic({"code": "paint", "is_default": True, "generic": True}) is True
 
 
 # ═══════════════════════════════════════════════════════════════════ no hard delete

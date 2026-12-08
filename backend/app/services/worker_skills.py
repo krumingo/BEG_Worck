@@ -4,7 +4,8 @@
 Source of truth (CLAUDE.md §14):
 
 * ``skill_work_types``    — the tenant's catalog „Типове работа“ for skills: code, name,
-  keywords (regex fragments that classify report activity text), sort, active. Seeded once per
+  keywords (plain words that classify report activity text — never a regex), sort, generic
+  (classifies only what no craft type matched), active. Seeded once per
   tenant with the 24 types of Р171 on the FIRST write (before that, the default catalog is shown
   virtually, ids ``default:<code>``). A type is renamed / edited / deactivated, never deleted.
 * ``worker_skills``       — the CONFIRMED level (0–100 %) of one worker for one work type. One
@@ -25,9 +26,10 @@ from __future__ import annotations
 
 import re
 import uuid
-from datetime import date, datetime, timezone
+from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Dict, List, Optional, Sequence, Tuple
+from zoneinfo import ZoneInfo
 
 from app.services.project_lifecycle import audit, now_iso, refuse, require_reason
 
@@ -44,44 +46,54 @@ SKILL_STALE_FACTOR = (2, 3)       # … the % × 2/3
 SKILL_MAX_LEVEL = 100
 
 # ═══════════════════════════════════════════════════════════ the default catalog (Р171)
-#: code, name, keyword regexes (case-insensitive; first matching type in this order wins).
-DEFAULT_WORK_TYPES: Tuple[Tuple[str, str, Tuple[str, ...]], ...] = (
-    ("rent_people", "Под наем (хора)", (r"под наем",)),
+#: code, name, keywords, generic.
+#: A keyword is a plain word or phrase (no regex — PR #106 review), matched case-insensitively
+#: at the START of a word: „шпакл“ finds „Шпакловка“, never „Изшпакл…“. In double quotes it must
+#: be the whole word: „"вик"“ finds „ВиК“, not „Виктор“.
+#: Classification: the CRAFT types first (in catalog order), the GENERIC ones („Управление/офис“,
+#: „Доставка/транспорт“, „Склад“, „Монтажи“, „Общи работи“) only when no craft matched — so
+#: „Доставка и монтаж на гипсокартон“ is drywall, „Шпакловка офис“ is skim.
+DEFAULT_WORK_TYPES: Tuple[Tuple[str, str, Tuple[str, ...], bool], ...] = (
+    ("rent_people", "Под наем (хора)", ("под наем",), False),
     ("management", "Управление/офис",
-     (r"офис", r"управлен", r"сметк", r"оферт", r"снабд", r"административ", r"бюджет")),
+     ("офис", "управлен", "сметк", "оферт", "снабд", "администрат", "бюджет"), True),
     ("delivery", "Доставка/транспорт",
-     (r"доставк", r"превоз", r"транспорт", r"коли", r"шофь", r"курс", r"материали")),
-    ("warehouse", "Склад", (r"склад",)),
-    ("demolition", "Демонтаж/къртене", (r"демонт", r"разбив", r"къртен", r"извозв")),
-    ("fire_stopping", "Пожарни преминавания", (r"пожар",)),
-    ("waterproofing", "Хидроизолация", (r"хидроизол",)),
+     ("доставк", "превоз", "транспорт", '"кола"', '"коли"', "шофьор", "курс", "материал"), True),
+    ("warehouse", "Склад", ("склад",), True),
+    ("demolition", "Демонтаж/къртене", ("демонт", "разбив", "къртен", "извозв"), False),
+    ("fire_stopping", "Пожарни преминавания", ("пожар",), False),
+    ("waterproofing", "Хидроизолация", ("хидроизол",), False),
     ("insulation_facade", "Топлоизолация/фасада",
-     (r"топлоизол", r"фасад", r"xps", r"eps", r"стрех")),
-    ("stone", "Камък", (r"камък", r"камен")),
-    ("skim", "Шпакловка", (r"шпакл", r"шкурен", r"шлайф", r"лента", r"q_?2", r"q_?3")),
-    ("paint", "Боя", (r"боя", r"боядис", r"латекс", r"бояд")),
-    ("plaster", "Мазилка", (r"мазилк", r"машинно", r"орнамент", r"микроцимент")),
+     ("топлоизол", "изолац", "шумоизол", "звукоизол", "фасад", "xps", "eps", "стрех"), False),
+    ("stone", "Камък", ("камък", "камъни", '"каменна облицовка"', "каменни"), False),
+    ("skim", "Шпакловка", ("шпакл", "шкурен", "шлайф", '"q2"', '"q3"'), False),
+    ("paint", "Боя", ("боя", "бояд", "латекс", "грунд"), False),
+    ("plaster", "Мазилка", ("мазилк", "орнамент", "микроцимент"), False),
     ("tiles", "Плочки",
-     (r"плочк", r"пкочк", r"фаянс", r"гранитогр", r"фуг", r"теракот", r"первази")),
+     ("плочк", "пкочк", "фаянс", "гранитогр", "фуг", "теракот", "первази"), False),
     ("drywall", "Гипсокартон/сухо",
-     (r"гипсокарт", r"\bгк\b", r"окачен", r"растер", r"обшивк", r"таван", r"профил",
-      r"шитрок", r"куфар")),
-    ("masonry", "Зидария", (r"зидари", r"итонг", r"тухл", r"зида")),
-    ("screed", "Замазка", (r"замазк", r"стъпал")),
-    ("yard", "Двор/ограда/планировка", (r"ограда", r"планировк", r"навес", r"двор")),
+     ("гипсокарт", '"гк"', "окачен", "растер", "обшивк", "таван", "профил", "шитрок",
+      "куфар"), False),
+    ("masonry", "Зидария", ("зидари", "итонг", "тухл", "зида"), False),
+    ("screed", "Замазка", ("замазк", "стъпал"), False),
+    ("yard", "Двор/ограда/планировка", ("оград", "планировк", "навес", "двор"), False),
     ("formwork_concrete", "Кофраж/бетон",
-     (r"кофраж", r"бетон", r"арматур", r"армир", r"основ")),
+     ("кофраж", "бетон", "арматур", "армир", "фундамент", '"основи"'), False),
     ("plumbing", "ВиК",
-     (r"\bвик\b", r"в и к", r"водопр", r"канал", r"сифон", r"бойлер", r"санитар", r"тоалет",
-      r"мивк", r"тръб")),
+     ('"вик"', '"в и к"', "водопр", "канализ", "сифон", "бойлер", "санитар", "тоалет", "мивк",
+      "тръб"), False),
     ("electrical", "Електро",
-     (r"електр", r"\bел\.", r"кабел", r"контакт", r"осветл", r"ключ")),
-    ("windows_doors", "Дограма/врати", (r"догра", r"врат", r"обръщан", r"прозор")),
-    ("installations", "Монтажи", (r"монтаж",)),
-    ("cleaning", "Почистване", (r"почист", r"почиатв")),
+     ("електр", "ел.", "кабел", "контакт", "осветл", "ключ", "табло", "табла", "led"), False),
+    ("windows_doors", "Дограма/врати", ("догра", "врат", "обръщан", "прозор"), False),
+    ("installations", "Монтажи", ("монтаж",), True),
+    ("cleaning", "Почистване", ("почист", "почиатв"), False),
     ("general", "Общи работи",
-     (r"обща работа", r"общи", r"общо", r"помощ", r"найлон", r"подреждане")),
+     ('"обща работа"', "общи", "общо", "помощ", "найлон", "подреждане"), True),
 )
+
+#: codes of the default GENERIC types — a stored default type without the ``generic`` field
+#: (seeded before this field existed) is generic when its code is here
+GENERIC_CODES = frozenset(code for code, _n, _k, generic in DEFAULT_WORK_TYPES if generic)
 
 #: the bucket of activity text no type matches — shown, never stored as a skill
 OTHER_LABEL = "Друго"
@@ -89,7 +101,7 @@ VIRTUAL_PREFIX = "default:"
 
 MAX_NAME = 80
 MAX_KEYWORDS = 40
-MAX_KEYWORD_LEN = 200
+MAX_KEYWORD_LEN = 60
 MAX_NOTE = 500
 MAX_SORT = 100000
 
@@ -98,8 +110,8 @@ MAX_SORT = 100000
 def default_catalog() -> List[Dict[str, Any]]:
     """The 24 Р171 types as records (without tenant / id), in the classification order."""
     return [{"code": code, "name": name, "keywords": list(keys), "sort": (i + 1) * 10,
-             "active": True, "is_default": True}
-            for i, (code, name, keys) in enumerate(DEFAULT_WORK_TYPES)]
+             "generic": generic, "active": True, "is_default": True}
+            for i, (code, name, keys, generic) in enumerate(DEFAULT_WORK_TYPES)]
 
 
 def virtual_catalog() -> List[Dict[str, Any]]:
@@ -148,26 +160,50 @@ def parse_day(value: Any) -> Optional[date]:
         return None
 
 
+#: what a keyword may hold: letters, digits, spaces and . - / + (no regex syntax at all)
+_KEYWORD_TEXT = re.compile(r"[\w .\-/+]+")
+
+
+def keyword_pattern(keyword: Any) -> Optional[str]:
+    """The regex of ONE keyword, built only from escaped text (no user regex → no ReDoS):
+    the keyword at the start of a word; in double quotes, the whole word. ``None`` when the
+    keyword is not plain text (e.g. a regex left by an older catalog)."""
+    if not isinstance(keyword, str):
+        return None
+    k = keyword.strip()
+    whole = len(k) >= 2 and k[0] == '"' and k[-1] == '"'
+    core = k[1:-1].strip() if whole else k
+    if not core or len(core) > MAX_KEYWORD_LEN or not _KEYWORD_TEXT.fullmatch(core):
+        return None
+    body = r"\s+".join(re.escape(part) for part in core.split())
+    return r"(?<!\w)" + body + (r"(?!\w)" if whole else "")
+
+
+def is_generic(t: Dict[str, Any]) -> bool:
+    """A generic type („Управление/офис“, „Доставка/транспорт“ …) only classifies text no craft
+    type matched. A default type stored before the field existed is read by its code."""
+    if "generic" in t:
+        return bool(t.get("generic"))
+    return bool(t.get("is_default")) and t.get("code") in GENERIC_CODES
+
+
 def compile_types(types: Sequence[Dict[str, Any]]) -> List[Tuple[Dict[str, Any], Any]]:
-    """The ACTIVE types in classification order (``sort``, then name) with one compiled,
-    case-insensitive pattern each. A type without a valid keyword never matches."""
+    """The ACTIVE types in classification order — the craft types, then the generic ones, each
+    by ``sort`` then name — with one compiled, case-insensitive pattern each. A type without a
+    valid keyword never matches."""
+    def order(t):
+        return (is_generic(t), int(t.get("sort") or 0), str(t.get("name") or ""))
     out = []
-    for t in sorted((t for t in types if t.get("active", True)),
-                    key=lambda t: (int(t.get("sort") or 0), str(t.get("name") or ""))):
-        parts = []
-        for k in t.get("keywords") or []:
-            try:
-                re.compile(k)
-            except (re.error, TypeError):
-                continue
-            parts.append("(?:%s)" % k)
+    for t in sorted((t for t in types if t.get("active", True)), key=order):
+        parts = [p for p in (keyword_pattern(k) for k in t.get("keywords") or []) if p]
         if parts:
-            out.append((t, re.compile("|".join(parts), re.IGNORECASE)))
+            out.append((t, re.compile("|".join("(?:%s)" % p for p in parts), re.IGNORECASE)))
     return out
 
 
 def classify(text: Any, compiled: Sequence[Tuple[Dict[str, Any], Any]]) -> Optional[Dict[str, Any]]:
-    """The first type whose keywords match ``text`` (``None`` = „Друго“)."""
+    """The first type (crafts before generic ones) whose keywords match ``text``
+    (``None`` = „Друго“)."""
     s = str(text or "")
     if not s.strip():
         return None
@@ -185,10 +221,14 @@ def aggregate(lines: Sequence[Dict[str, Any]], types: Sequence[Dict[str, Any]],
     per: Dict[str, Dict[str, Any]] = {}
     other = {"hours": Decimal(0), "lines": 0, "last_date": None}
     for ln in lines:
-        hours = Decimal(str(ln.get("hours") or 0))
-        if hours <= 0:
+        try:
+            hours = Decimal(str(ln.get("hours") or 0))
+        except ArithmeticError:            # junk hours in an old report → the line is skipped
             continue
-        day = (ln.get("date") or "")[:10]
+        if not hours.is_finite() or hours <= 0:
+            continue
+        day = ln.get("date")
+        day = day[:10] if isinstance(day, str) else ""
         t = classify(ln.get("smr_type"), compiled)
         bucket = other if t is None else per.setdefault(t["id"], {
             "work_type_id": t["id"], "code": t.get("code"), "name": t.get("name"),
@@ -236,17 +276,17 @@ def check_note(value: Any) -> str:
 
 
 def check_keywords(value: Any) -> List[str]:
+    """Plain words / phrases only (letters, digits, spaces, . - / +; optionally in double quotes
+    for a whole word) — a regex is refused, so no keyword can stall the server (ReDoS)."""
     if not isinstance(value, list) or len(value) > MAX_KEYWORDS:
         raise refuse(400, "INVALID_KEYWORDS",
                      "Ключовите думи са списък (до %d)" % MAX_KEYWORDS)
     out: List[str] = []
     for k in value:
-        if not isinstance(k, str) or not k.strip() or len(k) > MAX_KEYWORD_LEN:
-            raise refuse(400, "INVALID_KEYWORDS", "Празна или твърде дълга ключова дума")
-        try:
-            re.compile(k.strip(), re.IGNORECASE)
-        except re.error:
-            raise refuse(400, "INVALID_KEYWORDS", "Невалиден израз: %s" % k[:60])
+        if not isinstance(k, str) or keyword_pattern(k) is None:
+            raise refuse(400, "INVALID_KEYWORDS",
+                         "Ключова дума: само букви, цифри, интервал и . - / + (до %d знака; "
+                         "в кавички — цяла дума): %s" % (MAX_KEYWORD_LEN, str(k)[:60]))
         if k.strip() not in out:
             out.append(k.strip())
     return out
@@ -266,6 +306,10 @@ def check_type_fields(fields: Dict[str, Any], *, creating: bool) -> Dict[str, An
         if isinstance(s, bool) or not isinstance(s, int) or not 0 <= s <= MAX_SORT:
             raise refuse(400, "INVALID_SORT", "Редът е цяло число от 0 до %d" % MAX_SORT)
         out["sort"] = s
+    if "generic" in fields:
+        if not isinstance(fields["generic"], bool):
+            raise refuse(400, "INVALID_GENERIC", "generic е да/не")
+        out["generic"] = fields["generic"]
     if "active" in fields:
         if not isinstance(fields["active"], bool):
             raise refuse(400, "INVALID_ACTIVE", "active е да/не")
@@ -313,7 +357,9 @@ async def stored_types(tenant, session=None) -> List[Dict[str, Any]]:
 async def catalog(tenant) -> Tuple[List[Dict[str, Any]], bool]:
     """``(types, seeded)`` — the stored catalog, or the virtual default one."""
     rows = await stored_types(tenant)
-    return (rows, True) if rows else (virtual_catalog(), False)
+    if not rows:
+        return virtual_catalog(), False
+    return [{**t, "generic": is_generic(t)} for t in rows], True
 
 
 async def ensure_catalog(tenant, user, session, key: str) -> List[Dict[str, Any]]:
@@ -347,25 +393,29 @@ async def resolve_type(tenant, user, session, key: str, type_id: str) -> Dict[st
 
 
 async def create_type(tenant, user, fields: Dict[str, Any], session, key: str):
-    rows = await ensure_catalog(tenant, user, session, key)
     data = check_type_fields(fields, creating=True)
+    reason = require_reason(fields.get("reason"))        # PR #106 review: like the levels
+    rows = await ensure_catalog(tenant, user, session, key)
     if any((t.get("name") or "").lower() == data["name"].lower() for t in rows):
         raise refuse(409, "WORK_TYPE_EXISTS", "Тип с това име вече има")
     data.setdefault("sort", max([int(t.get("sort") or 0) for t in rows] + [0]) + 10)
     now = now_iso()
     doc = {"id": str(uuid.uuid4()), "code": "custom_" + uuid.uuid4().hex[:10], "active": True,
-           "is_default": False, **data, "created_at": now, "created_by": user["id"],
+           "generic": False, "is_default": False, **data, "created_at": now, "created_by": user["id"],
            "updated_at": now, "updated_by": user["id"]}
     await tenant.skill_work_types.insert_one(dict(doc), session=session)
     await audit(session, user, action="skills.work_type.create", entity_type="skill_work_type",
-                entity_id=doc["id"], reason=_opt_reason(fields), key=key,
+                entity_id=doc["id"], reason=reason, key=key,
                 source_flow=SOURCE_FLOW, diff={"after": data})
     return _strip(doc)
 
 
 async def update_type(tenant, user, type_id: str, fields: Dict[str, Any], session, key: str):
-    current = await resolve_type(tenant, user, session, key, type_id)
     data = check_type_fields(fields, creating=False)
+    reason = require_reason(fields.get("reason"))        # PR #106 review: like the levels
+    current = await resolve_type(tenant, user, session, key, type_id)
+    if "generic" in data and "generic" not in current:
+        current = {**current, "generic": is_generic(current)}
     data = {k: v for k, v in data.items() if current.get(k) != v}
     if not data:
         raise refuse(400, "NOTHING_TO_CHANGE", "Няма промяна")
@@ -380,14 +430,9 @@ async def update_type(tenant, user, type_id: str, fields: Dict[str, Any], sessio
         {"id": current["id"]}, {"$set": {**data, "updated_at": now, "updated_by": user["id"]}},
         session=session)
     await audit(session, user, action="skills.work_type.update", entity_type="skill_work_type",
-                entity_id=current["id"], reason=_opt_reason(fields), key=key,
+                entity_id=current["id"], reason=reason, key=key,
                 source_flow=SOURCE_FLOW, diff={"before": before, "after": data})
     return {**current, **data, "updated_at": now, "updated_by": user["id"]}
-
-
-def _opt_reason(fields: Dict[str, Any]) -> Optional[str]:
-    r = fields.get("reason")
-    return require_reason(r) if isinstance(r, str) and r.strip() else None
 
 
 async def require_worker(tenant, worker_id: str) -> Dict[str, Any]:
@@ -510,8 +555,12 @@ async def list_history(tenant, worker_id: str, limit: int = 500):
     return rows[:limit]
 
 
+#: the business day is Bulgaria's (DST-aware), not the UTC one
+LOCAL_TZ = ZoneInfo("Europe/Sofia")
+
+
 def _today() -> date:
-    return datetime.now(timezone.utc).date()
+    return datetime.now(LOCAL_TZ).date()
 
 
 async def suggest_levels(tenant, worker_id: str, types: Sequence[Dict[str, Any]],

@@ -21,6 +21,7 @@ from __future__ import annotations
 from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, Body, Depends, Header, Request
+from pymongo.errors import DuplicateKeyError, OperationFailure
 
 from app.db import db
 from app.deps.modules import require_m4
@@ -63,7 +64,17 @@ def _body(body: Optional[Dict[str, Any]]) -> Dict[str, Any]:
 
 async def _run(user: dict, key: str, action: str, fingerprint: Dict[str, Any], work):
     await svc.ensure_indexes(db)
-    return await lifecycle.keyed_transaction(user, key, action, fingerprint, work)
+    try:
+        return await lifecycle.keyed_transaction(user, key, action, fingerprint, work)
+    except (DuplicateKeyError, OperationFailure) as exc:
+        # two writes at once (e.g. two first PUTs both seeding the catalog, or two PUTs of the
+        # same new skill): the unique index / a write conflict stopped the second → 409, not 500
+        conflict = (isinstance(exc, DuplicateKeyError) or exc.code == 112
+                    or exc.has_error_label("TransientTransactionError"))
+        if conflict:
+            raise lifecycle.refuse(409, "CONCURRENT_CHANGE",
+                                   "Някой друг промени същото в този момент — опитайте пак")
+        raise
 
 
 # ═══════════════════════════════════════════════════════════════════════ catalog
@@ -79,7 +90,8 @@ async def list_work_types(user: dict = Depends(require_m4)):
 async def create_work_type(body: Optional[Dict[str, Any]] = Body(None),
                            user: dict = Depends(require_m4),
                            idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key")):
-    """Add a type: ``name``, ``keywords`` (regex fragments), optional ``sort``."""
+    """Add a type: ``name``, ``keywords`` (plain words), ``reason`` (required), optional
+    ``sort`` / ``generic``."""
     _require_editor(user)
     key = lifecycle.require_key(idempotency_key)
     data = _body(body)
@@ -94,7 +106,8 @@ async def create_work_type(body: Optional[Dict[str, Any]] = Body(None),
 async def update_work_type(type_id: str, body: Optional[Dict[str, Any]] = Body(None),
                            user: dict = Depends(require_m4),
                            idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key")):
-    """Rename, edit keywords / sort, or deactivate (``active: false``). Never deleted."""
+    """Rename, edit keywords / sort / generic, or deactivate (``active: false``), with a
+    required ``reason``. Never deleted."""
     _require_editor(user)
     key = lifecycle.require_key(idempotency_key)
     data = _body(body)

@@ -78,7 +78,7 @@ async def fetch_normalized_report_lines(
             "worker_name": d.get("worker_name", ""),
             "project_id": d.get("project_id", ""),
             "smr_type": d.get("smr_type", ""),
-            "hours": float(d.get("hours") or 0),
+            "hours": safe_hours(d.get("hours")),
             "status": (d.get("status") or "").upper(),
             "payroll_status": d.get("payroll_status") or "none",
             "payroll_source": d.get("payroll_source"),
@@ -102,6 +102,13 @@ async def fetch_normalized_report_lines(
 
     # ── B) Old-style (structured with employee_id + day_entries) ───
     q_old = {"org_id": org_id, "employee_id": {"$exists": True}}
+    # Р171 review (PR #106): the worker and the period go INTO the query — the Python filter
+    # below ran only after the silent cut at 5000 reports of the whole tenant. Same result for
+    # every caller; PR 4 (AUDIT-2 M3) sets the same two filters.
+    if worker_id:
+        q_old["employee_id"] = worker_id
+    if date_from and date_to:
+        q_old["report_date"] = {"$gte": date_from, "$lte": date_to}
     if status_filter:
         upper = status_filter.upper()
         q_old["approval_status"] = {"$in": [status_filter, upper, status_filter.capitalize()]}
@@ -131,7 +138,9 @@ async def fetch_normalized_report_lines(
         if date_from and date_to and (report_date < date_from or report_date > date_to):
             continue
 
-        for entry in d.get("day_entries", []):
+        for entry in (d.get("day_entries") or []):       # Р171 review: null day_entries
+            if not isinstance(entry, dict):
+                continue
             pid = entry.get("project_id", "")
             if project_id and pid != project_id:
                 continue
@@ -153,7 +162,7 @@ async def fetch_normalized_report_lines(
                 "worker_name": "",
                 "project_id": pid,
                 "smr_type": desc,
-                "hours": float(entry.get("hours_worked") or 0),
+                "hours": safe_hours(entry.get("hours_worked")),
                 "status": (d.get("approval_status") or "").upper(),
                 "payroll_status": line_payroll,
                 "payroll_source": entry.get("payroll_source") or d.get("payroll_source"),
@@ -400,3 +409,16 @@ async def fetch_worker_day_map(
                     e["project_name"] = proj_map.get(e["project_id"], "")
 
     return wd_map, project_ids
+
+
+def safe_hours(value) -> float:
+    """Hours as a float. Junk in an old report (text, NaN, ∞) → 0.0, so one bad legacy row
+    cannot turn the whole read into a 500 (Р171 review, PR #106); a 0-hour line counts nothing."""
+    import math
+    if isinstance(value, bool):
+        return 0.0
+    try:
+        hours = float(value or 0)
+    except (TypeError, ValueError):
+        return 0.0
+    return hours if math.isfinite(hours) else 0.0
