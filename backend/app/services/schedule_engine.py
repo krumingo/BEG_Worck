@@ -6,14 +6,14 @@ dicts to these functions and writes back what they return. The tests check the e
 directly (CPM on a small example with a known result, the calendar, the norms).
 
 * :data:`DEFAULT_WORK_TYPES` — the starting catalog „Типове работа“ (Р170). Each type has a
-  technological order (``sequence_rank``), a default overlap with its predecessor and an
-  average hourly rate for the norm fallback. The rates start EMPTY: a price is a business
-  value that the manager enters, never one the program invents (CLAUDE.md §10).
+  technological order (``sequence_rank``) and a default overlap with its predecessor. Its
+  ``avg_hourly_rate`` is kept as stored data but is NOT used any more (Р176): the rate of a
+  task is the rate of its assigned people, else the company average (:func:`task_rate`).
 * :func:`suggest_work_type` — a type for an offer line by keywords; only a suggestion, the
   manager changes it by hand.
 * :func:`task_numbers` — norm → hours → duration: ``labor_hours_per_unit`` of the offer line;
-  else (labor €/unit) ÷ (the type's average €/h); duration = hours ÷ (crew × 8), whole
-  working days, at least one.
+  else (labor €/unit) ÷ (the rate of the assigned people, else the company average — Р176);
+  duration = hours ÷ (crew × 8), whole working days, at least one.
 * :func:`default_dependencies` — the automatic order: forward by ``sequence_rank``, each task
   after the tasks of the previous rank (same zone when both have one), with the overlap of
   its type.
@@ -175,24 +175,53 @@ def line_qty(line: Dict[str, Any]) -> Tuple[Optional[float], str]:
     return q, "ok"
 
 
-def task_numbers(line: Dict[str, Any], work_type: Optional[Dict[str, Any]], crew_size: int,
+#: where the rate of a task comes from (Р176): its assigned people, the company average, none
+RATE_ASSIGNED, RATE_COMPANY, RATE_NONE = "assigned", "company", "none"
+NORM_FROM_RATE = {RATE_ASSIGNED: "worker_rate", RATE_COMPANY: "company_rate"}
+
+
+def task_rate(assignee_ids: Sequence[str], worker_rates: Dict[str, float],
+              company_rate: Optional[float]) -> Tuple[Optional[float], str]:
+    """``(rate €/h, rate_source)`` of a task (Р176, Крум 08.12.2026): „зависи от назначения
+    човек — ако няма назначен, средната за фирмата“.
+
+    The simple mean of the rates > 0 of the assigned people (``assigned``); with nobody
+    assigned, or nobody assigned having a rate, the company average (``company``); else
+    ``none``. ``worker_rates`` / ``company_rate`` are read once per recalculation through
+    the single source ``services.resolve_hourly_rate``."""
+    known = [worker_rates[a] for a in assignee_ids or [] if (worker_rates.get(a) or 0) > 0]
+    if known:
+        return round(sum(known) / len(known), 4), RATE_ASSIGNED
+    if company_rate is not None and company_rate > 0:
+        return company_rate, RATE_COMPANY
+    return None, RATE_NONE
+
+
+def task_numbers(line: Dict[str, Any], rate: Optional[float], rate_source: str, crew_size: int,
                  duration_override: Optional[int] = None) -> Dict[str, Any]:
     """Norm, planned hours and duration of one task.
 
-    ``norm_source``: ``offer`` (``labor_hours_per_unit`` of the line), ``labor_rate`` ((labor
-    €/unit) ÷ average €/h of the type) or ``missing`` (neither is known — the duration is one
-    day and the screen marks it; nothing is invented). A quantity that is empty, not a
-    number or negative gives no hours either (``qty_status`` ``missing`` / ``invalid``) —
-    never a silent 0 or negative hours. A manual duration (a stretched bar) wins over the
-    computed one and is marked ``duration_source = manual``."""
+    ``norm_source``: ``offer`` (``labor_hours_per_unit`` of the line — always first),
+    ``worker_rate`` / ``company_rate`` ((labor €/unit) ÷ the rate of the assigned people /
+    the company average, :func:`task_rate`) or ``missing`` (no hours on the line and no rate
+    or no labor price — the duration is one day and the screen marks it; nothing is
+    invented). ``rate_eur_h`` is the rate actually used (money: hidden without the finance
+    right); ``norm_basis`` (assigned / company / none) says where it came from — not
+    ``rate_*``: SEC-02 reads every ``rate_*`` key as money, and this one stays visible. A
+    quantity that is empty, not a number or negative gives no hours either (``qty_status`` ``missing`` / ``invalid``) — never a
+    silent 0 or negative hours. A manual duration (a stretched bar) wins over the computed
+    one and is marked ``duration_source = manual``."""
     qty, qty_status = line_qty(line)
     norm = _num(line.get("labor_hours_per_unit"))
-    source = "offer" if norm is not None and norm > 0 else None
-    if source is None:
+    source, used_rate, used_source = None, None, RATE_NONE
+    if norm is not None and norm > 0:
+        source = "offer"
+    else:
         labor = _num(line.get("labor_unit_cost"))
-        rate = _num((work_type or {}).get("avg_hourly_rate"))
-        if labor is not None and labor > 0 and rate is not None and rate > 0:
-            norm, source = labor / rate, "labor_rate"
+        if labor is not None and labor > 0 and rate is not None and rate > 0 \
+                and rate_source in NORM_FROM_RATE:
+            norm, source = labor / rate, NORM_FROM_RATE[rate_source]
+            used_rate, used_source = round(rate, 2), rate_source
         else:
             norm, source = None, "missing"
     hours = round(qty * norm, 2) if norm is not None and qty is not None else None
@@ -205,7 +234,8 @@ def task_numbers(line: Dict[str, Any], work_type: Optional[Dict[str, Any]], crew
     return {"norm_hours_per_unit": round(norm, 4) if norm is not None else None,
             "norm_source": source, "planned_hours": hours, "crew_size": crew,
             "computed_duration_days": computed, "duration_days": duration,
-            "duration_source": dsource, "qty_status": qty_status}
+            "duration_source": dsource, "qty_status": qty_status,
+            "rate_eur_h": used_rate, "norm_basis": used_source}
 
 
 def suggested_crew(hours: Optional[float]) -> int:

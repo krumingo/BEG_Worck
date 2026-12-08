@@ -106,19 +106,14 @@ test("a baseline needs a reason", async () => {
 });
 
 // ═══════════════════════════════════════════════ review fixes (оркестратор, 08.12.2026)
-test("the rate column is shown only when the server sends money", async () => {
-  const withRate = { ...schedulePayload(true), money_hidden: false,
-    work_types: TYPES.map((t) => ({ ...t, avg_hourly_rate: 15 })) };
-  mockGet(withRate);
-  const { unmount } = render(<ProjectSchedulePage />);
-  fireEvent.click(await screen.findByTestId("toggle-work-types"));
-  expect(screen.getAllByTestId("work-type-rate")).toHaveLength(2);
-  unmount();
-  mockGet({ ...schedulePayload(true), money_hidden: true });
+test("Р176: the catalog has no rate column any more", async () => {
+  mockGet({ ...schedulePayload(true), money_hidden: false,
+    work_types: TYPES.map((t) => ({ ...t, avg_hourly_rate: 15 })) });
   render(<ProjectSchedulePage />);
   fireEvent.click(await screen.findByTestId("toggle-work-types"));
+  expect(screen.getByTestId("work-types-panel")).toBeInTheDocument();
   expect(screen.queryByTestId("work-type-rate")).not.toBeInTheDocument();
-  expect(screen.getByText(/Ставките не се показват/)).toBeInTheDocument();
+  expect(screen.queryByText("Ставка €/ч")).not.toBeInTheDocument();
 });
 
 test("a task with an invalid quantity is hatched and counted", async () => {
@@ -133,16 +128,60 @@ test("a task with an invalid quantity is hatched and counted", async () => {
   expect(screen.getByTestId("qty-invalid")).toHaveTextContent("1 с липсващо/невалидно количество");
 });
 
-test("tasks without a norm: a clear banner and, for Owner/Admin, the way to the rates", async () => {
+test("tasks without a norm: a clear banner that says where the rate comes from", async () => {
   const p = schedulePayload(true);
-  p.money_hidden = false;
   p.tasks = p.tasks.map((t) => ({ ...t, norm_source: "missing", planned_hours: null }));
   p.schedule.current_plan.norm_missing_count = 2;
   mockGet(p);
   render(<ProjectSchedulePage />);
   const banner = await screen.findByTestId("norm-missing-banner");
   expect(banner).toHaveTextContent("2 от 2 задачи нямат норма");
+  expect(banner).toHaveTextContent("назначените хора");
+  expect(banner).toHaveTextContent("средната за фирмата");
   expect(screen.getAllByText("без норма").length).toBe(2);
-  fireEvent.click(screen.getByTestId("open-rates"));
-  expect(screen.getByTestId("work-types-panel")).toBeInTheDocument();
+});
+
+const PEOPLE = [{ id: "u1", name: "Иван Петров", role: "Technician" },
+  { id: "u2", name: "Георги Колев", role: "Technician" }];
+
+test("Р176: „Хора“ — choosing people sends assignee_ids, never crew_size", async () => {
+  const p = { ...schedulePayload(true), people: PEOPLE, money_hidden: false };
+  mockGet(p);
+  API.request.mockResolvedValue({ data: {} });
+  render(<ProjectSchedulePage />);
+  fireEvent.click(await screen.findByTestId("task-row-t1"));
+  expect(screen.getByTestId("people-picker")).toBeInTheDocument();
+  fireEvent.click(screen.getByTestId("person-u1"));
+  fireEvent.click(screen.getByTestId("person-u2"));
+  expect(screen.getByTestId("editor-crew")).toBeDisabled();
+  expect(screen.getByTestId("editor-crew")).toHaveValue(2);
+  await act(async () => { fireEvent.click(screen.getByTestId("editor-save")); });
+  const call = API.request.mock.calls[0][0];
+  expect([call.method, call.url]).toEqual(["patch", "/projects/p1/schedule/tasks/t1"]);
+  expect(call.data).toEqual({ assignee_ids: ["u1", "u2"], expected_revision: 3 });
+  expect(call.headers["Idempotency-Key"]).toBeTruthy();
+});
+
+test("Р176: names and the rate source show; the €/h only when the server sends it", async () => {
+  const p = { ...schedulePayload(true), people: PEOPLE };
+  p.tasks[0] = { ...p.tasks[0], assignee_ids: ["u1"], assignees: [{ id: "u1", name: "Иван Петров", active: true }],
+    norm_source: "worker_rate", norm_basis: "assigned", rate_eur_h: 18 };
+  mockGet(p);
+  const { unmount } = render(<ProjectSchedulePage />);
+  fireEvent.click(await screen.findByTestId("task-row-t1"));
+  expect(screen.getByTestId("editor-assignees")).toHaveTextContent("Иван Петров");
+  expect(screen.getByTestId("editor-rate")).toHaveTextContent("ставка на назначените · 18 €/ч");
+  expect(screen.getByTestId("gantt-bar-t1").querySelector("title").textContent).toContain("Хора: Иван Петров");
+  unmount();
+  // no finance right: the server leaves the amount out — the screen shows only the source
+  const q = schedulePayload(false);
+  q.money_hidden = true;
+  q.tasks[0] = { ...q.tasks[0], assignee_ids: ["u1"], assignees: [{ id: "u1", name: "Иван Петров", active: true }],
+    norm_source: "worker_rate", norm_basis: "assigned" };
+  mockGet(q);
+  render(<ProjectSchedulePage />);
+  fireEvent.click(await screen.findByTestId("task-row-t1"));
+  expect(screen.getByTestId("editor-rate")).toHaveTextContent("ставка на назначените");
+  expect(screen.getByTestId("editor-rate").textContent).not.toMatch(/€/);
+  expect(screen.queryByTestId("people-picker")).not.toBeInTheDocument();   // not the manager
 });

@@ -34,9 +34,12 @@ from pymongo.errors import BulkWriteError, DuplicateKeyError
 
 from app.services import schedule_calendar as cal
 from app.services import schedule_engine as eng
+from app.services.resolve_hourly_rate import resolve_worker_hourly_rate
 from app.services.project_lifecycle import audit, now_iso, refuse
 
 SOURCE_FLOW = "FLOW-027"
+#: the most people one task may have assigned (Р176)
+MAX_ASSIGNEES = 20
 DEFAULT_ID_PREFIX = "default:"
 
 _indexed: set = set()
@@ -198,7 +201,8 @@ def _line_of(offers: Dict[str, Dict[str, Any]], task: Dict[str, Any]) -> Dict[st
     return next((ln for ln in offer.get("lines") or [] if ln.get("id") == src.get("line_id")), {})
 
 
-def present_task(task: Dict[str, Any], offers: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
+def present_task(task: Dict[str, Any], offers: Dict[str, Dict[str, Any]],
+                 people: Optional[Dict[str, Dict[str, Any]]] = None) -> Dict[str, Any]:
     """A task for the screen: the schedule fields plus the offer line it points to (read
     now, never stored)."""
     line = _line_of(offers, task)
@@ -208,10 +212,49 @@ def present_task(task: Dict[str, Any], offers: Dict[str, Dict[str, Any]]) -> Dic
                    "unit": line.get("unit"), "activity_type": line.get("activity_type"),
                    "labor_hours_per_unit": line.get("labor_hours_per_unit"),
                    "offer_no": offer.get("offer_no"), "offer_status": offer.get("status")}
+    people = people or {}
+    out["assignees"] = [{"id": a, "name": (people.get(a) or {}).get("name") or "—",
+                         "active": bool((people.get(a) or {}).get("active"))}
+                        for a in task.get("assignee_ids") or []]
     return out
 
 
-async def read_schedule(tenant, project_id: str) -> Dict[str, Any]:
+# ═══════════════════════════════════════════════════════════════ people and rates (Р176)
+def person_name(u: Dict[str, Any]) -> str:
+    full = " ".join(x for x in ((u.get("first_name") or "").strip(),
+                                (u.get("last_name") or "").strip()) if x)
+    return full or (u.get("name") or "").strip() or u.get("id") or "—"
+
+
+async def tenant_people(tenant, session=None, active_only: bool = True) -> List[Dict[str, Any]]:
+    """The tenant's users (id, name, role, active) — the people a task may be assigned to.
+    The tenant scope is TenantData's: a user of another tenant is never found."""
+    kw = {} if session is None else {"session": session}
+    query = {"is_active": True} if active_only else {}
+    rows = await tenant.users.find(query, {"_id": 0, "id": 1, "first_name": 1, "last_name": 1,
+                                           "name": 1, "role": 1, "is_active": 1},
+                                   **kw).to_list(5000)
+    return sorted(({"id": u["id"], "name": person_name(u), "role": u.get("role"),
+                    "active": bool(u.get("is_active"))} for u in rows if u.get("id")),
+                  key=lambda x: x["name"])
+
+
+async def rate_book(tenant, session=None) -> Dict[str, Any]:
+    """Once per recalculation (Р176): the hourly rate of every ACTIVE person of the tenant
+    through the single source ``resolve_hourly_rate.resolve_worker_hourly_rate``, and the
+    company average — the simple mean of the rates > 0. A changed profile rate shows at the
+    next recalculation."""
+    rates: Dict[str, float] = {}
+    for person in await tenant_people(tenant, session):
+        got = await resolve_worker_hourly_rate(person["id"], tenant.org_id)
+        rate = eng._num((got or {}).get("rate"))
+        if rate is not None and rate > 0:
+            rates[person["id"]] = rate
+    company = round(sum(rates.values()) / len(rates), 4) if rates else None
+    return {"rates": rates, "company_rate": company}
+
+
+async def read_schedule(tenant, project_id: str, include_people: bool = False) -> Dict[str, Any]:
     await project_or_404(tenant, project_id)
     schedule = await tenant.project_schedules.find_one({"project_id": project_id}, {"_id": 0})
     types = await list_work_types(tenant)
@@ -233,7 +276,12 @@ async def read_schedule(tenant, project_id: str) -> Dict[str, Any]:
     tasks = await tenant.schedule_tasks.find({"project_id": project_id}, {"_id": 0}).to_list(5000)
     tasks.sort(key=lambda t: (not t.get("active", True), t.get("current_start") or "",
                               t.get("sort_key") or ""))
-    out["tasks"] = [present_task(t, offers) for t in tasks]
+    everyone = {p["id"]: p for p in await tenant_people(tenant, active_only=False)}
+    out["tasks"] = [present_task(t, offers, everyone) for t in tasks]
+    if include_people:
+        # the people the manager may assign: active users of this tenant only
+        out["people"] = [{"id": p["id"], "name": p["name"], "role": p["role"]}
+                         for p in everyone.values() if p["active"]]
     out["baselines"] = await list_baselines(tenant, project_id)
     plan = schedule.get("current_plan") or {}
     start, finish = cal.parse_date(plan.get("start")), cal.parse_date(plan.get("finish"))
@@ -272,7 +320,8 @@ async def recompute(tenant, schedule: Dict[str, Any], session, *,
                     offers: Optional[Dict[str, Dict[str, Any]]] = None,
                     types: Optional[List[Dict[str, Any]]] = None,
                     expected_revision: Optional[int] = None,
-                    extra_set: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                    extra_set: Optional[Dict[str, Any]] = None,
+                    book: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Norms → durations → automatic links → CPM → dates, written back to every task, and the
     schedule's revision advanced by one (compare-and-set on ``expected_revision``, default the
     revision read). Raises 409 ``DEPENDENCY_CYCLE`` / ``SCHEDULE_CHANGED``."""
@@ -286,13 +335,19 @@ async def recompute(tenant, schedule: Dict[str, Any], session, *,
         types = await list_work_types(tenant, session)
     tmap = {t["id"]: t for t in types}
     _auto_deps(tasks, tmap)
+    if book is None:
+        book = await rate_book(tenant, session)       # once per recalculation (Р176)
     start = cal.parse_date(schedule.get("project_start")) or _today()
     calendar = cal.WorkCalendar(start)
     active = [t for t in tasks if t.get("active", True)]
     active_ids = {t["id"] for t in active}
     cpm_in = []
     for t in active:
-        nums = eng.task_numbers(_line_of(offers, t), tmap.get(t.get("work_type_id") or ""),
+        assignees = t.get("assignee_ids") or []
+        if assignees:
+            t["crew_size"] = len(assignees)          # the crew IS the assigned people (Р176)
+        rate, rate_source = eng.task_rate(assignees, book["rates"], book["company_rate"])
+        nums = eng.task_numbers(_line_of(offers, t), rate, rate_source,
                                 t.get("crew_size") or 1, t.get("duration_override_days"))
         t.update(nums)
         pin = cal.parse_date(t.get("pinned_start"))
@@ -415,7 +470,7 @@ async def generate(tenant, user, project_id: str, body: Dict[str, Any], session,
         {"project_id": project_id}, {"_id": 0, "id": 1, "offer_line_id": 1},
         session=session).to_list(5000)
     pkg_of_line = {p.get("offer_line_id"): p["id"] for p in packages if p.get("offer_line_id")}
-    tmap = {t["id"]: t for t in types}
+    book = await rate_book(tenant, session)
     created, deactivated, reactivated = [], [], []
     lines_without_id = 0
     for o in sorted(chosen, key=lambda x: (x.get("offer_no") or "", x["id"])):
@@ -435,7 +490,8 @@ async def generate(tenant, user, project_id: str, body: Dict[str, Any], session,
                     reactivated.append(old["id"])
                 continue
             wt_id, wt_src = eng.suggest_work_type(line, types)
-            nums = eng.task_numbers(line, tmap.get(wt_id or ""), 1)
+            rate, rate_source = eng.task_rate([], book["rates"], book["company_rate"])
+            nums = eng.task_numbers(line, rate, rate_source, 1)
             task = {"id": str(uuid.uuid4()), "project_id": project_id,
                     "schedule_id": schedule["id"],
                     "source": {"kind": "offer_line", "offer_id": o["id"],
@@ -446,6 +502,7 @@ async def generate(tenant, user, project_id: str, body: Dict[str, Any], session,
                                              int(line.get("sort_order") or i)),
                     "work_type_id": wt_id, "work_type_source": wt_src,
                     "crew_size": eng.suggested_crew(nums["planned_hours"]), "zone": None,
+                    "assignee_ids": [],
                     "predecessors": [], "deps_source": "auto", "pinned_start": None,
                     "duration_override_days": None,
                     "created_at": now, "created_by": user["id"]}
@@ -468,7 +525,7 @@ async def generate(tenant, user, project_id: str, body: Dict[str, Any], session,
              "source_offer_ids": sorted({o["id"] for o in chosen})}
     schedule["project_start"] = start.isoformat()
     out = await recompute(tenant, schedule, session, tasks=existing, offers=offers, types=types,
-                          extra_set=extra)
+                          extra_set=extra, book=book)
     await audit(session, user, action="schedule.generate", entity_type="project_schedule",
                 entity_id=schedule["id"], reason=body.get("reason") or "генериране от приета оферта",
                 key=key, source_flow=SOURCE_FLOW,
@@ -514,7 +571,7 @@ def _check_revision(schedule: Dict[str, Any], expected: Any) -> int:
 
 # ═══════════════════════════════════════════════════════════════════════ manual edits
 TASK_FIELDS = ("work_type_id", "crew_size", "zone", "pinned_start", "duration_days",
-               "predecessors")
+               "predecessors", "assignee_ids")
 
 
 async def update_task(tenant, user, project_id: str, task_id: str, body: Dict[str, Any],
@@ -547,7 +604,27 @@ async def update_task(tenant, user, project_id: str, task_id: str, body: Dict[st
         if found is None or not found.get("is_active", True):
             raise refuse(400, "INVALID_WORK_TYPE", "Изберете активен тип работа")
         task["work_type_id"], task["work_type_source"] = found["id"], "manual"
+    if "assignee_ids" in changes:
+        ids = changes["assignee_ids"]
+        if not isinstance(ids, list) or len(ids) > MAX_ASSIGNEES \
+                or any(not isinstance(x, str) or not x.strip() for x in ids) \
+                or len(set(ids)) != len(ids):
+            raise refuse(400, "INVALID_ASSIGNEES",
+                         "Хората са списък от различни потребители (до %d)" % MAX_ASSIGNEES)
+        if ids:
+            found = await tenant.users.find({"id": {"$in": ids}, "is_active": True},
+                                            {"_id": 0, "id": 1}, session=session).to_list(len(ids))
+            if len(found) != len(ids):
+                raise refuse(400, "INVALID_ASSIGNEES",
+                             "Назначават се само активни потребители на фирмата")
+        task["assignee_ids"] = list(ids)
+        if ids:
+            task["crew_size"] = len(ids)
     if "crew_size" in changes:
+        if task.get("assignee_ids"):
+            raise refuse(400, "CREW_FROM_ASSIGNEES",
+                         "Броят хора идва от назначените — махнете назначените, за да въведете "
+                         "брой ръчно")
         c = changes["crew_size"]
         if isinstance(c, bool) or not isinstance(c, int) or not 1 <= c <= eng.MAX_CREW:
             raise refuse(400, "INVALID_CREW", "Хората са цяло число от 1 до %d" % eng.MAX_CREW)
@@ -594,7 +671,9 @@ async def update_task(tenant, user, project_id: str, task_id: str, body: Dict[st
                       "revision_after": schedule["revision"]})
     return {"revision": schedule["revision"], "current_plan": out["plan"],
             "task": {k: after_task.get(k) for k in ("id", "current_start", "current_finish",
-                                                     "duration_days", "crew_size", "critical")}}
+                                                     "duration_days", "crew_size", "critical",
+                                                     "assignee_ids", "norm_source",
+                                                     "norm_basis")}}
 
 
 async def update_settings(tenant, user, project_id: str, body: Dict[str, Any], session,

@@ -113,23 +113,42 @@ def test_work_calendar_skips_weekends_and_holidays():
 
 
 # ═══════════════════════════════════════════════════════════════════════ norms
-def test_norm_from_the_offer_line():
-    n = eng.task_numbers({"qty": 100, "labor_hours_per_unit": 0.5}, None, 2)
+def test_norm_from_the_offer_line_wins_over_any_rate():
+    n = eng.task_numbers({"qty": 100, "labor_hours_per_unit": 0.5, "labor_unit_cost": 6},
+                         12.0, "assigned", 2)
     assert (n["norm_source"], n["planned_hours"], n["duration_days"]) == ("offer", 50.0, 4)
+    assert (n["rate_eur_h"], n["norm_basis"]) == (None, "none")      # no rate was used
 
 
-def test_norm_from_labor_price_and_type_rate():
-    """No hours per unit → (labor €/unit) ÷ (average €/h of the type)."""
-    n = eng.task_numbers({"qty": 40, "labor_unit_cost": 6}, {"avg_hourly_rate": 12}, 1)
-    assert (n["norm_source"], n["norm_hours_per_unit"], n["planned_hours"],
-            n["duration_days"]) == ("labor_rate", 0.5, 20.0, 3)
+def test_norm_from_labor_price_and_the_rate_of_the_assigned_or_the_company():
+    """Р176: no hours per unit → (labor €/unit) ÷ (rate of the assigned people, else the
+    company average)."""
+    n = eng.task_numbers({"qty": 40, "labor_unit_cost": 6}, 12.0, "assigned", 1)
+    assert (n["norm_source"], n["norm_hours_per_unit"], n["planned_hours"], n["duration_days"],
+            n["rate_eur_h"], n["norm_basis"]) == ("worker_rate", 0.5, 20.0, 3, 12.0, "assigned")
+    c = eng.task_numbers({"qty": 40, "labor_unit_cost": 6}, 24.0, "company", 1)
+    assert (c["norm_source"], c["planned_hours"], c["norm_basis"]) == ("company_rate", 10.0,
+                                                                        "company")
+
+
+def test_task_rate_assigned_mean_else_company_else_none():
+    rates = {"u1": 12.0, "u2": 24.0, "u0": 0.0}
+    assert eng.task_rate(["u1"], rates, 30.0) == (12.0, "assigned")            # one person
+    assert eng.task_rate(["u1", "u2"], rates, 30.0) == (18.0, "assigned")      # mean of two
+    assert eng.task_rate(["u1", "u0", "ux"], rates, 30.0) == (12.0, "assigned")  # rate > 0 only
+    assert eng.task_rate([], rates, 30.0) == (30.0, "company")                 # nobody assigned
+    assert eng.task_rate(["u0", "ux"], rates, 30.0) == (30.0, "company")       # nobody has one
+    assert eng.task_rate(["u0"], rates, None) == (None, "none")
+    assert eng.task_rate([], {}, None) == (None, "none")
 
 
 def test_norm_missing_is_not_invented_and_manual_duration_wins():
-    n = eng.task_numbers({"qty": 40, "labor_unit_cost": 6}, {"avg_hourly_rate": None}, 1)
+    n = eng.task_numbers({"qty": 40, "labor_unit_cost": 6}, None, "none", 1)
     assert (n["norm_source"], n["planned_hours"], n["duration_days"],
             n["duration_source"]) == ("missing", None, 1, "minimum")
-    m = eng.task_numbers({"qty": 100, "labor_hours_per_unit": 0.5}, None, 2, 7)
+    z = eng.task_numbers({"qty": 40, "labor_unit_cost": 0}, 20.0, "company", 1)
+    assert (z["norm_source"], z["rate_eur_h"]) == ("missing", None)   # no labor price
+    m = eng.task_numbers({"qty": 100, "labor_hours_per_unit": 0.5}, None, "none", 2, 7)
     assert (m["duration_days"], m["computed_duration_days"], m["duration_source"]) == (7, 4, "manual")
 
 
@@ -254,13 +273,13 @@ def test_offer_quantity_is_read_or_marked(raw, qty, status):
 
 def test_an_invalid_quantity_gives_no_hours_never_zero_or_negative():
     for raw in (-10, "abc", None):
-        n = eng.task_numbers({"qty": raw, "labor_hours_per_unit": 0.5}, None, 2)
+        n = eng.task_numbers({"qty": raw, "labor_hours_per_unit": 0.5}, None, "none", 2)
         assert (n["planned_hours"], n["duration_days"], n["duration_source"]) == (None, 1, "minimum")
         assert n["qty_status"] in ("invalid", "missing")
-    n = eng.task_numbers({"qty": "12,5", "labor_hours_per_unit": "2"}, None, 1)
+    n = eng.task_numbers({"qty": "12,5", "labor_hours_per_unit": "2"}, None, "none", 1)
     assert (n["qty_status"], n["planned_hours"], n["duration_days"]) == ("ok", 25.0, 4)
-    n = eng.task_numbers({"qty": "40", "labor_unit_cost": "6,0"}, {"avg_hourly_rate": 12}, 1)
-    assert (n["norm_source"], n["planned_hours"]) == ("labor_rate", 20.0)
+    n = eng.task_numbers({"qty": "40", "labor_unit_cost": "6,0"}, 12.0, "company", 1)
+    assert (n["norm_source"], n["planned_hours"]) == ("company_rate", 20.0)
 
 
 def test_screen_holidays_reach_past_the_plan_and_dates_are_bounded():
@@ -270,3 +289,12 @@ def test_screen_holidays_reach_past_the_plan_and_dates_are_bounded():
     assert "2026-01-01" in days                            # and before the start
     assert cal.in_range(date(2026, 12, 14)) and not cal.in_range(date(9999, 12, 31))
     assert not cal.in_range(date(1999, 12, 31)) and not cal.in_range(None)
+
+
+def test_the_visible_rate_origin_is_not_a_money_key_and_the_rate_is():
+    """SEC-02 must catch the new money key and must not hide where the rate came from."""
+    from app.permissions.finance_read import is_money_key
+    from app.routes.project_schedule import MONEY_KEYS
+    assert is_money_key("rate_eur_h") and "rate_eur_h" in MONEY_KEYS
+    for k in ("norm_basis", "norm_source", "assignee_ids", "assignees", "crew_size"):
+        assert not is_money_key(k), k
