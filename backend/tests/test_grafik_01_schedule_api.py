@@ -62,7 +62,7 @@ async def _seed(op):
                                       "active": True})
 
 
-def run(monkeypatch, scenario):
+def run(monkeypatch, scenario, mode="off"):
     import httpx
 
     async def go():
@@ -70,7 +70,7 @@ def run(monkeypatch, scenario):
             await h._bootstrap_indexes(op)
             await h._seed(op, sysdb)
             await _seed(op)
-            app = h._app(monkeypatch, op, sysdb, "off")
+            app = h._app(monkeypatch, op, sysdb, mode)
             from app.routes import project_schedule
             for name, mod in list(sys.modules.items()):
                 if name.startswith("app.") and getattr(mod, "db", None) not in (None, op):
@@ -323,6 +323,17 @@ def test_07_catalog_rate_feeds_the_norm_and_regeneration_keeps_manual_choices(mo
         r = await generate(c)
         assert r.status_code == 200 and r.json()["tasks_deactivated"] == len(LINES)
         assert await op.schedule_tasks.count_documents({"active": False}) == len(LINES)
+        # accepted again → the same tasks come back (not new ones), with the manual crew/zone
+        await op.offers.update_one({"id": "off-acc"}, {"$set": {"status": "Accepted"}})
+        r = await generate(c)
+        assert r.status_code == 200, r.text
+        assert (r.json()["tasks_reactivated"], r.json()["tasks_created"]) == (len(LINES), 0)
+        assert await op.schedule_tasks.count_documents({"active": False}) == 0
+        assert await op.schedule_tasks.count_documents({}) == len(LINES) + 1
+        mas3 = by_name((await get(c)).json())["Зидария с тухли 25 см"]
+        assert (mas3["crew_size"], mas3["zone"], mas3["inactive_reason"]) == (5, "Ет. 1", None)
+        ev = (await events(op, "schedule.generate"))[-1]
+        assert len(ev["structured_diff"]["tasks_reactivated"]) == len(LINES)
     run(monkeypatch, scenario)
 
 
@@ -334,6 +345,14 @@ def test_08_baseline_is_immutable_and_versioned(monkeypatch):
         r = await c.post(url, headers=hdr("admin-a"), json={})
         assert r.status_code == 400                                   # a reason is required
         r = await c.post(url, headers=hdr("admin-a"), json={"reason": "договорен график"})
+        assert r.status_code == 400 and r.json()["detail"]["error_code"] == "REVISION_REQUIRED"
+        rev = (await get(c)).json()["schedule"]["revision"]
+        r = await c.post(url, headers=hdr("admin-a"),
+                         json={"reason": "договорен график", "expected_revision": rev - 1})
+        assert r.status_code == 409 and r.json()["detail"]["error_code"] == "SCHEDULE_CHANGED"
+        assert await op.schedule_baselines.count_documents({}) == 0
+        r = await c.post(url, headers=hdr("admin-a"),
+                         json={"reason": "договорен график", "expected_revision": rev})
         assert r.status_code == 201, r.text
         b1 = r.json()
         assert (b1["version_no"], b1["reason"], b1["created_by"]) == (1, "договорен график",
@@ -348,7 +367,8 @@ def test_08_baseline_is_immutable_and_versioned(monkeypatch):
         assert (await c.get(url + "/" + b1["id"], headers=hdr("admin-a", False))).json() == full1
         assert by_name((await get(c)).json())["Зидария с тухли 25 см"]["current_start"] == \
             "2027-02-01"
-        r = await c.post(url, headers=hdr("admin-a"), json={"reason": "анекс 1"})
+        r = await c.post(url, headers=hdr("admin-a"), json={
+            "reason": "анекс 1", "expected_revision": (await get(c)).json()["schedule"]["revision"]})
         assert r.status_code == 201 and r.json()["version_no"] == 2
         listed = (await c.get(url, headers=hdr("admin-a", False))).json()["items"]
         assert [b["version_no"] for b in listed] == [1, 2] and "snapshot" not in listed[0]
@@ -360,3 +380,105 @@ def test_08_baseline_is_immutable_and_versioned(monkeypatch):
             assert r.status_code == 405, (method, r.status_code)
     run(monkeypatch, scenario)
 
+
+
+# ═══════════════════════════════════════════════ review fixes (оркестратор, 08.12.2026)
+def _keys(value):
+    if isinstance(value, dict):
+        out = set(value)
+        for v in value.values():
+            out |= _keys(v)
+        return out
+    if isinstance(value, list):
+        out = set()
+        for v in value:
+            out |= _keys(v)
+        return out
+    return set()
+
+
+@pytest.mark.parametrize("mode", ["off", "enforce"])
+def test_09_the_rate_is_money_hidden_without_the_finance_right(monkeypatch, mode):
+    """R20 / SEC-02 rule 5: norm × average €/h = the labor price per unit that the offer hides
+    from a non-finance role. Owner / Admin / Accountant see the rate; the SiteManager who
+    manages the project and the Viewer do not — in the catalog and in the schedule."""
+    async def scenario(c, op):
+        types = (await c.get("/api/schedule/work-types", headers=hdr("admin-a", False))).json()
+        tiles = next(t for t in types["items"] if t["name"] == "Плочки")
+        r = await c.patch("/api/schedule/work-types/" + tiles["id"], headers=hdr("admin-a"),
+                          json={"avg_hourly_rate": 15})
+        assert r.status_code == 200, r.text
+        assert (await generate(c)).status_code == 200
+        for who in ("owner-a", "admin-a", "acct-a"):                 # finance: the rate
+            wt = (await c.get("/api/schedule/work-types", headers=hdr(who, False))).json()
+            assert wt["money_hidden"] is False
+            assert next(t for t in wt["items"] if t["name"] == "Плочки")["avg_hourly_rate"] == 15.0
+            sc = (await get(c, who=who)).json()
+            assert sc["money_hidden"] is False and "avg_hourly_rate" in _keys(sc)
+        for who in ("site-a", "viewer-a", "tech-a"):                  # no finance: no rate
+            wt = (await c.get("/api/schedule/work-types", headers=hdr(who, False))).json()
+            assert wt["money_hidden"] is True, who
+            assert not _keys(wt) & {"avg_hourly_rate", "labor_unit_cost"}, who
+            assert len(wt["items"]) == len(types["items"])          # the types themselves stay
+        sc = (await get(c, who="site-a")).json()                    # the project's manager
+        assert sc["money_hidden"] is True and sc["can_edit"] is True
+        assert not _keys(sc) & {"avg_hourly_rate", "labor_unit_cost", "unit_price",
+                                "line_total", "material_unit_cost"}
+        # the schedule itself is whole: hours, durations, the critical path
+        t = by_name(sc)["Полагане на гранитогрес"]
+        assert (t["planned_hours"], t["norm_source"]) == (36.0, "labor_rate")
+        assert "norm_hours_per_unit" not in t                       # derived from the rate
+        assert by_name(sc)["Гипсова шпакловка"]["norm_hours_per_unit"] == 0.3   # the offer's
+        fin = by_name((await get(c, who="acct-a")).json())["Полагане на гранитогрес"]
+        assert fin["norm_hours_per_unit"] == 1.2
+        # no 7777-style price of the offer line anywhere (the SEC-02 probe's marker)
+        await op.offers.update_one({"id": "off-acc"}, {"$set": {
+            "lines.0.unit_price": 7777.77, "lines.0.line_total": 77777.0,
+            "lines.0.labor_unit_cost": 7777.0}})
+        for who in ("site-a", "acct-a", "admin-a"):
+            assert "7777" not in (await get(c, who=who)).text, who
+    run(monkeypatch, scenario, mode)
+
+
+def test_10_dates_holidays_quantities_and_lines_without_id(monkeypatch):
+    async def scenario(c, op):
+        # 5: the start of generate is bounded like every other date → 400, never a 500
+        for bad in ("9999-12-31", "1999-12-31", "не е дата", 20261214):
+            r = await generate(c, project_start=bad)
+            assert r.status_code == 400, (bad, r.status_code, r.text)
+        assert await op.project_schedules.count_documents({}) == 0
+        # a broken planned_start on the project is skipped (today is used), never a 500
+        await op.projects.update_one({"id": P1}, {"$set": {"planned_start": "9999-12-31"}})
+        # 6: quantities with a decimal comma, negative / not a number; a line without id
+        await op.offers.insert_one({
+            "id": "off-q", "org_id": ORG_A, "project_id": P1, "offer_no": "OFF-0005",
+            "status": "Accepted", "version": 1,
+            "lines": [line("Шпакловка таван", "12,5", hpu=2.0),
+                      line("Боя фасада", -3, hpu=0.5),
+                      line("Мазилка цокъл", "abc", hpu=0.5),
+                      {"activity_name": "Ред без id", "qty": 1, "labor_hours_per_unit": 1}]})
+        r = await generate(c, project_start=None)
+        assert r.status_code == 200, r.text
+        assert (r.json()["tasks_created"], r.json()["lines_without_id"]) == (len(LINES) + 3, 1)
+        data = (await get(c)).json()
+        assert 2000 <= int(data["schedule"]["project_start"][:4]) <= 2100
+        t = by_name(data)
+        assert (t["Шпакловка таван"]["qty_status"], t["Шпакловка таван"]["planned_hours"]) == \
+            ("ok", 25.0)
+        for name in ("Боя фасада", "Мазилка цокъл"):
+            assert (t[name]["qty_status"], t[name]["planned_hours"], t[name]["duration_days"]) == \
+                ("invalid", None, 1), name
+        plan = data["schedule"]["current_plan"]
+        assert plan["qty_invalid_count"] == 2 and plan["total_planned_hours"] > 0
+        # 4: the holidays reach past the plan's finish (a stretched bar still skips them)
+        finish = plan["finish"]
+        after = [h["date"] for h in data["calendar"]["holidays"] if h["date"] > finish]
+        assert after, (finish, data["calendar"]["holidays"][-3:])
+        rev = data["schedule"]["revision"]
+        r = await c.patch("/api/projects/%s/schedule" % P1, headers=hdr("admin-a"),
+                          json={"project_start": "2026-12-14", "expected_revision": rev})
+        assert r.status_code == 200, r.text
+        data = (await get(c)).json()
+        hol = {h["date"] for h in data["calendar"]["holidays"]}
+        assert data["schedule"]["current_plan"]["finish"] < "2027-03-03" and "2027-03-03" in hol
+    run(monkeypatch, scenario)

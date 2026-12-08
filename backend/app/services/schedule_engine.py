@@ -19,7 +19,8 @@ directly (CPM on a small example with a known result, the calendar, the norms).
   its type.
 * :func:`compute_cpm` — forward/backward pass on working-day indices: earliest and latest
   start/finish, total float, the critical path. FS and SS links with a lag in working days
-  (negative = overlap) or an overlap in % of the predecessor's duration.
+  (negative = overlap) or an overlap in % of the predecessor's duration; an overlap also
+  keeps the successor from finishing before its predecessor (finish-to-finish).
 """
 from __future__ import annotations
 
@@ -143,13 +144,35 @@ def suggest_work_type(line: Dict[str, Any], types: Sequence[Dict[str, Any]]) -> 
 
 # ═══════════════════════════════════════════════════════════════════ norms and duration
 def _num(value: Any) -> Optional[float]:
+    """A finite number, or None. A text is read the Bulgarian way too: „12,5“ = 12.5,
+    „1 234,5“ / „1.234,5“ = 1234.5 (the last separator is the decimal one)."""
     if isinstance(value, bool) or value is None:
         return None
+    if isinstance(value, str):
+        text = value.strip().replace("\u00a0", "").replace(" ", "")
+        if "," in text:
+            if "." in text and text.rfind(".") > text.rfind(","):
+                text = text.replace(",", "")                     # 1,234.5
+            else:
+                text = text.replace(".", "").replace(",", ".")   # 1.234,5 / 12,5
+        value = text
     try:
         f = float(value)
     except (TypeError, ValueError):
         return None
     return f if math.isfinite(f) else None
+
+
+def line_qty(line: Dict[str, Any]) -> Tuple[Optional[float], str]:
+    """``(qty, status)`` of an offer line: ``ok`` (a number ≥ 0), ``missing`` (empty) or
+    ``invalid`` (not a number, or negative). Only an ``ok`` quantity gives hours."""
+    raw = line.get("qty")
+    if raw is None or (isinstance(raw, str) and not raw.strip()):
+        return None, "missing"
+    q = _num(raw)
+    if q is None or q < 0:
+        return None, "invalid"
+    return q, "ok"
 
 
 def task_numbers(line: Dict[str, Any], work_type: Optional[Dict[str, Any]], crew_size: int,
@@ -158,9 +181,11 @@ def task_numbers(line: Dict[str, Any], work_type: Optional[Dict[str, Any]], crew
 
     ``norm_source``: ``offer`` (``labor_hours_per_unit`` of the line), ``labor_rate`` ((labor
     €/unit) ÷ average €/h of the type) or ``missing`` (neither is known — the duration is one
-    day and the screen marks it; nothing is invented). A manual duration (a stretched bar)
-    wins over the computed one and is marked ``duration_source = manual``."""
-    qty = _num(line.get("qty")) or 0.0
+    day and the screen marks it; nothing is invented). A quantity that is empty, not a
+    number or negative gives no hours either (``qty_status`` ``missing`` / ``invalid``) —
+    never a silent 0 or negative hours. A manual duration (a stretched bar) wins over the
+    computed one and is marked ``duration_source = manual``."""
+    qty, qty_status = line_qty(line)
     norm = _num(line.get("labor_hours_per_unit"))
     source = "offer" if norm is not None and norm > 0 else None
     if source is None:
@@ -170,7 +195,7 @@ def task_numbers(line: Dict[str, Any], work_type: Optional[Dict[str, Any]], crew
             norm, source = labor / rate, "labor_rate"
         else:
             norm, source = None, "missing"
-    hours = round(qty * norm, 2) if norm is not None else None
+    hours = round(qty * norm, 2) if norm is not None and qty is not None else None
     crew = max(1, int(crew_size or 1))
     computed = max(1, math.ceil(hours / (crew * HOURS_PER_DAY) - 1e-9)) if hours else 1
     if duration_override:
@@ -180,7 +205,7 @@ def task_numbers(line: Dict[str, Any], work_type: Optional[Dict[str, Any]], crew
     return {"norm_hours_per_unit": round(norm, 4) if norm is not None else None,
             "norm_source": source, "planned_hours": hours, "crew_size": crew,
             "computed_duration_days": computed, "duration_days": duration,
-            "duration_source": dsource}
+            "duration_source": dsource, "qty_status": qty_status}
 
 
 def suggested_crew(hours: Optional[float]) -> int:
@@ -213,9 +238,11 @@ def default_dependencies(tasks: Sequence[Dict[str, Any]],
     """``{task_id: [dependency]}`` — the automatic technological order.
 
     Tasks of a chained type (``auto_link``) are grouped by ``sequence_rank``; every task
-    follows every task of the closest LOWER rank (the same zone when both tasks have a zone;
-    a task without a zone follows the whole previous rank). Equal ranks run in parallel.
-    The overlap is the successor type's default."""
+    follows the tasks of the closest LOWER rank that has a task it may follow — one of the
+    same zone, or one without a zone (a task without a zone follows the whole previous
+    rank). A rank with tasks of other zones only is skipped, so a task of floor 2 is never
+    left without a predecessor because the rank below has work on floor 1 only. Equal ranks
+    run in parallel. The overlap is the successor type's default."""
     chained = []
     for t in tasks:
         wt = types.get(t.get("work_type_id") or "") or {}
@@ -227,14 +254,15 @@ def default_dependencies(tasks: Sequence[Dict[str, Any]],
         by_rank.setdefault(r, []).append((t, wt))
     out: Dict[str, List[Dict[str, Any]]] = {t["id"]: [] for t in tasks}
     for i, r in enumerate(ranks):
-        if i == 0:
-            continue
-        prev = by_rank[ranks[i - 1]]
         for t, wt in by_rank[r]:
             zone = (t.get("zone") or "").strip()
-            preds = [p for p, _pw in prev
-                     if not zone or not (p.get("zone") or "").strip()
-                     or (p.get("zone") or "").strip() == zone]
+            preds: List[Dict[str, Any]] = []
+            for lower in reversed(ranks[:i]):
+                preds = [p for p, _pw in by_rank[lower]
+                         if not zone or not (p.get("zone") or "").strip()
+                         or (p.get("zone") or "").strip() == zone]
+                if preds:
+                    break
             out[t["id"]] = [overlap_dependency(p["id"], wt.get("default_overlap"))
                             for p in preds]
     return out
@@ -247,6 +275,18 @@ class CycleError(ValueError):
     def __init__(self, task_ids: List[str]):
         self.task_ids = task_ids
         super().__init__("dependency cycle: %s" % ", ".join(task_ids))
+
+
+def _finish_guard(dep: Dict[str, Any]) -> bool:
+    """An OVERLAP link (a % overlap, or FS with a negative lag) also keeps the successor from
+    finishing before its predecessor (finish-to-finish, lag 0): a short plaster after a long
+    plumbing job starts in the overlap but ends with it, never before it. A plain SS link
+    set by hand stays a pure SS."""
+    pct = _num(dep.get("overlap_percent"))
+    if pct is not None and pct > 0:
+        return True
+    kind = dep.get("type") if dep.get("type") in DEP_TYPES else "FS"
+    return kind == "FS" and int(dep.get("lag_days") or 0) < 0
 
 
 def _lag(dep: Dict[str, Any], pred_duration: int) -> Tuple[str, int]:
@@ -307,6 +347,8 @@ def compute_cpm(tasks: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
                 continue
             kind, lag = _lag(dep, p["d"])
             es = max(es, p["ef"] + 1 + lag if kind == "FS" else p["es"] + lag)
+            if _finish_guard(dep):
+                es = max(es, p["ef"] - d + 1)     # FF: finish on or after the predecessor
         if pin is not None:
             # a pinned start: never earlier than the links allow (they win), else the pin;
             # a pin may also be BEFORE the project start (a negative index)
@@ -332,6 +374,8 @@ def compute_cpm(tasks: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
                 lf = min(lf, s["ls"] - 1 - lag)
             else:   # SS: this task may start no later than the successor's latest start − lag
                 lf = min(lf, s["ls"] - lag + r["d"] - 1)
+            if _finish_guard(dep):              # FF: finish no later than the successor
+                lf = min(lf, s["lf"])
         r["lf"] = lf
         r["ls"] = lf - r["d"] + 1
     out = {}

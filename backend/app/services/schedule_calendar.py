@@ -137,6 +137,25 @@ def holidays_between(start: date, end: date) -> List[Dict[str, str]]:
             if start <= d <= end]
 
 
+#: the years a schedule date may fall in (a typo such as 9999-12-31 is refused, never a 500)
+MIN_YEAR, MAX_YEAR = 2000, 2100
+#: the holidays the screen gets reach this far around the plan: a bar dragged or stretched
+#: past the plan's finish (or before its start) still skips them
+SCREEN_MARGIN_DAYS = 366
+
+
+def in_range(day: Optional[date]) -> bool:
+    return day is not None and MIN_YEAR <= day.year <= MAX_YEAR
+
+
+def screen_holidays(start: date, finish: date) -> List[Dict[str, str]]:
+    """The holidays for the screen: the plan's range plus :data:`SCREEN_MARGIN_DAYS` on
+    each side, so a drag or a stretch beyond the current finish never counts a holiday as
+    a working day."""
+    pad = timedelta(days=SCREEN_MARGIN_DAYS)
+    return holidays_between(start - pad, finish + pad)
+
+
 def parse_date(value: Optional[str]) -> Optional[date]:
     if value is None:
         return None

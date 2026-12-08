@@ -197,3 +197,76 @@ def test_baseline_has_no_writer_except_create():
                     "find_one_and_update", "find_one_and_delete", "find_one_and_replace"):
         assert "schedule_baselines.%s" % op_name not in src
     assert src.count("schedule_baselines.insert_one") == 1
+
+
+# ═══════════════════════════════════════════════ review fixes (оркестратор, 08.12.2026)
+def test_percent_overlap_never_lets_a_short_successor_finish_first():
+    """ВиК 10 days → Мазилка 1 day with 20 % overlap. As a pure SS link the plaster would
+    start on day 8 and end on day 8, BEFORE the plumbing (day 9). The overlap also keeps
+    finish-to-finish: the plaster ends on day 9, with the plumbing."""
+    r = eng.compute_cpm([T("V", 10), T("M", 1, {"predecessor_id": "V", "overlap_percent": 20})])
+    t = r["tasks"]
+    assert (t["V"]["es"], t["V"]["ef"]) == (0, 9)
+    assert (t["M"]["es"], t["M"]["ef"]) == (9, 9)
+    assert r["finish"] == 9 and t["V"]["critical"] and t["M"]["critical"]
+    # a long successor is untouched by the guard: SS + ceil(10 × 0.8) = 8
+    r2 = eng.compute_cpm([T("V", 10), T("M", 5, {"predecessor_id": "V", "overlap_percent": 20})])
+    assert (r2["tasks"]["M"]["es"], r2["tasks"]["M"]["ef"]) == (8, 12)
+    # an overlap in days (FS −3) too: a 1-day task after a 5-day one ends on day 4, not 2
+    r3 = eng.compute_cpm([T("A", 5), T("B", 1, {"predecessor_id": "A", "lag_days": -3})])
+    assert (r3["tasks"]["B"]["es"], r3["tasks"]["B"]["ef"]) == (4, 4)
+    # a plain SS link set by hand stays a pure SS
+    r4 = eng.compute_cpm([T("A", 5), T("B", 1, {"predecessor_id": "A", "type": "SS",
+                                                 "lag_days": 1})])
+    assert (r4["tasks"]["B"]["es"], r4["tasks"]["B"]["ef"]) == (1, 1)
+    # backward pass: the predecessor's latest finish is bound by the successor's (FF)
+    r5 = eng.compute_cpm([T("V", 10), T("M", 1, {"predecessor_id": "V", "overlap_percent": 20}),
+                          T("X", 12)])
+    assert r5["tasks"]["V"]["lf"] == 11 and r5["tasks"]["V"]["total_float"] == 2
+
+
+def test_zones_search_back_to_the_closest_rank_with_the_same_zone():
+    """Masonry on floor 2, plumbing on floor 1 only, plaster on floor 2: the plaster follows
+    the masonry of floor 2 (the plumbing rank has nothing on floor 2) — it is never left
+    without a predecessor to start on day 0."""
+    types = {t["id"]: t for t in _types()}
+    tasks = [{"id": "m2", "work_type_id": "wt-masonry", "zone": "Ет. 2"},
+             {"id": "v1", "work_type_id": "wt-plumbing", "zone": "Ет. 1"},
+             {"id": "p2", "work_type_id": "wt-plaster", "zone": "Ет. 2"},
+             {"id": "p1", "work_type_id": "wt-plaster", "zone": "Ет. 1"}]
+    deps = eng.default_dependencies(tasks, types)
+    assert [d["predecessor_id"] for d in deps["p2"]] == ["m2"]
+    assert [d["predecessor_id"] for d in deps["p1"]] == ["v1"]       # the closest rank wins
+    assert deps["v1"] == []           # no floor-1 masonry: the first of its zone
+    r = eng.compute_cpm([{"id": t["id"], "duration_days": 3, "pinned_index": None,
+                          "predecessors": deps[t["id"]]} for t in tasks])
+    assert r["tasks"]["p2"]["es"] > 0
+
+
+@pytest.mark.parametrize("raw,qty,status", [
+    (40, 40.0, "ok"), ("12,5", 12.5, "ok"), ("1 234,5", 1234.5, "ok"), ("1.234,5", 1234.5, "ok"),
+    ("1,234.5", 1234.5, "ok"), (0, 0.0, "ok"), (None, None, "missing"), ("", None, "missing"),
+    (-3, None, "invalid"), ("-2,5", None, "invalid"), ("abc", None, "invalid"),
+    (True, None, "invalid"), (float("nan"), None, "invalid")])
+def test_offer_quantity_is_read_or_marked(raw, qty, status):
+    assert eng.line_qty({"qty": raw}) == (qty, status)
+
+
+def test_an_invalid_quantity_gives_no_hours_never_zero_or_negative():
+    for raw in (-10, "abc", None):
+        n = eng.task_numbers({"qty": raw, "labor_hours_per_unit": 0.5}, None, 2)
+        assert (n["planned_hours"], n["duration_days"], n["duration_source"]) == (None, 1, "minimum")
+        assert n["qty_status"] in ("invalid", "missing")
+    n = eng.task_numbers({"qty": "12,5", "labor_hours_per_unit": "2"}, None, 1)
+    assert (n["qty_status"], n["planned_hours"], n["duration_days"]) == ("ok", 25.0, 4)
+    n = eng.task_numbers({"qty": "40", "labor_unit_cost": "6,0"}, {"avg_hourly_rate": 12}, 1)
+    assert (n["norm_source"], n["planned_hours"]) == ("labor_rate", 20.0)
+
+
+def test_screen_holidays_reach_past_the_plan_and_dates_are_bounded():
+    """A bar stretched past the plan's finish must still skip the holidays after it."""
+    days = {h["date"] for h in cal.screen_holidays(date(2026, 12, 1), date(2026, 12, 10))}
+    assert {"2026-12-24", "2027-01-01", "2027-03-03", "2027-05-03"} <= days
+    assert "2026-01-01" in days                            # and before the start
+    assert cal.in_range(date(2026, 12, 14)) and not cal.in_range(date(9999, 12, 31))
+    assert not cal.in_range(date(1999, 12, 31)) and not cal.in_range(None)

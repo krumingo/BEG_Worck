@@ -33,6 +33,16 @@ const NORM_LABEL = {
   missing: "няма норма — 1 ден, въведете ставка или продължителност",
 };
 
+const QTY_LABEL = {
+  missing: "няма количество в офертата — 1 ден",
+  invalid: "невалидно количество в офертата — 1 ден",
+};
+
+/** A bar without real hours: no norm, or an empty / invalid quantity on the offer line. */
+export function lacksHours(task) {
+  return task.norm_source === "missing" || task.qty_status === "missing" || task.qty_status === "invalid";
+}
+
 function typeName(types, id) {
   return types.find((t) => t.id === id)?.name || "—";
 }
@@ -171,7 +181,7 @@ export function GanttChart({ tasks, holidays, zoom, canEdit, onMove, onStretch, 
               onPointerDown={(e) => startDrag(e, t, "move")}>
               <title>{`${t.line?.activity_name || ""}\n${formatBG(t.current_start)} – ${formatBG(t.current_finish)} · ${t.duration_days} р.д.${t.critical ? " · критичен път" : ` · резерв ${t.total_float_days} р.д.`}`}</title>
             </rect>
-            {t.norm_source === "missing" && (
+            {lacksHours(t) && (
               <rect x={x} y={g.y + 7} width={w} height={ROW - 14} rx={4} fill="url(#gantt-missing)" pointerEvents="none" />
             )}
             {canEdit && (
@@ -243,7 +253,7 @@ function TaskEditor({ task, tasks, types, canEdit, onSave, onClose, busy }) {
           <div className="text-sm font-semibold">{task.line?.activity_name || "—"}</div>
           <div className="text-xs text-muted-foreground">
             {task.line?.offer_no} · {task.line?.qty} {task.line?.unit} · {task.planned_hours ?? "—"} ч ·{" "}
-            {NORM_LABEL[task.norm_source] || ""}
+            {QTY_LABEL[task.qty_status] || NORM_LABEL[task.norm_source] || ""}
           </div>
         </div>
         <Button variant="ghost" size="sm" onClick={onClose} aria-label="Затвори"><X className="w-4 h-4" /></Button>
@@ -326,7 +336,7 @@ function TaskEditor({ task, tasks, types, canEdit, onSave, onClose, busy }) {
 }
 
 // ═══════════════════════════════════════════════════════════════════ work types
-function WorkTypesPanel({ types, seeded, canEdit, onSave, onCreate, onClose, busy }) {
+function WorkTypesPanel({ types, seeded, canEdit, moneyHidden, onSave, onCreate, onClose, busy }) {
   const [rows, setRows] = useState([]);
   const [fresh, setFresh] = useState({ name: "", sequence_rank: 50 });
   useEffect(() => {
@@ -339,7 +349,7 @@ function WorkTypesPanel({ types, seeded, canEdit, onSave, onCreate, onClose, bus
     if (r.name !== orig.name) body.name = r.name;
     if (Number(r.sequence_rank) !== orig.sequence_rank) body.sequence_rank = Number(r.sequence_rank);
     const rate = r._rate === "" ? null : Number(r._rate);
-    if (rate !== (orig.avg_hourly_rate ?? null)) body.avg_hourly_rate = rate;
+    if (!moneyHidden && rate !== (orig.avg_hourly_rate ?? null)) body.avg_hourly_rate = rate;
     if (r._kind !== orig.default_overlap?.kind || Number(r._ov) !== Number(orig.default_overlap?.value)) {
       body.default_overlap = { kind: r._kind, value: Number(r._ov) };
     }
@@ -359,6 +369,7 @@ function WorkTypesPanel({ types, seeded, canEdit, onSave, onCreate, onClose, bus
           <div className="text-sm font-semibold">Типове работа</div>
           <div className="text-xs text-muted-foreground">
             Поредност (по-малкото е по-рано), застъпване с предходния и средна ставка €/ч за норма, когато офертата няма часове.
+            {moneyHidden && " Ставките не се показват — нямате достъп до финансови стойности."}
             {!seeded && " Каталогът още е по подразбиране — записва се при първата промяна."}
             {canEdit ? " Промените влизат в графика при „Обнови от офертите“ или „Подреди автоматично“." : " Само собственик/админ променя каталога."}
           </div>
@@ -370,7 +381,7 @@ function WorkTypesPanel({ types, seeded, canEdit, onSave, onCreate, onClose, bus
           <thead className="text-muted-foreground">
             <tr className="text-left">
               <th className="py-1 pr-2">Тип</th><th className="pr-2">Поредност</th><th className="pr-2">Застъпване</th>
-              <th className="pr-2">Ставка €/ч</th><th className="pr-2">Във веригата</th><th className="pr-2">Активен</th><th />
+              {!moneyHidden && <th className="pr-2">Ставка €/ч</th>}<th className="pr-2">Във веригата</th><th className="pr-2">Активен</th><th />
             </tr>
           </thead>
           <tbody>
@@ -384,7 +395,7 @@ function WorkTypesPanel({ types, seeded, canEdit, onSave, onCreate, onClose, bus
                     <option value="percent">%</option><option value="days">дни</option>
                   </select>
                 </td>
-                <td className="pr-2 w-24"><Input className={cell} type="number" min={0} step="0.5" disabled={!canEdit} value={r._rate} placeholder="—" onChange={(e) => set(r.id, "_rate", e.target.value)} /></td>
+                {!moneyHidden && <td className="pr-2 w-24"><Input className={cell} type="number" min={0} step="0.5" disabled={!canEdit} value={r._rate} placeholder="—" data-testid="work-type-rate" onChange={(e) => set(r.id, "_rate", e.target.value)} /></td>}
                 <td className="pr-2 text-center"><input type="checkbox" disabled={!canEdit} checked={!!r.auto_link} onChange={(e) => set(r.id, "auto_link", e.target.checked)} /></td>
                 <td className="pr-2 text-center"><input type="checkbox" disabled={!canEdit} checked={r.is_active !== false} onChange={(e) => set(r.id, "is_active", e.target.checked)} /></td>
                 <td>{canEdit && <Button size="sm" variant="outline" className="h-7 text-xs" disabled={busy} onClick={() => save(r)}>Запиши</Button>}</td>
@@ -551,7 +562,7 @@ export default function ProjectSchedulePage() {
       )}
 
       {showTypes && (
-        <WorkTypesPanel types={types} seeded={data.catalog_seeded} busy={busy}
+        <WorkTypesPanel types={types} seeded={data.catalog_seeded} busy={busy} moneyHidden={!!data.money_hidden}
           canEdit={CATALOG_EDIT_ROLES.includes(user?.role)}
           onClose={() => setShowTypes(false)}
           onSave={(id, body) => send("patch", `/schedule/work-types/${id}`, body, "Типът е записан")}
@@ -591,7 +602,24 @@ export default function ProjectSchedulePage() {
             <span>{plan.task_count} задачи · {plan.total_planned_hours} ч</span>
             <span className="text-red-400">{plan.critical_count} на критичния път</span>
             {plan.norm_missing_count > 0 && <span className="text-amber-400">{plan.norm_missing_count} без норма (щриховани)</span>}
+            {plan.qty_invalid_count > 0 && <span className="text-amber-400" data-testid="qty-invalid">{plan.qty_invalid_count} с липсващо/невалидно количество (щриховани)</span>}
             {inactive > 0 && <span>{inactive} изключени (офертата не е приета)</span>}
+          </div>
+          {plan.norm_missing_count > 0 && (
+            <div className="flex flex-wrap items-center gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-300" data-testid="norm-missing-banner">
+              <span>
+                <b>{plan.norm_missing_count} от {plan.task_count} задачи нямат норма</b> — стоят по 1 ден и са щриховани.
+                Редът на офертата няма часове на единица и нормата не може да се изведе: тя е цена на труда ÷ средна ставка €/ч на типа работа, а за типа няма ставка (или редът няма цена на труда).
+                {!CATALOG_EDIT_ROLES.includes(user?.role) && " Ставките се въвеждат от собственик/админ в „Типове работа“."}
+              </span>
+              {CATALOG_EDIT_ROLES.includes(user?.role) && !data.money_hidden && (
+                <Button size="sm" variant="outline" className="h-7 text-xs" data-testid="open-rates" onClick={() => setShowTypes(true)}>
+                  Въведи ставки по тип работа
+                </Button>
+              )}
+            </div>
+          )}
+          <div className="flex flex-wrap gap-4 text-xs text-muted-foreground">
             {canEdit && (
               <span className="flex items-center gap-1">
                 Начало на обекта:
@@ -619,7 +647,7 @@ export default function ProjectSchedulePage() {
                     style={{ height: ROW }}>
                     <span className={`truncate ${t.critical ? "text-red-400" : ""}`} title={t.line?.activity_name}>{t.line?.activity_name || "—"}</span>
                     <span className="truncate text-muted-foreground">{typeName(types, t.work_type_id)}</span>
-                    <span className="text-right">{t.planned_hours ?? <span className="text-amber-400">?</span>}</span>
+                    <span className="text-right">{t.planned_hours ?? <span className="text-amber-400" title={QTY_LABEL[t.qty_status] || NORM_LABEL.missing}>{QTY_LABEL[t.qty_status] ? "к-во?" : "без норма"}</span>}</span>
                     <span className="text-right">{t.crew_size}</span>
                     <span className="text-right">{formatBG(t.current_start).slice(0, 5)}</span>
                     <span className="text-right">{formatBG(t.current_finish).slice(0, 5)}</span>

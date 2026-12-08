@@ -11,6 +11,13 @@ off — the same answer in every mode):
 * read the catalog: every user of the tenant; write it: Owner / Admin (it is the tenant's
   default for every project).
 
+Money (R20, SEC-02 rule 5): the average €/h of a work type is money — norm × rate is the
+labor price per unit that an offer hides. A caller without ``finance.money_values.read``
+(off/shadow: the legacy finance roles; enforce: the Permission Service) gets both reads
+WITHOUT the rate (:data:`MONEY_KEYS`), without a norm derived from it (``norm_source ==
+labor_rate``) and with ``money_hidden: true``. The schedule never sends
+the offer line's prices at all (``present_task`` / the baseline snapshot carry no price).
+
 Every write needs an ``Idempotency-Key`` (none → 428) and runs in one transaction with its
 canonical AuditEvent (``project_lifecycle.keyed_transaction``). The tenant is the session's
 (``TenantData.for_user``); a project, task or baseline of another tenant is never found (404).
@@ -20,10 +27,11 @@ from __future__ import annotations
 
 from typing import Any, Dict, Optional
 
-from fastapi import APIRouter, Body, Depends, Header
+from fastapi import APIRouter, Body, Depends, Header, Request
 
 from app.db import db
 from app.deps.auth import can_manage_project, can_read_project, get_current_user
+from app.permissions.money_write import money_values_visible, without_keys
 from app.services import project_lifecycle as lifecycle
 from app.services import project_schedule as svc
 from app.tenancy.data_access import TenantData
@@ -31,6 +39,23 @@ from app.tenancy.data_access import TenantData
 router = APIRouter(tags=["Project Schedule"])
 
 CATALOG_WRITE_ROLES = ("Owner", "Admin")
+#: money keys of the schedule's reads — removed for a caller without the finance right
+MONEY_KEYS = frozenset({"avg_hourly_rate", "labor_unit_cost"})
+
+
+async def _money_view(request: Request, user: dict, out: Dict[str, Any]) -> Dict[str, Any]:
+    """R20 / SEC-02 rule 5: the rate only for a caller who may see money values."""
+    if await money_values_visible(request, user):
+        out["money_hidden"] = False
+        return out
+    out = without_keys(out, MONEY_KEYS)
+    # a norm DERIVED from the rate (labor €/unit ÷ €/h) goes too: with the rate known from
+    # anywhere it gives the hidden labor price back; a norm from the offer's hours stays
+    for t in out.get("tasks") or []:
+        if isinstance(t, dict) and t.get("norm_source") == "labor_rate":
+            t.pop("norm_hours_per_unit", None)
+    out["money_hidden"] = True
+    return out
 
 
 def _tenant(user: dict) -> TenantData:
@@ -67,13 +92,14 @@ async def _run(user: dict, key: str, action: str, fingerprint: Dict[str, Any], w
 
 # ═══════════════════════════════════════════════════════════════════════ catalog
 @router.get("/schedule/work-types")
-async def list_work_types(user: dict = Depends(get_current_user)):
+async def list_work_types(request: Request, user: dict = Depends(get_current_user)):
     """The tenant's „Типове работа“; before the first write, the default catalog (not stored,
-    ids ``default:<code>``)."""
+    ids ``default:<code>``). Without the finance right: no average rate."""
     tenant = _tenant(user)
     rows = await svc.list_work_types(tenant)
-    return {"items": rows or svc.virtual_catalog(), "catalog_seeded": bool(rows),
-            "can_edit": user.get("role") in CATALOG_WRITE_ROLES}
+    return await _money_view(request, user, {
+        "items": rows or svc.virtual_catalog(), "catalog_seeded": bool(rows),
+        "can_edit": user.get("role") in CATALOG_WRITE_ROLES})
 
 
 @router.post("/schedule/work-types", status_code=201)
@@ -111,13 +137,15 @@ async def update_work_type(type_id: str, body: Optional[Dict[str, Any]] = Body(N
 
 # ═══════════════════════════════════════════════════════════════════════ schedule
 @router.get("/projects/{project_id}/schedule")
-async def get_schedule(project_id: str, user: dict = Depends(get_current_user)):
+async def get_schedule(project_id: str, request: Request,
+                       user: dict = Depends(get_current_user)):
     """The schedule, its tasks (with the offer line each points to), the catalog, the
-    holidays in its range and its baselines. ``forecast`` is empty (Е3)."""
+    holidays around its range and its baselines. ``forecast`` is empty (Е3). Without the
+    finance right: no average rate of the catalog."""
     await _readable(user, project_id)
     out = await svc.read_schedule(_tenant(user), project_id)
     out["can_edit"] = await can_manage_project(user, project_id)
-    return out
+    return await _money_view(request, user, out)
 
 
 @router.post("/projects/{project_id}/schedule/generate")
@@ -133,9 +161,10 @@ async def generate_schedule(project_id: str, body: Optional[Dict[str, Any]] = Bo
     if "offer_ids" in data and (not isinstance(data["offer_ids"], list) or any(
             not isinstance(x, str) for x in data["offer_ids"]) or len(data["offer_ids"]) > 100):
         raise lifecycle.refuse(400, "INVALID_OFFERS", "offer_ids е списък от id на оферти")
-    if data.get("project_start") is not None and svc.cal.parse_date(
-            data["project_start"] if isinstance(data["project_start"], str) else None) is None:
-        raise lifecycle.refuse(400, "INVALID_DATE", "Невалидна начална дата")
+    if data.get("project_start") is not None and not svc.cal.in_range(svc.cal.parse_date(
+            data["project_start"] if isinstance(data["project_start"], str) else None)):
+        raise lifecycle.refuse(400, "INVALID_DATE", "Невалидна начална дата (години %d–%d)"
+                               % (svc.cal.MIN_YEAR, svc.cal.MAX_YEAR))
     tenant = _tenant(user)
 
     async def work(session):

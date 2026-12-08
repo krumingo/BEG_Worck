@@ -104,3 +104,45 @@ test("a baseline needs a reason", async () => {
   expect([call.method, call.url, call.data.reason]).toEqual(
     ["post", "/projects/p1/schedule/baselines", "договорен график"]);
 });
+
+// ═══════════════════════════════════════════════ review fixes (оркестратор, 08.12.2026)
+test("the rate column is shown only when the server sends money", async () => {
+  const withRate = { ...schedulePayload(true), money_hidden: false,
+    work_types: TYPES.map((t) => ({ ...t, avg_hourly_rate: 15 })) };
+  mockGet(withRate);
+  const { unmount } = render(<ProjectSchedulePage />);
+  fireEvent.click(await screen.findByTestId("toggle-work-types"));
+  expect(screen.getAllByTestId("work-type-rate")).toHaveLength(2);
+  unmount();
+  mockGet({ ...schedulePayload(true), money_hidden: true });
+  render(<ProjectSchedulePage />);
+  fireEvent.click(await screen.findByTestId("toggle-work-types"));
+  expect(screen.queryByTestId("work-type-rate")).not.toBeInTheDocument();
+  expect(screen.getByText(/Ставките не се показват/)).toBeInTheDocument();
+});
+
+test("a task with an invalid quantity is hatched and counted", async () => {
+  const p = schedulePayload(true);
+  p.tasks[1] = { ...p.tasks[1], qty_status: "invalid", planned_hours: null };
+  p.schedule.current_plan.qty_invalid_count = 1;
+  mockGet(p);
+  render(<ProjectSchedulePage />);
+  await screen.findByTestId("gantt-svg");
+  expect(screen.getByTestId("gantt-bar-t2").querySelector('rect[fill="url(#gantt-missing)"]')).toBeTruthy();
+  expect(screen.getByTestId("gantt-bar-t1").querySelector('rect[fill="url(#gantt-missing)"]')).toBeNull();
+  expect(screen.getByTestId("qty-invalid")).toHaveTextContent("1 с липсващо/невалидно количество");
+});
+
+test("tasks without a norm: a clear banner and, for Owner/Admin, the way to the rates", async () => {
+  const p = schedulePayload(true);
+  p.money_hidden = false;
+  p.tasks = p.tasks.map((t) => ({ ...t, norm_source: "missing", planned_hours: null }));
+  p.schedule.current_plan.norm_missing_count = 2;
+  mockGet(p);
+  render(<ProjectSchedulePage />);
+  const banner = await screen.findByTestId("norm-missing-banner");
+  expect(banner).toHaveTextContent("2 от 2 задачи нямат норма");
+  expect(screen.getAllByText("без норма").length).toBe(2);
+  fireEvent.click(screen.getByTestId("open-rates"));
+  expect(screen.getByTestId("work-types-panel")).toBeInTheDocument();
+});
