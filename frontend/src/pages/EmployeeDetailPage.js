@@ -29,6 +29,7 @@ import ImageCropDialog from "@/components/ImageCropDialog";
 import PayslipDialog from "@/components/PayslipDialog";
 import AdminResetPasswordModal from "@/components/AdminResetPasswordModal";
 import { toast } from "sonner";
+import { PENDING_LABEL, dayApproval, hoursByApproval } from "@/lib/calendarPending"; // Р174
 
 // P1-0.3: single source of truth for report status buckets.
 // Header, footer (Reports tab) and summary cards all derive from THIS — no drift.
@@ -646,8 +647,12 @@ export default function EmployeeDetailPage() {
             </div>
             {calendar && (
               <>
-                <div className="text-xs text-muted-foreground mb-1 text-right">
-                  Дни: {calendar.total_present} | Часове: {calendar.total_hours}
+                <div className="text-xs text-muted-foreground mb-1 text-right" data-testid="calendar-totals">
+                  {(() => {
+                    const hb = hoursByApproval(calendar.days); // Р174: approved and waiting apart
+                    return <>Дни: {calendar.total_present} | Часове: <span className="text-emerald-400">{hb.approved} одобрени</span>
+                      {hb.pending > 0 && <> + <span className="text-yellow-400">{hb.pending} чакат</span></>}</>;
+                  })()}
                 </div>
                 <div className="grid grid-cols-7 gap-1">
                   {DAYS_BG.map(d => <div key={d} className="text-center text-[10px] text-muted-foreground font-medium py-1">{d}</div>)}
@@ -659,11 +664,13 @@ export default function EmployeeDetailPage() {
                     const isAbsent = att?.status === "Absent";
                     const isLeave = att?.status === "Leave";
                     const isSick = att?.status === "Sick";
+                    const isPending = dayApproval(d) === "pending"; // Р174
                     return (
-                      <div key={i} className={`h-16 rounded-md border text-xs p-1 ${isPresent ? "border-emerald-500/30 bg-emerald-500/10" : isAbsent ? "border-red-500/30 bg-red-500/10" : isLeave ? "border-blue-500/30 bg-blue-500/10" : isSick ? "border-orange-500/30 bg-orange-500/10" : d ? "border-border bg-muted/20" : "border-transparent"}`}>
-                        <span className={`text-[10px] font-mono ${isPresent ? "text-emerald-400" : isAbsent ? "text-red-400" : isLeave ? "text-blue-400" : isSick ? "text-orange-400" : "text-muted-foreground"}`}>{cell.day}</span>
+                      <div key={i} title={isPending ? PENDING_LABEL : undefined} data-testid={isPending ? `cal-pending-${cell.date}` : undefined}
+                        className={`h-16 rounded-md border text-xs p-1 ${isPending ? "border-dashed border-yellow-400/70 bg-yellow-400/10" : isPresent ? "border-emerald-500/30 bg-emerald-500/10" : isAbsent ? "border-red-500/30 bg-red-500/10" : isLeave ? "border-blue-500/30 bg-blue-500/10" : isSick ? "border-orange-500/30 bg-orange-500/10" : d ? "border-border bg-muted/20" : "border-transparent"}`}>
+                        <span className={`text-[10px] font-mono ${isPending ? "text-yellow-400" : isPresent ? "text-emerald-400" : isAbsent ? "text-red-400" : isLeave ? "text-blue-400" : isSick ? "text-orange-400" : "text-muted-foreground"}`}>{cell.day}</span>
                         {att && <div className="text-[9px] text-muted-foreground truncate">{att.project_code}</div>}
-                        {d?.total_hours > 0 && <div className="text-[9px] font-mono text-amber-400">{d.total_hours}ч</div>}
+                        {d?.total_hours > 0 && <div className="text-[9px] font-mono text-amber-400">{d.total_hours}ч{isPending && <span className="text-yellow-400"> · чака</span>}</div>}
                       </div>
                     );
                   })}
