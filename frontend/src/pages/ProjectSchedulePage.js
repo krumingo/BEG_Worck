@@ -13,7 +13,10 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
-import { ArrowLeft, CalendarDays, Flag, Layers, Plus, RefreshCw, RotateCcw, Save, Shuffle, Wand2, X } from "lucide-react";
+import {
+  ArrowLeft, CalendarDays, Columns3, Flag, Layers, Maximize2, Minimize2, PanelLeftClose, PanelLeftOpen, Plus,
+  RefreshCw, RotateCcw, Save, Shuffle, Wand2, X,
+} from "lucide-react";
 import API from "@/lib/api";
 import { useAuth } from "@/contexts/AuthContext";
 import { newIdempotencyKey } from "@/lib/idempotency";
@@ -573,7 +576,7 @@ export function EditCell({ value, display, type = "text", canEdit, onCommit, tes
         }}
         onKeyDown={(e) => {
           if (e.key === "Enter") commit(e.currentTarget.value);
-          if (e.key === "Escape") { setError(null); setEditing(false); }
+          if (e.key === "Escape") { e.stopPropagation(); setError(null); setEditing(false); }
         }}
         onBlur={(e) => commit(e.currentTarget.value)} />
       {error && <span className="block text-[10px] leading-tight text-red-400" data-testid={`${testid}-error`}>{error}</span>}
@@ -594,31 +597,218 @@ export function readPersonDays(text) {
   return { value: Math.round(n * 100) / 100 };
 }
 
-const COLS = "grid-cols-[2rem_15rem_3.25rem_3.25rem_3.75rem_4.75rem_4.75rem_5.5rem_1.5rem]";
+// ═══════════════════════════════════════════ columns, collapsing, full screen (Р178)
+/** The columns that may be hidden; № and Задача always stay. Widths in rem. */
+export const COLUMNS = [
+  { key: "crew", label: "Хора", rem: 3.25 },
+  { key: "days", label: "Дни", rem: 3.25 },
+  { key: "pdays", label: "Чов.дни", rem: 3.75 },
+  { key: "start", label: "Начало", rem: 4.75 },
+  { key: "finish", label: "Край", rem: 4.75 },
+  { key: "preds", label: "Предх.", rem: 5.5 },
+  { key: "remove", label: "✕", rem: 1.5 },
+];
+const NO_REM = 2;
+const NAME_REM = 15;
+/** The collapsed table: № and Задача only. */
+export const COLLAPSED_REM = 16;
+export const MIN_TABLE_PX = 12 * 16;
+const MAX_TABLE_SHARE = 0.7;
+const DEFAULT_LAYOUT = { collapsed: false, hidden: [], width: null, collapsedWidth: null };
 
-export function ScheduleTable({ tasks, types, canEdit, busy, selectedId, onSelect, onPatch, onRemove, rowRefs }) {
+export function layoutKey(user) {
+  return `grafik.layout.${user?.id || "anon"}`;
+}
+
+/** The layout remembered for this user in this browser; anything broken → the default. */
+export function readLayout(key) {
+  try {
+    const raw = JSON.parse(window.localStorage.getItem(key) || "null");
+    if (!raw || typeof raw !== "object") return DEFAULT_LAYOUT;
+    const known = new Set(COLUMNS.map((c) => c.key));
+    const num = (v) => (Number.isFinite(v) && v >= MIN_TABLE_PX ? v : null);
+    return {
+      collapsed: raw.collapsed === true,
+      hidden: Array.isArray(raw.hidden) ? raw.hidden.filter((k) => known.has(k)) : [],
+      width: num(raw.width),
+      collapsedWidth: num(raw.collapsedWidth),
+    };
+  } catch (e) {
+    return DEFAULT_LAYOUT;
+  }
+}
+
+function writeLayout(key, layout) {
+  try { window.localStorage.setItem(key, JSON.stringify(layout)); } catch (e) { /* private mode: not remembered */ }
+}
+
+/** The columns shown now (in order). */
+export function visibleColumns(layout) {
+  if (layout.collapsed) return [];
+  return COLUMNS.filter((c) => !layout.hidden.includes(c.key));
+}
+
+/** The natural width of the table (rem) for the columns shown: № + Задача + the rest, gaps and padding. */
+export function naturalRem(layout) {
+  if (layout.collapsed) return COLLAPSED_REM;
+  const cols = visibleColumns(layout);
+  return NO_REM + NAME_REM + cols.reduce((a, c) => a + c.rem, 0) + 0.25 * (cols.length + 1) + 1;
+}
+
+/** The table's width as CSS: dragged (px) or natural (rem). */
+export function tableWidth(layout) {
+  const px = layout.collapsed ? layout.collapsedWidth : layout.width;
+  return px ? `${Math.round(px)}px` : `${naturalRem(layout)}rem`;
+}
+
+/** The grid template: № fixed, Задача takes the rest of the (maybe dragged) width, the others fixed. */
+export function gridTemplate(cols) {
+  return [`${NO_REM}rem`, "minmax(6rem,1fr)", ...cols.map((c) => `${c.rem}rem`)].join(" ");
+}
+
+export function useScheduleLayout(user) {
+  const key = layoutKey(user);
+  const [layout, setLayout] = useState(() => readLayout(key));
+  useEffect(() => { setLayout(readLayout(key)); }, [key]);
+  const update = useCallback((patch) => setLayout((cur) => {
+    const next = { ...cur, ...(typeof patch === "function" ? patch(cur) : patch) };
+    writeLayout(key, next);
+    return next;
+  }), [key]);
+  return [layout, update];
+}
+
+/** „Колони“: a check box per column; № and Задача are always shown. Not a portal — works in full screen. */
+export function ColumnsMenu({ layout, onChange }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="relative">
+      <Button variant="outline" size="sm" className="text-xs" onClick={() => setOpen((v) => !v)} data-testid="columns-menu-toggle">
+        <Columns3 className="w-4 h-4 mr-1" />Колони
+      </Button>
+      {open && (
+        <div className="absolute right-0 z-40 mt-1 w-44 rounded-md border border-border bg-card p-2 text-xs shadow-lg" data-testid="columns-menu">
+          <div className="mb-1 text-muted-foreground">№ и Задача са винаги видими</div>
+          {COLUMNS.map((c) => (
+            <label key={c.key} className="flex items-center gap-2 py-0.5">
+              <input type="checkbox" checked={!layout.hidden.includes(c.key)} data-testid={`col-toggle-${c.key}`}
+                onChange={(e) => onChange((cur) => ({
+                  collapsed: false,
+                  hidden: e.target.checked ? cur.hidden.filter((k) => k !== c.key) : [...cur.hidden, c.key],
+                  width: null,
+                }))} />
+              {c.label === "✕" ? "✕ (махане)" : c.label}
+            </label>
+          ))}
+          <div className="mt-1 flex justify-end">
+            <Button variant="ghost" size="sm" className="h-6 text-xs" onClick={() => setOpen(false)}>Затвори</Button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Full screen for the schedule only (Р178): the Fullscreen API on ``ref``; without it a CSS
+ * cover (fixed inset-0). Esc or the same button returns. ``mode``: null | "native" | "css".
+ */
+export function useFullScreen(ref) {
+  const [mode, setMode] = useState(null);
+  useEffect(() => {
+    const onChange = () => {
+      const on = !!ref.current && document.fullscreenElement === ref.current;
+      setMode((m) => (on ? "native" : m === "native" ? null : m));
+    };
+    document.addEventListener("fullscreenchange", onChange);
+    return () => document.removeEventListener("fullscreenchange", onChange);
+  }, [ref]);
+  useEffect(() => {
+    if (mode !== "css") return undefined;
+    const onKey = (e) => { if (e.key === "Escape") setMode(null); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [mode]);
+  const enter = useCallback(async () => {
+    const el = ref.current;
+    if (el && typeof el.requestFullscreen === "function") {
+      try {
+        await el.requestFullscreen();
+        setMode("native");
+        return;
+      } catch (e) { /* refused (e.g. inside a frame): the CSS cover */ }
+    }
+    setMode("css");
+  }, [ref]);
+  const exit = useCallback(async () => {
+    if (mode === "native" && document.fullscreenElement && typeof document.exitFullscreen === "function") {
+      try { await document.exitFullscreen(); } catch (e) { /* already out */ }
+    }
+    setMode(null);
+  }, [mode]);
+  return { mode, enter, exit };
+}
+
+/** The border between the table and the bars: drag it (12rem … 70 % of the width). */
+function TableSplitter({ panelRef, containerRef, onResize }) {
+  const start = (e) => {
+    e.preventDefault();
+    const x0 = e.clientX;
+    const w0 = panelRef.current?.getBoundingClientRect?.().width || 0;
+    const base = w0 > 0 ? w0 : Number.parseFloat(getComputedStyle(panelRef.current).width) || COLLAPSED_REM * 16;
+    const total = containerRef.current?.getBoundingClientRect?.().width || 0;
+    const max = total > 0 ? Math.max(MIN_TABLE_PX, total * MAX_TABLE_SHARE) : Infinity;
+    let last = null;
+    const move = (ev) => {
+      last = Math.min(max, Math.max(MIN_TABLE_PX, base + (ev.clientX - x0)));
+      onResize(last, false);
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      if (last !== null) onResize(last, true);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  };
+  return (
+    <div role="separator" aria-orientation="vertical" title="Влачете, за да смените ширината на таблицата"
+      className="absolute top-0 right-0 h-full w-1.5 cursor-col-resize bg-border/40 hover:bg-sky-500/60 z-20"
+      onPointerDown={start} data-testid="table-splitter" />
+  );
+}
+
+const HEAD_RIGHT = new Set(["crew", "days", "pdays", "start", "finish", "remove"]);
+const HEAD_TITLE = {
+  pdays: "човекодни = дни × хора",
+  preds: "1 = след края на №1; 2НН+3 = 3 дни след началото на №2; 1КН-2 = 2 дни застъпване",
+};
+
+export function ScheduleTable({ tasks, types, canEdit, busy, selectedId, onSelect, onPatch, onRemove, rowRefs,
+  columns = COLUMNS }) {
   const idOf = useMemo(() => Object.fromEntries(tasks.map((t) => [t.row_no, t.id])), [tasks]);
   const noOf = useMemo(() => Object.fromEntries(tasks.map((t) => [t.id, t.row_no])), [tasks]);
   const edit = canEdit && !busy;
   // a request that failed answers null: the cell stays open with a short note
   const send = async (task, body) => ((await onPatch(task, body)) ? null : "Не е записано");
+  const template = gridTemplate(columns);
   return (
     <div data-testid="schedule-table">
-      <div className={`grid ${COLS} gap-x-1 items-end text-[11px] text-muted-foreground px-2 border-b border-border`}
-        style={{ height: HEADER }}>
-        <span className="pb-1">№</span><span className="pb-1">Задача</span><span className="pb-1 text-right">Хора</span>
-        <span className="pb-1 text-right">Дни</span><span className="pb-1 text-right" title="човекодни = дни × хора">Чов.дни</span>
-        <span className="pb-1 text-right">Начало</span><span className="pb-1 text-right">Край</span>
-        <span className="pb-1" title="1 = след края на №1; 2НН+3 = 3 дни след началото на №2; 1КН-2 = 2 дни застъпване">Предх.</span>
-        <span />
+      <div className="grid gap-x-1 items-end text-[11px] text-muted-foreground px-2 border-b border-border"
+        style={{ height: HEADER, gridTemplateColumns: template }}>
+        <span className="pb-1">№</span><span className="pb-1">Задача</span>
+        {columns.map((c) => (
+          <span key={c.key} className={`pb-1 ${HEAD_RIGHT.has(c.key) ? "text-right" : ""}`} title={HEAD_TITLE[c.key]}
+            data-testid={`col-head-${c.key}`}>{c.key === "remove" ? "" : c.label}</span>
+        ))}
       </div>
       {tasks.map((t, i) => {
         const assigned = (t.assignees || []).length > 0;
         return (
           <div key={t.id} ref={(el) => { rowRefs.current[i] = el; }} data-testid={`task-row-${t.id}`}
             onClick={(e) => { if (!e.target.closest("[data-cell-edit]")) onSelect(t.id); }}
-            className={`grid ${COLS} gap-x-1 items-center text-xs px-2 py-1 border-b border-border/40 cursor-pointer ${t.id === selectedId ? "bg-blue-500/10" : ""}`}
-            style={{ minHeight: ROW }}>
+            className={`grid gap-x-1 items-center text-xs px-2 py-1 border-b border-border/40 cursor-pointer ${t.id === selectedId ? "bg-blue-500/10" : ""}`}
+            style={{ minHeight: ROW, gridTemplateColumns: template }}>
             <span className="text-muted-foreground tabular-nums" data-testid={`row-no-${t.id}`}>{t.row_no}</span>
             <span className={`whitespace-normal break-words leading-snug ${t.critical ? "text-red-400" : ""}`}>
               {isManual(t)
@@ -633,46 +823,48 @@ export function ScheduleTable({ tasks, types, canEdit, busy, selectedId, onSelec
               )}
               <span className="block text-[10px] text-muted-foreground">{typeName(types, t.work_type_id)}</span>
             </span>
-            <span className="text-right">
+            {columns.map((c) => ({
+              crew: (<span key="crew" className="text-right">
               {assigned
                 ? <span title={assigneeNames(t)} data-testid={`cell-crew-${t.id}`}>{t.crew_size}</span>
                 : <EditCell value={t.crew_size} inputMode="numeric" canEdit={edit} testid={`cell-crew-${t.id}`}
                     onCommit={(v) => (/^\d{1,3}$/.test(v) && Number(v) >= 1 && Number(v) <= 200
                       ? send(t, { crew_size: Number(v) }) : "Хора: цяло число 1–200")} />}
-            </span>
-            <span className="text-right">
+            </span>),
+              days: (<span key="days" className="text-right">
               <EditCell value={t.duration_days} inputMode="numeric" canEdit={edit} testid={`cell-days-${t.id}`}
                 entered={t.effort_input === "days"} title="работни дни"
                 onCommit={(v) => { const r = readDays(v); return r.error || send(t, { duration_days: r.value }); }} />
-            </span>
-            <span className="text-right">
+            </span>),
+              pdays: (<span key="pdays" className="text-right">
               <EditCell value={t.person_days} inputMode="decimal" canEdit={edit} testid={`cell-pdays-${t.id}`}
                 entered={t.effort_input === "person_days"} title="човекодни = дни × хора"
                 onCommit={(v) => { const r = readPersonDays(v); return r.error || send(t, { person_days: r.value }); }} />
-            </span>
-            <span className="text-right">
+            </span>),
+              start: (<span key="start" className="text-right">
               <EditCell value={t.current_start} display={shortBG(t.current_start)} type="date" canEdit={edit}
                 testid={`cell-start-${t.id}`} entered={!!t.pinned_start}
                 onCommit={(v) => send(t, { pinned_start: v })} />
-            </span>
-            <span className="text-right">
+            </span>),
+              finish: (<span key="finish" className="text-right">
               <EditCell value={t.current_finish} display={shortBG(t.current_finish)} type="date" canEdit={edit}
                 testid={`cell-finish-${t.id}`}
                 onCommit={(v) => (v < t.current_start ? `Краят е преди началото (${shortBG(t.current_start)})`
                   : send(t, { finish_date: v }))} />
-            </span>
-            <span>
+            </span>),
+              preds: (<span key="preds">
               <EditCell value={formatPredecessors(t.predecessors, noOf)} canEdit={edit} testid={`cell-preds-${t.id}`}
                 entered={t.deps_source === "manual"}
                 onCommit={(v) => { const r = parsePredecessors(v, idOf, t.id); return r.error || send(t, { predecessors: r.deps }); }} />
-            </span>
-            <span className="text-right">
+            </span>),
+              remove: (<span key="remove" className="text-right">
               {edit && (
                 <button type="button" data-cell-edit="1" className="text-muted-foreground hover:text-red-400"
                   title="Махни от графика (не се трие — връща се от „Махнати задачи“)"
                   data-testid={`remove-${t.id}`} onClick={(e) => { e.stopPropagation(); onRemove(t); }}>✕</button>
               )}
-            </span>
+            </span>),
+            })[c.key])}
           </div>
         );
       })}
@@ -782,6 +974,13 @@ export default function ProjectSchedulePage() {
   const [baselineReason, setBaselineReason] = useState(null);
   const [showNew, setShowNew] = useState(false);
   const [deadlineDraft, setDeadlineDraft] = useState(null);
+  // Р178: columns / collapsed / width remembered per user; full screen for the schedule only
+  const [layout, setLayout] = useScheduleLayout(user);
+  const [dragWidth, setDragWidth] = useState(null);
+  const workspaceRef = useRef(null);
+  const ganttRef = useRef(null);
+  const panelRef = useRef(null);
+  const full = useFullScreen(workspaceRef);
 
   const load = useCallback(async () => {
     try {
@@ -884,12 +1083,6 @@ export default function ProjectSchedulePage() {
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex rounded-md border border-border overflow-hidden text-xs">
-            {[["days", "Дни"], ["weeks", "Седмици"]].map(([k, label]) => (
-              <button key={k} type="button" onClick={() => setZoom(k)}
-                className={`px-3 py-1.5 ${zoom === k ? "bg-primary text-primary-foreground" : "bg-transparent"}`}>{label}</button>
-            ))}
-          </div>
           <Button variant="outline" size="sm" className="text-xs" onClick={() => setShowTypes((v) => !v)} data-testid="toggle-work-types">
             <Layers className="w-4 h-4 mr-1" />Типове работа
           </Button>
@@ -976,31 +1169,6 @@ export default function ProjectSchedulePage() {
             {plan.qty_invalid_count > 0 && <span className="text-amber-400" data-testid="qty-invalid">{plan.qty_invalid_count} с липсващо/невалидно количество (щриховани)</span>}
             {inactive > 0 && <span>{inactive} изключени (офертата не е приета)</span>}
           </div>
-          <div className="flex flex-wrap items-center gap-2 text-xs" data-testid="deadline-bar">
-            <Flag className="w-4 h-4 text-red-400" />
-            <span className="text-muted-foreground">Краен срок (крайната дата на обекта):</span>
-            {canEdit ? (
-              <>
-                <Input type="date" className="h-7 text-xs w-36" value={deadlineDraft ?? deadline ?? ""}
-                  onChange={(e) => setDeadlineDraft(e.target.value)} data-testid="deadline-input" />
-                {deadlineDraft && deadlineDraft !== deadline && (
-                  <Button size="sm" variant="outline" className="h-7 text-xs" disabled={busy} data-testid="deadline-save"
-                    onClick={async () => {
-                      // one source: the project's own edit, with the project's rights
-                      const ok = await send("put", `/projects/${projectId}`, { end_date: deadlineDraft }, "Крайният срок е сменен");
-                      if (ok) setDeadlineDraft(null);
-                    }}>Запиши срока</Button>
-                )}
-              </>
-            ) : (
-              <b data-testid="deadline-text">{deadline ? formatBG(deadline) : "няма"}</b>
-            )}
-            {plan.deadline_overrun_workdays > 0 && (
-              <span className="rounded-md border border-red-500/50 bg-red-500/10 px-2 py-1 text-red-400 font-semibold" data-testid="deadline-overrun">
-                Планът свършва {shortBG(plan.finish)} — {plan.deadline_overrun_workdays} р.д. след срока
-              </span>
-            )}
-          </div>
           {plan.norm_missing_count > 0 && (
             <div className="flex flex-wrap items-center gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-300" data-testid="norm-missing-banner">
               <span>
@@ -1025,59 +1193,119 @@ export default function ProjectSchedulePage() {
             {data.calendar?.outside_covered_years && <span className="text-amber-400">Извън 2026–2027 празниците не са въведени — само съботи и недели</span>}
           </div>
 
-          {canEdit && (
-            <div className="flex justify-start">
-              <Button size="sm" variant="outline" className="text-xs" disabled={busy} onClick={() => setShowNew((v) => !v)}
-                data-testid="new-task">
-                <Plus className="w-4 h-4 mr-1" />Нова задача
-              </Button>
-            </div>
-          )}
-          {canEdit && showNew && (
-            <NewTaskForm types={types} tasks={tasks} busy={busy} onCreate={createTask} onClose={() => setShowNew(false)} />
-          )}
-
-          <div className="rounded-lg border border-border bg-card overflow-auto max-h-[72vh]" data-testid="gantt">
-            <div className="flex min-w-max items-start">
-              <div className="sticky left-0 z-10 bg-card border-r border-border w-[47rem] shrink-0">
-                <ScheduleTable tasks={tasks} types={types} canEdit={canEdit} busy={busy} selectedId={selectedId}
-                  onSelect={setSelectedId} onPatch={patchTask} onRemove={removeTask} rowRefs={rowRefs} />
-              </div>
-              <div>
-                <GanttChart tasks={tasks} holidays={holidays} zoom={zoom} canEdit={canEdit && !busy}
-                  onMove={onMove} onStretch={onStretch} onSelect={setSelectedId} selectedId={selectedId}
-                  rowHeights={heights} deadline={deadline} />
-              </div>
-            </div>
-          </div>
-          <div className="text-[11px] text-muted-foreground">
-            Синьо — задача, червено — критичен път, щриховано — няма норма. Сиво — съботи и недели, розово — официални празници,
-            червена пунктирана линия — крайният срок.
-            {canEdit && " Кликнете клетка, за да я промените (Enter записва, Esc отказва); синьото число е въведеното — другото се смята. Влачете лентата, за да я преместите, и десния ѝ край, за да я удължите."}
-          </div>
-          {removed.length > 0 && (
-            <details className="rounded-lg border border-border bg-card px-3 py-2 text-xs" data-testid="removed-tasks">
-              <summary className="cursor-pointer text-muted-foreground">Махнати задачи ({removed.length})</summary>
-              <div className="mt-2 space-y-1">
-                {removed.map((t) => (
-                  <div key={t.id} className="flex items-center gap-2" data-testid={`removed-${t.id}`}>
-                    <span className="text-muted-foreground tabular-nums">№{t.row_no}</span>
-                    <span className="flex-1">{taskName(t)}{t.removed_reason ? <span className="text-muted-foreground"> — {t.removed_reason}</span> : null}</span>
-                    {canEdit && (
-                      <Button size="sm" variant="outline" className="h-6 text-xs" disabled={busy}
-                        onClick={() => restoreTask(t)} data-testid={`restore-${t.id}`}>
-                        <RotateCcw className="w-3 h-3 mr-1" />Върни
-                      </Button>
-                    )}
-                  </div>
+          <div ref={workspaceRef} data-testid="schedule-workspace" data-fullscreen={full.mode || "off"}
+            className={full.mode
+              ? `${full.mode === "css" ? "fixed inset-0 z-50" : "h-full w-full"} bg-background p-3 flex flex-col gap-2 overflow-hidden`
+              : "space-y-3"}>
+            <div className="flex flex-wrap items-center gap-2 shrink-0" data-testid="schedule-toolbar">
+              <div className="flex rounded-md border border-border overflow-hidden text-xs">
+                {[["days", "Дни"], ["weeks", "Седмици"]].map(([k, label]) => (
+                  <button key={k} type="button" onClick={() => setZoom(k)}
+                    className={`px-3 py-1.5 ${zoom === k ? "bg-primary text-primary-foreground" : "bg-transparent"}`}>{label}</button>
                 ))}
               </div>
-            </details>
-          )}
-          {selected && (
-            <TaskEditor task={selected} tasks={tasks} types={types} people={data.people} canEdit={canEdit} busy={busy}
-              onClose={() => setSelectedId(null)} onSave={patchTask} />
-          )}
+              {canEdit && (
+                <Button size="sm" variant="outline" className="text-xs" disabled={busy} onClick={() => setShowNew((v) => !v)}
+                  data-testid="new-task">
+                  <Plus className="w-4 h-4 mr-1" />Нова задача
+                </Button>
+              )}
+              <ColumnsMenu layout={layout} onChange={(patch) => { setDragWidth(null); setLayout(patch); }} />
+              <Button size="sm" variant="outline" className="text-xs" data-testid="collapse-table"
+                onClick={() => { setDragWidth(null); setLayout((cur) => ({ collapsed: !cur.collapsed })); }}>
+                {layout.collapsed
+                  ? <><PanelLeftOpen className="w-4 h-4 mr-1" />Покажи колоните</>
+                  : <><PanelLeftClose className="w-4 h-4 mr-1" />Свий таблицата</>}
+              </Button>
+              <Button size="sm" variant="outline" className="text-xs" data-testid="fullscreen-toggle"
+                onClick={() => (full.mode ? full.exit() : full.enter())}>
+                {full.mode
+                  ? <><Minimize2 className="w-4 h-4 mr-1" />Изход от цял екран</>
+                  : <><Maximize2 className="w-4 h-4 mr-1" />Цял екран</>}
+              </Button>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 text-xs" data-testid="deadline-bar">
+              <Flag className="w-4 h-4 text-red-400" />
+              <span className="text-muted-foreground">Краен срок (крайната дата на обекта):</span>
+              {canEdit ? (
+                <>
+                  <Input type="date" className="h-7 text-xs w-36" value={deadlineDraft ?? deadline ?? ""}
+                    onChange={(e) => setDeadlineDraft(e.target.value)} data-testid="deadline-input" />
+                  {deadlineDraft && deadlineDraft !== deadline && (
+                    <Button size="sm" variant="outline" className="h-7 text-xs" disabled={busy} data-testid="deadline-save"
+                      onClick={async () => {
+                        // one source: the project's own edit, with the project's rights
+                        const ok = await send("put", `/projects/${projectId}`, { end_date: deadlineDraft }, "Крайният срок е сменен");
+                        if (ok) setDeadlineDraft(null);
+                      }}>Запиши срока</Button>
+                  )}
+                </>
+              ) : (
+                <b data-testid="deadline-text">{deadline ? formatBG(deadline) : "няма"}</b>
+              )}
+              {plan.deadline_overrun_workdays > 0 && (
+                <span className="rounded-md border border-red-500/50 bg-red-500/10 px-2 py-1 text-red-400 font-semibold" data-testid="deadline-overrun">
+                  Планът свършва {shortBG(plan.finish)} — {plan.deadline_overrun_workdays} р.д. след срока
+                </span>
+              )}
+            </div>
+            {canEdit && showNew && (
+              <NewTaskForm types={types} tasks={tasks} busy={busy} onCreate={createTask} onClose={() => setShowNew(false)} />
+            )}
+
+            <div ref={ganttRef} data-testid="gantt"
+              className={`rounded-lg border border-border bg-card overflow-auto ${full.mode ? "flex-1 min-h-0" : "max-h-[72vh]"}`}>
+              <div className="flex min-w-max items-start">
+                <div ref={panelRef} data-testid="table-panel" style={{ width: dragWidth ? `${dragWidth}px` : tableWidth(layout) }}
+                  className="sticky left-0 z-10 bg-card border-r border-border shrink-0 relative">
+                  <ScheduleTable tasks={tasks} types={types} canEdit={canEdit} busy={busy} selectedId={selectedId}
+                    onSelect={setSelectedId} onPatch={patchTask} onRemove={removeTask} rowRefs={rowRefs}
+                    columns={visibleColumns(layout)} />
+                  <TableSplitter panelRef={panelRef} containerRef={ganttRef}
+                    onResize={(w, done) => {
+                      if (!done) { setDragWidth(w); return; }
+                      setDragWidth(null);
+                      setLayout((cur) => (cur.collapsed ? { collapsedWidth: w } : { width: w }));
+                    }} />
+                </div>
+                <div>
+                  <GanttChart tasks={tasks} holidays={holidays} zoom={zoom} canEdit={canEdit && !busy}
+                    onMove={onMove} onStretch={onStretch} onSelect={setSelectedId} selectedId={selectedId}
+                    rowHeights={heights} deadline={deadline} />
+                </div>
+              </div>
+            </div>
+            <div className="text-[11px] text-muted-foreground">
+              Синьо — задача, червено — критичен път, щриховано — няма норма. Сиво — съботи и недели, розово — официални празници,
+              червена пунктирана линия — крайният срок.
+              {canEdit && " Кликнете клетка, за да я промените (Enter записва, Esc отказва); синьото число е въведеното — другото се смята. Влачете лентата, за да я преместите, и десния ѝ край, за да я удължите."}
+            </div>
+            {removed.length > 0 && (
+              <details className="rounded-lg border border-border bg-card px-3 py-2 text-xs" data-testid="removed-tasks">
+                <summary className="cursor-pointer text-muted-foreground">Махнати задачи ({removed.length})</summary>
+                <div className="mt-2 space-y-1">
+                  {removed.map((t) => (
+                    <div key={t.id} className="flex items-center gap-2" data-testid={`removed-${t.id}`}>
+                      <span className="text-muted-foreground tabular-nums">№{t.row_no}</span>
+                      <span className="flex-1">{taskName(t)}{t.removed_reason ? <span className="text-muted-foreground"> — {t.removed_reason}</span> : null}</span>
+                      {canEdit && (
+                        <Button size="sm" variant="outline" className="h-6 text-xs" disabled={busy}
+                          onClick={() => restoreTask(t)} data-testid={`restore-${t.id}`}>
+                          <RotateCcw className="w-3 h-3 mr-1" />Върни
+                        </Button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </details>
+            )}
+            {selected && (
+              <div className={full.mode ? "shrink-0 max-h-[40vh] overflow-auto" : ""}>
+              <TaskEditor task={selected} tasks={tasks} types={types} people={data.people} canEdit={canEdit} busy={busy}
+                onClose={() => setSelectedId(null)} onSave={patchTask} />
+              </div>
+            )}
+          </div>
         </>
       )}
     </div>

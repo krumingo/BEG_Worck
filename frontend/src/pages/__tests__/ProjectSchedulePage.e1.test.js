@@ -12,7 +12,7 @@ jest.mock("react-router-dom", () => ({ __esModule: true,
   useParams: () => ({ projectId: "p1" }), useNavigate: () => jest.fn() }), { virtual: true });
 jest.mock("@/lib/api", () => ({ __esModule: true,
   default: { get: jest.fn(), post: jest.fn(), patch: jest.fn(), request: jest.fn() } }));
-jest.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ user: { role: "Admin" } }) }));
+jest.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ user: { id: "u-admin", role: "Admin" } }) }));
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn(), info: jest.fn() } }));
 
 const TYPES = [{ id: "wt-m", name: "Зидария", sequence_rank: 30, is_active: true },
@@ -43,7 +43,10 @@ function mockGet(payload) {
     data: url.endsWith("/schedule") ? payload : { id: "p1", code: "01477", name: "Q-Vent" } }));
 }
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => {
+  jest.clearAllMocks();
+  window.localStorage.clear();
+});
 
 test("bars, the critical path and the link arrow are drawn", async () => {
   mockGet(schedulePayload(true));
@@ -379,4 +382,145 @@ test("Р177: a read-only user edits nothing in the table", async () => {
   expect(screen.queryByTestId("cell-days-t1-input")).not.toBeInTheDocument();
   expect(screen.queryByTestId("remove-t1")).not.toBeInTheDocument();
   expect(screen.queryByTestId("new-task")).not.toBeInTheDocument();
+});
+
+
+// ═══════════════════════════════════════════════ Р178: full screen and the columns
+const LAYOUT_KEY = "grafik.layout.u-admin";
+const stored = () => JSON.parse(window.localStorage.getItem(LAYOUT_KEY));
+
+test("Р178: „Колони“ hides one column and shows it again; № and Задача always stay", async () => {
+  mockGet(withNumbers(schedulePayload(true)));
+  render(<ProjectSchedulePage />);
+  await screen.findByTestId("schedule-table");
+  expect(screen.getByTestId("cell-days-t1")).toBeInTheDocument();
+  fireEvent.click(screen.getByTestId("columns-menu-toggle"));
+  expect(screen.getByTestId("columns-menu")).toHaveTextContent("№ и Задача са винаги видими");
+  fireEvent.click(screen.getByTestId("col-toggle-days"));
+  expect(screen.queryByTestId("cell-days-t1")).not.toBeInTheDocument();
+  expect(screen.queryByTestId("col-head-days")).not.toBeInTheDocument();
+  expect(screen.getByTestId("cell-pdays-t1")).toBeInTheDocument();          // the others stay
+  expect(screen.getByTestId("row-no-t1")).toBeInTheDocument();
+  expect(screen.getByTestId("cell-name-t1")).toBeInTheDocument();
+  expect(stored().hidden).toEqual(["days"]);
+  fireEvent.click(screen.getByTestId("col-toggle-days"));
+  expect(screen.getByTestId("cell-days-t1")).toBeInTheDocument();
+  expect(stored().hidden).toEqual([]);
+});
+
+test("Р178: „Свий таблицата“ keeps № and Задача only (~16rem); „Покажи колоните“ brings them back", async () => {
+  mockGet(withNumbers(schedulePayload(true)));
+  render(<ProjectSchedulePage />);
+  await screen.findByTestId("schedule-table");
+  fireEvent.click(screen.getByTestId("collapse-table"));
+  for (const k of ["crew", "days", "pdays", "start", "finish", "preds"]) {
+    expect(screen.queryByTestId(`cell-${k}-t1`)).not.toBeInTheDocument();
+  }
+  expect(screen.queryByTestId("remove-t1")).not.toBeInTheDocument();
+  expect(screen.getByTestId("cell-name-t1")).toBeInTheDocument();
+  expect(screen.getByTestId("table-panel").style.width).toBe("16rem");
+  expect(screen.getByTestId("collapse-table")).toHaveTextContent("Покажи колоните");
+  // the bars stay on the rows
+  expect(screen.getByTestId("gantt-bar-t2").getAttribute("data-y")).toBe("80");
+  fireEvent.click(screen.getByTestId("collapse-table"));
+  expect(screen.getByTestId("cell-days-t1")).toBeInTheDocument();
+  expect(screen.getByTestId("collapse-table")).toHaveTextContent("Свий таблицата");
+});
+
+test("Р178: the choice is remembered per user (localStorage) and read back", async () => {
+  window.localStorage.setItem(LAYOUT_KEY, JSON.stringify({ collapsed: true, hidden: ["preds", "bogus"], width: 640 }));
+  window.localStorage.setItem("grafik.layout.someone-else", JSON.stringify({ collapsed: false }));
+  mockGet(withNumbers(schedulePayload(true)));
+  const { unmount } = render(<ProjectSchedulePage />);
+  await screen.findByTestId("schedule-table");
+  expect(screen.queryByTestId("cell-days-t1")).not.toBeInTheDocument();         // collapsed
+  fireEvent.click(screen.getByTestId("collapse-table"));
+  expect(screen.getByTestId("cell-days-t1")).toBeInTheDocument();
+  expect(screen.queryByTestId("cell-preds-t1")).not.toBeInTheDocument();       // still hidden
+  expect(screen.getByTestId("table-panel").style.width).toBe("640px");          // the dragged width
+  expect(stored()).toEqual({ collapsed: false, hidden: ["preds"], width: 640, collapsedWidth: null });
+  unmount();
+  // broken storage → the default layout, never a crash
+  window.localStorage.setItem(LAYOUT_KEY, "{not json");
+  render(<ProjectSchedulePage />);
+  await screen.findByTestId("schedule-table");
+  expect(screen.getByTestId("cell-preds-t1")).toBeInTheDocument();
+});
+
+test("Р178: the border is dragged — the width is kept within 12rem and remembered", async () => {
+  mockGet(withNumbers(schedulePayload(true)));
+  render(<ProjectSchedulePage />);
+  await screen.findByTestId("schedule-table");
+  if (!window.PointerEvent) window.PointerEvent = window.MouseEvent;
+  const splitter = screen.getByTestId("table-splitter");
+  await act(async () => { fireEvent.pointerDown(splitter, { clientX: 500 }); });
+  await act(async () => { window.dispatchEvent(new MouseEvent("pointermove", { clientX: 100 })); });
+  expect(screen.getByTestId("table-panel").style.width).toBe("192px");          // never below 12rem
+  await act(async () => { window.dispatchEvent(new MouseEvent("pointerup", { clientX: 100 })); });
+  expect(stored().width).toBe(192);
+  expect(screen.getByTestId("table-panel").style.width).toBe("192px");
+});
+
+test("Р178: „Цял екран“ asks the browser for full screen on the schedule only", async () => {
+  const request = jest.fn(function requestFullscreen() {
+    Object.defineProperty(document, "fullscreenElement", { configurable: true, value: this });
+    return Promise.resolve();
+  });
+  const exit = jest.fn(() => {
+    Object.defineProperty(document, "fullscreenElement", { configurable: true, value: null });
+    return Promise.resolve();
+  });
+  window.HTMLElement.prototype.requestFullscreen = request;
+  document.exitFullscreen = exit;
+  mockGet(withNumbers(schedulePayload(true)));
+  render(<ProjectSchedulePage />);
+  await screen.findByTestId("schedule-table");
+  const ws = screen.getByTestId("schedule-workspace");
+  await act(async () => { fireEvent.click(screen.getByTestId("fullscreen-toggle")); });
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(request.mock.instances[0]).toBe(ws);                                   // not the whole page
+  expect(ws.getAttribute("data-fullscreen")).toBe("native");
+  // the buttons, the deadline and the editor live inside the full-screen element
+  expect(ws).toContainElement(screen.getByTestId("fullscreen-toggle"));
+  expect(ws).toContainElement(screen.getByTestId("new-task"));
+  expect(ws).toContainElement(screen.getByTestId("columns-menu-toggle"));
+  expect(ws).toContainElement(screen.getByTestId("deadline-bar"));
+  expect(screen.getByTestId("gantt").className).toContain("flex-1");
+  expect(screen.getByTestId("gantt").className).not.toContain("max-h-[72vh]");
+  fireEvent.click(screen.getByTestId("task-row-t1"));
+  expect(ws).toContainElement(screen.getByTestId("task-editor"));
+  expect(screen.getByTestId("fullscreen-toggle")).toHaveTextContent("Изход от цял екран");
+  // Esc in the browser: it leaves full screen and tells the page
+  await act(async () => {
+    Object.defineProperty(document, "fullscreenElement", { configurable: true, value: null });
+    document.dispatchEvent(new Event("fullscreenchange"));
+  });
+  expect(ws.getAttribute("data-fullscreen")).toBe("off");
+  expect(screen.getByTestId("fullscreen-toggle")).toHaveTextContent("Цял екран");
+  // the same button leaves it too
+  await act(async () => { fireEvent.click(screen.getByTestId("fullscreen-toggle")); });
+  await act(async () => { fireEvent.click(screen.getByTestId("fullscreen-toggle")); });
+  expect(exit).toHaveBeenCalled();
+  expect(ws.getAttribute("data-fullscreen")).toBe("off");
+  delete window.HTMLElement.prototype.requestFullscreen;
+  delete document.exitFullscreen;
+  delete document.fullscreenElement;
+});
+
+test("Р178: without the Fullscreen API — a CSS cover; Esc returns", async () => {
+  expect(window.HTMLElement.prototype.requestFullscreen).toBeUndefined();
+  mockGet(withNumbers(schedulePayload(true)));
+  render(<ProjectSchedulePage />);
+  await screen.findByTestId("schedule-table");
+  const ws = screen.getByTestId("schedule-workspace");
+  await act(async () => { fireEvent.click(screen.getByTestId("fullscreen-toggle")); });
+  expect(ws.getAttribute("data-fullscreen")).toBe("css");
+  expect(ws.className).toContain("fixed inset-0 z-50 bg-background");
+  // Esc inside an open cell only closes the cell
+  fireEvent.click(screen.getByTestId("cell-days-t1"));
+  fireEvent.keyDown(screen.getByTestId("cell-days-t1-input"), { key: "Escape" });
+  expect(ws.getAttribute("data-fullscreen")).toBe("css");
+  await act(async () => { fireEvent.keyDown(window, { key: "Escape" }); });
+  expect(ws.getAttribute("data-fullscreen")).toBe("off");
+  expect(ws.className).not.toContain("fixed");
 });
