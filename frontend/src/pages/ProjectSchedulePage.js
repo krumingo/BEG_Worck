@@ -810,7 +810,7 @@ export function ScheduleTable({ tasks, types, canEdit, busy, selectedId, onSelec
             className={`grid gap-x-1 items-center text-xs px-2 py-1 border-b border-border/40 cursor-pointer ${t.id === selectedId ? "bg-blue-500/10" : ""}`}
             style={{ minHeight: ROW, gridTemplateColumns: template }}>
             <span className="text-muted-foreground tabular-nums" data-testid={`row-no-${t.id}`}>{t.row_no}</span>
-            <span className={`whitespace-normal break-words leading-snug ${t.critical ? "text-red-400" : ""}`}>
+            <span className={`min-w-0 whitespace-normal break-words leading-snug ${t.critical ? "text-red-400" : ""}`}>
               {isManual(t)
                 ? <EditCell value={t.name} canEdit={edit} testid={`cell-name-${t.id}`}
                     onCommit={(v) => (v.length > 200 || !v ? "Името е задължително (до 200 знака)" : send(t, { name: v }))} />
@@ -1257,7 +1257,7 @@ export default function ProjectSchedulePage() {
               className={`rounded-lg border border-border bg-card overflow-auto ${full.mode ? "flex-1 min-h-0" : "max-h-[72vh]"}`}>
               <div className="flex min-w-max items-start">
                 <div ref={panelRef} data-testid="table-panel" style={{ width: dragWidth ? `${dragWidth}px` : tableWidth(layout) }}
-                  className="sticky left-0 z-10 bg-card border-r border-border shrink-0 relative">
+                  className="sticky left-0 z-10 bg-card border-r border-border shrink-0 relative overflow-hidden">
                   <ScheduleTable tasks={tasks} types={types} canEdit={canEdit} busy={busy} selectedId={selectedId}
                     onSelect={setSelectedId} onPatch={patchTask} onRemove={removeTask} rowRefs={rowRefs}
                     columns={visibleColumns(layout)} />

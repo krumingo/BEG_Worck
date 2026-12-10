@@ -461,6 +461,16 @@ test("Р178: the border is dragged — the width is kept within 12rem and rememb
   expect(screen.getByTestId("table-panel").style.width).toBe("192px");
 });
 
+test("Р178 (Крум 10.12): a narrowed table clips its text — the bars are never painted over", async () => {
+  mockGet(withNumbers(schedulePayload(true)));
+  render(<ProjectSchedulePage />);
+  await screen.findByTestId("schedule-table");
+  // the panel cuts off whatever does not fit its (dragged) width, instead of spilling onto the bars
+  expect(screen.getByTestId("table-panel").className).toMatch(/\boverflow-hidden\b/);
+  // the task name may shrink with its column and wraps inside it
+  expect(screen.getByTestId("cell-name-t1").parentElement.className).toMatch(/\bmin-w-0\b/);
+});
+
 test("Р178: „Цял екран“ asks the browser for full screen on the schedule only", async () => {
   const request = jest.fn(function requestFullscreen() {
     Object.defineProperty(document, "fullscreenElement", { configurable: true, value: this });
