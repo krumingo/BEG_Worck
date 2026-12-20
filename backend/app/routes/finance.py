@@ -354,13 +354,13 @@ async def get_next_invoice_no(tenant: TenantData, direction: str) -> str:
     return candidate
 
 
-async def validate_invoice_no_unique(tenant: TenantData, invoice_no: str, exclude_id: str = None) -> bool:
-    """Check if invoice number is unique within organization"""
-    query = {"invoice_no": invoice_no}
-    if exclude_id:
-        query["id"] = {"$ne": exclude_id}
-    existing = await tenant.invoices.find_one(query)
-    return existing is None
+async def refuse_duplicate_invoice_no(tenant: TenantData, candidate: dict, exclude_id: str = None) -> None:
+    """Р166 (1) / Р53(1): 409 when ``candidate`` (the invoice as it will be stored) takes a
+    number that is already used — an incoming invoice by the SAME supplier, an outgoing one
+    in our own series. One rule for create and edit (``invoice_number_uniqueness``)."""
+    from app.services.invoice_number_uniqueness import duplicate_message, find_duplicate
+    if await find_duplicate(tenant, candidate, exclude_id=exclude_id):
+        raise HTTPException(status_code=409, detail=duplicate_message(candidate))
 
 
 async def get_safe_starting_number(tenant: TenantData, direction: str, requested_start: int) -> int:
@@ -910,16 +910,19 @@ async def create_invoice(data: InvoiceCreate, user: dict = Depends(require_m5)):
 
     # Generate or validate invoice number
     invoice_no = data.invoice_no
+    # Р166: the ЕИК is the supplier's identity in the uniqueness rule — stored without spaces
+    counterparty_eik = data.counterparty_eik.strip() if isinstance(data.counterparty_eik, str) else data.counterparty_eik
     if not invoice_no or invoice_no.strip() == "":
         # Auto-generate number
         invoice_no = await get_next_invoice_no(_tenant(user), data.direction)
         if not invoice_no:
             raise HTTPException(status_code=400, detail="Номерът на фактурата е задължителен")
     else:
-        # Check uniqueness for provided number
-        if not await validate_invoice_no_unique(_tenant(user), invoice_no):
-            raise HTTPException(status_code=400, detail=f"Фактура с номер {invoice_no} вече съществува")
-    
+        # Р166 (1): incoming — unique per supplier; outgoing — unique in our series (409)
+        await refuse_duplicate_invoice_no(_tenant(user), {
+            "direction": data.direction, "invoice_no": invoice_no,
+            "counterparty_eik": counterparty_eik, "counterparty_name": data.counterparty_name})
+
     now = datetime.now(timezone.utc).isoformat()
     
     # Process lines
@@ -948,7 +951,7 @@ async def create_invoice(data: InvoiceCreate, user: dict = Depends(require_m5)):
         "status": "Draft",
         "project_id": data.project_id,
         "counterparty_name": data.counterparty_name,
-        "counterparty_eik": data.counterparty_eik,
+        "counterparty_eik": counterparty_eik,
         "counterparty_vat_no": data.counterparty_vat_no,
         "counterparty_address": data.counterparty_address,
         "counterparty_mol": data.counterparty_mol,
@@ -986,7 +989,14 @@ async def create_invoice(data: InvoiceCreate, user: dict = Depends(require_m5)):
                                           session=session,
                                           reason="Р45: заглавната дестинация е записана на реда")
         await refresh_invoice_dq(tenant, invoice["id"], actor=user, session=session)
-    await run_transaction(tenant, _create)
+    from app.services.invoice_number_uniqueness import duplicate_message, is_duplicate_key_error
+    try:
+        await run_transaction(tenant, _create)
+    except Exception as exc:
+        # Р166: a concurrent create took the number first (the unique index) → 409, not 500
+        if is_duplicate_key_error(exc):
+            raise HTTPException(status_code=409, detail=duplicate_message(invoice))
+        raise
     await log_audit(user["org_id"], user["id"], user["email"], "invoice_created", "invoice", invoice["id"],
                     {"invoice_no": data.invoice_no, "direction": data.direction})
     
@@ -1068,17 +1078,15 @@ async def update_invoice(invoice_id: str, data: InvoiceUpdate, user: dict = Depe
     if not vat_check["valid"]:
         raise HTTPException(status_code=400, detail=vat_check["message"])
 
-    # Check invoice_no uniqueness if changed
-    if data.invoice_no and data.invoice_no != invoice["invoice_no"]:
-        existing = await tenant.invoices.find_one({
-            "direction": invoice["direction"],
-            "invoice_no": data.invoice_no,
-            "id": {"$ne": invoice_id},
-        })
-        if existing:
-            raise HTTPException(status_code=400, detail="Invoice number already exists")
-    
     update = {k: v for k, v in data.model_dump().items() if v is not None}
+    if isinstance(update.get("counterparty_eik"), str):
+        update["counterparty_eik"] = update["counterparty_eik"].strip()   # Р166: as on create
+    # Р166 (1): the SAME rule as create, on the invoice as it will be after this edit — checked
+    # when the number or the supplier changes (409)
+    if any(f in update and update[f] != invoice.get(f) for f in
+           ("invoice_no", "counterparty_eik", "supplier_counterparty_id", "counterparty_name")):
+        await refuse_duplicate_invoice_no(tenant, {**invoice, **update}, exclude_id=invoice_id)
+
     update["updated_at"] = datetime.now(timezone.utc).isoformat()
     version_id = str(uuid.uuid4())
 
@@ -1123,9 +1131,16 @@ async def update_invoice(invoice_id: str, data: InvoiceUpdate, user: dict = Depe
             await update_invoice_status(tenant, invoice_id, session=session)
         await _stamp_and_refresh(tenant, user, invoice_id, session)
     from app.audit.store import ensure_chain_index
+    from app.services.invoice_number_uniqueness import duplicate_message, is_duplicate_key_error
     await ensure_chain_index(tenant._db)
-    await run_transaction(tenant, _body)
-    
+    try:
+        await run_transaction(tenant, _body)
+    except Exception as exc:
+        # Р166: the unique index refused the edited number (a concurrent write) → 409
+        if is_duplicate_key_error(exc):
+            raise HTTPException(status_code=409, detail=duplicate_message({**invoice, **update}))
+        raise
+
     return await tenant.invoices.get(invoice_id, {"_id": 0})
 
 

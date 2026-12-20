@@ -13,7 +13,6 @@
 | app/routes/finance.py:get_invoice_settings | (helper) | invoice_settings | insert_one(settings) | TenantData org_id (session) | scoped@base | SAFE |
 | app/routes/finance.py:get_next_invoice_no | (helper) | invoices | find_one(invoice_no) | TenantData org_id (session) | scoped@base | SAFE |
 | app/routes/finance.py:get_next_invoice_no | (helper) | invoices | find(invoice_no) | TenantData org_id (session) | scoped@base | SAFE |
-| app/routes/finance.py:validate_invoice_no_unique | (helper) | invoices | find_one(query) | TenantData org_id (session) | BARE@base | FIXED |
 | app/routes/finance.py:get_safe_starting_number | (helper) | invoices | find_one(direction, invoice_no) | TenantData org_id (session) | scoped@base | SAFE |
 | app/routes/finance.py:get_settings | GET /finance/invoice-settings | invoices | find_one(direction) | TenantData org_id (session) | scoped@base | SAFE |
 | app/routes/finance.py:update_settings | PUT /finance/invoice-settings | invoice_settings | update_one((tenant only)) | TenantData org_id (session) | scoped@base | SAFE |
@@ -45,7 +44,6 @@
 | app/routes/finance.py:get_invoice | GET /finance/invoices/{invoice_id} | payment_allocations | find(active_allocations({'invoice_id': invoic) | TenantData org_id (session) | BARE@base | FIXED |
 | app/routes/finance.py:list_invoice_versions | GET /finance/invoices/{invoice_id}/versions | invoice_versions | find(invoice_id) | TenantData org_id (session) | scoped@base | SAFE |
 | app/routes/finance.py:update_invoice | PUT /finance/invoices/{invoice_id} | invoices | get(id = invoice_id) | TenantData org_id (session) | BARE@base | FIXED |
-| app/routes/finance.py:update_invoice | PUT /finance/invoices/{invoice_id} | invoices | find_one(direction, invoice_no, id) | TenantData org_id (session) | BARE@base | FIXED |
 | app/routes/finance.py:update_invoice | PUT /finance/invoices/{invoice_id} | invoices | update_one(id) | TenantData org_id (session) | BARE@base | FIXED |
 | app/routes/finance.py:update_invoice | PUT /finance/invoices/{invoice_id} | invoice_versions | count(invoice_id) | TenantData org_id (session) | BARE@base | FIXED |
 | app/routes/finance.py:update_invoice | PUT /finance/invoices/{invoice_id} | invoice_versions | insert_one(id, invoice_id, version_no, snapshot, edited_by, edited_by_n) | TenantData org_id (session) | BARE@base | FIXED |
@@ -418,4 +416,4 @@
 | app/routes/warehouses.py:dev_reset_warehouses | POST /dev/reset-warehouses | warehouses | delete_one(id) | TenantData org_id (session) | scoped@base | SAFE |
 | app/routes/warehouses.py:dev_reset_warehouses | POST /dev/reset-warehouses | warehouses | find((tenant only)) | TenantData org_id (session) | scoped@base | SAFE |
 
-Totals: 417 accesses — FIXED 130, SAFE 287
+Totals: 415 accesses — FIXED 128, SAFE 287

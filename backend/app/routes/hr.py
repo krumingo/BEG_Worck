@@ -667,10 +667,11 @@ async def get_employee_dashboard(user_id: str, request: Request, user: dict = De
     # Recent attendance (last 30 days)
     from datetime import timedelta
     cutoff_30 = (datetime.now(timezone.utc) - timedelta(days=30)).strftime("%Y-%m-%d")
+    # Р166 / FLOW-013: one entry per OBJECT and day — not capped at ~2 per day
     attendance = await tenant.attendance_entries.find(
         {"org_id": org_id, "user_id": user_id, "date": {"$gte": cutoff_30}},
         {"_id": 0}
-    ).sort("date", -1).to_list(60)
+    ).sort("date", -1).to_list(None)
     
     # Enrich attendance with project names
     for att in attendance:
@@ -840,10 +841,11 @@ async def get_employee_calendar(user_id: str, request: Request, month: str = Non
     else:
         date_to = f"{y}-{m+1:02d}-01"
     
+    # Р166 / FLOW-013: one entry per OBJECT and day — a month may hold more than 31
     attendance = await tenant.attendance_entries.find(
         {"org_id": org_id, "user_id": user_id, "date": {"$gte": date_from, "$lt": date_to}},
         {"_id": 0}
-    ).to_list(31)
+    ).sort([("date", 1), ("marked_at", 1)]).to_list(None)
     
     # Enrich with project info
     for att in attendance:
@@ -883,11 +885,25 @@ async def get_employee_calendar(user_id: str, request: Request, month: str = Non
     days = {}
 
     # Step A: attendance entries → days[d].attendance
+    # Р166 / FLOW-013: a day may hold one entry per OBJECT — the day keeps every one
+    # (``attendance_entries``); ``attendance`` is the day's summary: Present / Late when any
+    # entry says so (else the first entry's status) and every object's code.
     for att in attendance:
         d = att["date"]
         if d not in days:
             days[d] = {"date": d, "attendance": None, "work_reports": [], "daily_report": None, "total_hours": 0, "reports": [], "normal_hours": 0, "overtime_hours": 0, "report_count": 0}
-        days[d]["attendance"] = {"status": att["status"], "project_code": att.get("project_code", "")}
+        days[d].setdefault("attendance_entries", []).append(
+            {"status": att["status"], "project_id": att.get("project_id"),
+             "project_code": att.get("project_code", "")})
+    for d_obj in days.values():
+        day_entries = d_obj.get("attendance_entries") or []
+        if not day_entries:
+            continue
+        statuses = [e["status"] for e in day_entries]
+        status = next((s for s in ("Present", "Late") if s in statuses), statuses[0])
+        codes = [e["project_code"] for e in day_entries if e.get("project_code")]
+        d_obj["attendance"] = {"status": status,
+                               "project_code": ", ".join(dict.fromkeys(codes))}
 
     # Step B: unified reports → days[d].reports[] + legacy work_reports[] + total_hours
     for ln in raw_lines:
