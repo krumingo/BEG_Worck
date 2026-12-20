@@ -206,6 +206,11 @@ def test_same_bytes_from_another_person_and_record_reuse_the_file(monkeypatch, b
         assert [(x["type"], x["id"], x["project_id"]) for x in row["relations"]] == [("project", P, P)]
         g = await c.get("/api/media/" + a["id"], headers=headers("tech2"))
         assert g.status_code == 200, g.text
+        # FLOW-029 §Права: the second uploader reads the file but never archives the first one's
+        r = await c.post("/api/media/%s/archive" % a["id"], headers=headers("tech2", key()),
+                         json={"reason": "моя е"})
+        assert r.status_code == 403, r.text
+        assert (await op.media_files.find_one({"id": a["id"]}))["status"] == "uploaded"
     run(monkeypatch, backend, tmp_path, scenario)
 
 

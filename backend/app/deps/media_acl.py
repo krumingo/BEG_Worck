@@ -248,14 +248,18 @@ async def check_media_access(user: dict, media: dict, action: str = "meta") -> t
     if media_registry.is_archived(media):
         return False, "Media is archived"
 
-    # Rule 4a: Owner always has access to their own media (RC90 WP-10: also whoever
-    # uploaded the same bytes - they hold the file already)
-    if user_id in media_registry.uploaders(media):
+    # Rule 4a: Owner always has access to their own media
+    if owner_user_id == user_id:
         return True, None
 
-    # Rule 4b: Delete action requires ownership or admin
+    # Rule 4b: Delete (archive) action requires ownership or admin - a second uploader of
+    # the same bytes never archives the first uploader's file (FLOW-029 §Права)
     if action == "delete":
         return False, "Only owner or admin can delete media"
+
+    # RC90 WP-10: whoever uploaded the same bytes reads the file - they hold it already
+    if user_id in media_registry.uploaders(media):
+        return True, None
 
     # Rule 4c/4d (RC90 WP-10): any active link the user can reach
     relations = media_registry.active_relations(media)
