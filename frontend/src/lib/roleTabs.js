@@ -20,14 +20,15 @@
  *   replace — the role's whole set becomes this list;
  *   remove  — drop the tabs with these paths;
  *   add     — append (a tab whose path is already there replaces it in place).
- * A Tab is { to, icon, labelKey } (the bar sets data-testid="tab-<last part of labelKey>"): `to` must be a route in App.js, `labelKey` an
- * i18n key in the package's own frontend/src/i18n/parts/wp-NN.{bg,en}.json. Keep at most
- * 5 tabs — the bar has room for 5.
+ * A Tab is { to, icon, labelKey, end? }: `to` must be a route in App.js (the path "/profile"
+ * opens the profile sheet), `labelKey` an i18n key in the package's own
+ * frontend/src/i18n/parts/wp-NN.{bg,en}.json, `end: true` = active on the exact path only.
+ * The bar sets data-testid="tab-<second part of labelKey>". At most 5 tabs fit the bar.
  *
  * Each package writes ONLY inside its own block below (same rule as docs/ops/RC90_ANCHORS.md);
  * src/lib/__tests__/roleTabs.test.js checks the blocks, the rule shapes and the 5-tab limit.
  */
-import { Sun, ClipboardPen, Clock, Wrench } from "lucide-react";
+import { Sun, ClipboardPen, Clock, Wrench, User } from "lucide-react";
 
 // === RC90 WP-01 ROLE_TABS BEGIN ===
 // The Worker (Работник, FLOW-002 К6): own day, own report, own hours, own tools. Today these
@@ -36,13 +37,15 @@ import { Sun, ClipboardPen, Clock, Wrench } from "lucide-react";
 //   Отчет       /tech         (the field report screen)
 //   Часове      /tech/my-money (MyMoneyPage → hours only for a field role, Р182)
 //   Инструменти /tech/tools   (MyToolsPage)
+//   Профил      /profile      (the profile sheet: password, logout — kept from the old set)
 const WP01 = {
   Worker: {
     replace: [
       { to: "/my-day", icon: Sun, labelKey: "nav.portalToday" },
-      { to: "/tech", icon: ClipboardPen, labelKey: "nav.portalReport" },
+      { to: "/tech", icon: ClipboardPen, labelKey: "nav.portalReport", end: true },
       { to: "/tech/my-money", icon: Clock, labelKey: "nav.portalHours" },
       { to: "/tech/tools", icon: Wrench, labelKey: "nav.portalTools" },
+      { to: "/profile", icon: User, labelKey: "nav.profile" },   // the profile sheet (logout)
     ],
   },
 };

@@ -44,7 +44,8 @@ async def mark_test_firm(db, org_id, *, actor_id="script:create_company", now=No
     from datetime import timedelta
     from app.constants import MODULES
     from app.utils.audit import log_audit
-    org = await db.organizations.find_one({"id": org_id}, {"_id": 0, "id": 1, "name": 1})
+    from app.tenancy.data_access import TenantData
+    org = await TenantData.for_resolved_org(db, org_id).own_organization({"_id": 0, "id": 1, "name": 1})
     if not org:
         raise ValueError(f"organization {org_id!r} not found")
     now_dt = now or datetime.now(timezone.utc)

@@ -365,7 +365,8 @@ export default function DashboardLayout({ children }) {
     ...(user?.role === "Technician" ? [MATERIAL_MATCHING_NAV_ITEM] : []),
   ];
 
-  const isTabActive = (tabPath) => tabPath === "/" ? location.pathname === "/" : location.pathname.startsWith(tabPath);
+  // RC90 WP-01: a tab with `end: true` (lib/roleTabs.js) is active on its exact path only.
+  const isTabActive = (tabPath, end = false) => (tabPath === "/" || end) ? location.pathname === tabPath : location.pathname.startsWith(tabPath);
 
   // Build effective groups for admin (add platform admin children to settings)
   // SEC-02 (R20): finance menus only for Owner/Admin/Accountant (lib/financeAccess.js).
@@ -561,7 +562,7 @@ export default function DashboardLayout({ children }) {
       {/* MOBILE BOTTOM TABS */}
       <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 h-16 bg-card border-t border-border flex items-center justify-around px-2" data-testid="mobile-bottom-tabs">
         {visibleMobileTabs.map((tab) => {
-          const isActive = tab.to === "/profile" ? isProfileRoute : isTabActive(tab.to);
+          const isActive = tab.to === "/profile" ? isProfileRoute : isTabActive(tab.to, tab.end);
           if (tab.to === "/profile") {
             return (
               <Sheet key={tab.to} open={profileSheetOpen} onOpenChange={setProfileSheetOpen}>
