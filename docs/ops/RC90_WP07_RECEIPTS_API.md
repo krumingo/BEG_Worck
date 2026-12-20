@@ -1,6 +1,6 @@
 # RC90 WP-07 — бонове от снимка и подотчетни пари (API за WP-08)
 
-Канон: Р59, Р123, Р194, Р196, Р197, Р198; В5, В8, В11 (MASTER_PLAN_90 част В); FLOW-006, FLOW-020.
+Канон: Р59, Р123, Р194, Р196, Р197, Р198, Р202; В5, В8, В11 (MASTER_PLAN_90 част В); FLOW-006, FLOW-020.
 Код: `backend/app/routes/receipts.py`, `backend/app/services/receipts.py`, `backend/app/services/accountable.py`.
 Тестове: `backend/tests/test_wp07_01_receipts_flow.py`.
 
@@ -40,7 +40,11 @@
 | POST | `/api/receipts/{id}/return` | офис | `{reason}` — вижда се при човека |
 | POST | `/api/receipts/{id}/reject` | офис | `{reason}` — Draft фактурата → Cancelled |
 
-Ред (`lines[]`): `id`, `description`, `unit`, `qty`, `unit_price` (без ДДС), `vat_percent`, `line_kind` (material/consumable/tool/machine — само офисът), `allocations[]` (`{type: project / company_asset / vehicle, ref_id, qty}`), `split_projects` (поравно, стотинките остават на последния), `request_id`.
+Ред (`lines[]`): `id`, `description`, `unit`, `qty`, `unit_price` (без ДДС), `vat_percent`, `line_kind` (material/consumable/tool/machine — само офисът), `allocations[]` (`{type: project / company_asset / vehicle, ref_id, qty}`), `split_projects` (поравно, стотинките остават на последния), `request_id`, `holder_user_id`.
+
+Инструмент / машина (Р197(3)): разпределението винаги е `{type: company_asset, ref_id: "company"}` (🏢 Фирма — имущество, не разход по обекта); `holder_user_id` е купувачът, освен ако офисът не посочи друг човек от фирмата. При човека редът е заключен. Картата в „Инструменти“ и отговорността („Прието“, FLOW-011) са на WP-11.
+
+Касов бон (Р59 + Р202 „Без граница“): касов бон от магазин или бензиностанция без контрагент се приема при всяка сума, но със снимка; фактура иска доставчик. `organizations.small_receipt_limit_eur` е незадължителен таван на фирмата, по подразбиране изключен.
 
 ## Подотчетни пари
 
@@ -62,8 +66,8 @@
 
 - `ocr_invoice_intake`: `flow`, `doc_kind`, `doc_subkind`, `document_type`, `paid_with`, `buyer_user_id`, `buyer_role`, `supplier_eik`, `receipt_no`, `receipt_date`, `due_date`, `vehicle_id`, `account_id`, `unreadable`, `office_entered`, `lines[]`, `totals`, `history[]`, `submitted_at/by`, `return_reason`, `rejection_reason`, `decided_by/at`, `payment_id`, `payment_approval_id`, `approval_rule`, `settlement_id`, `settled_at/by`, `rule`.
 - `invoices`: `source_intake_id`, `document_type`, `paid_with`, `buyer_user_id`, `doc_kind`, `doc_subkind`, `rc90_flow`, `approved_by/at`, `approval_key`.
-- `invoice_lines`: `line_kind`, `request_id`, `source_intake_id`; нови `allocations[].type`: `company_asset`, `vehicle`.
+- `invoice_lines`: `line_kind`, `request_id`, `source_intake_id`, `holder_user_id`; нови `allocations[].type`: `company_asset`, `vehicle`.
 - `invoice_line_site_checks`: изходи `partial` (+`qty_present`), `office_confirmed`, `self_confirmed`; `dest_type`, `dest_ref_id`, `source`.
 - `financial_accounts`: `kind = "accountable"`, `holder_user_id`, `handovers[]`, `settlements[]`, `created_by`.
 - `finance_payments`: `accountable_kind` (issue / reimburse / return / receipt), `accountable_holder`, `paid_with`, `receipt_id`, `buyer_user_id`.
-- `organizations.small_receipt_limit_eur` (настройка, по подразбиране 500 €) — Р59.
+- `organizations.small_receipt_limit_eur` (незадължителен таван; по подразбиране изключен — Р202).

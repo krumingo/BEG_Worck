@@ -72,9 +72,10 @@ DEST_TYPES = ("project", "company_asset", "vehicle")
 FINANCE_ROLES = ("Owner", "Admin", "Accountant")
 TECHNICIAN_ROLES = ("SiteManager", "Technician")
 
-#: Р59 — a cash receipt without a counterparty only for small expenses. The amount is a
-#: setting of the firm (``organizations.small_receipt_limit_eur``); default below.
-SMALL_RECEIPT_LIMIT_DEFAULT = 500.0
+#: Р59 + Р202 („Без граница“): a shop / fuel cash receipt without a counterparty is taken
+#: at ANY amount; a payment to a firm or a person needs a counterparty. The firm MAY set a
+#: cap (``organizations.small_receipt_limit_eur``, a positive number); not set = no cap.
+SMALL_RECEIPT_LIMIT_DEFAULT = None
 SMALL_RECEIPT_SETTING = "small_receipt_limit_eur"
 
 RULE = "RC90_WP07_R194_R196_R198"
@@ -207,11 +208,15 @@ def normalize_line(raw: Any, index: int, *, existing: Optional[dict], office: bo
         if not isinstance(refs, list) or not all(isinstance(r, str) and r for r in refs):
             raise refuse(422, "SPLIT_PROJECTS", "Списък с обекти", field=field + ".split_projects")
         allocs = split_equally(qty, refs)
+    holder = None
     if kind in ASSET_LINE_KINDS:
-        # Р197(3): 🏢 Фирма — имущество, written on the person who bought it (Р198
-        # „инструментите са на човека“); a field user cannot move it to a project.
-        if not office or not allocs or any(a["type"] != "company_asset" for a in allocs):
-            allocs = [{"type": "company_asset", "ref_id": buyer_id, "qty": qty, "note": None}]
+        # Р197(3): 🏢 Фирма — имущество, never project cost; locked for a field user. The
+        # holder (Р194(4)) is the buyer unless the office names another person. The tool
+        # card itself and the person's responsibility are WP-11 (FLOW-011 „Прието“).
+        allocs = [{"type": "company_asset", "ref_id": "company", "qty": qty, "note": None}]
+        holder = (existing or {}).get("holder_user_id") or buyer_id
+        if office and raw.get("holder_user_id") is not None:
+            holder = _text(raw.get("holder_user_id"), field=field + ".holder_user_id", max_len=100)
     if not allocs:
         if doc_kind in (DOC_FUEL, DOC_VEHICLE) and vehicle_id:
             allocs = [{"type": "vehicle", "ref_id": vehicle_id, "qty": qty, "note": None}]
@@ -224,7 +229,7 @@ def normalize_line(raw: Any, index: int, *, existing: Optional[dict], office: bo
     request_id = _text(raw.get("request_id"), field=field + ".request_id", max_len=100)
     return {"id": line_id, "description": description, "unit": _text(raw.get("unit"), field=field + ".unit", max_len=20),
             "qty": qty, "unit_price": unit_price, "vat_percent": vat, "line_kind": kind,
-            "allocations": allocs, "request_id": request_id,
+            "allocations": allocs, "request_id": request_id, "holder_user_id": holder,
             "confidence": (existing or {}).get("confidence", raw.get("confidence"))
             if isinstance(raw.get("confidence", (existing or {}).get("confidence")), (int, float))
             else None}
@@ -379,7 +384,7 @@ async def approval_state(tenant, doc: dict) -> Dict[str, Any]:
 
 # ═══════════════════════════════════════════════════════════════════ the invoice draft
 
-async def small_receipt_limit(tenant) -> float:
+async def small_receipt_limit(tenant) -> Optional[float]:
     org = await tenant.own_organization({"_id": 0, SMALL_RECEIPT_SETTING: 1}) or {}
     v = org.get(SMALL_RECEIPT_SETTING)
     if isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0:
@@ -403,15 +408,20 @@ async def validate_for_submit(tenant, doc: dict, actor: dict) -> None:
             raise refuse(422, "LINE_NOT_ALLOCATED", "Изберете обект за целия ред",
                          field="lines[%d]" % i)
     from app.routes.invoice_lines import validate_allocation_refs
-    for ln in lines:
+    for i, ln in enumerate(lines):
         await validate_allocation_refs(tenant, ln["allocations"])
+        if ln.get("holder_user_id") and not await tenant.users.get(ln["holder_user_id"],
+                                                                   {"_id": 0, "id": 1}):
+            raise refuse(422, "HOLDER_NOT_FOUND", "Няма такъв човек за инструмента",
+                         field="lines[%d].holder_user_id" % i)
     totals = draft_totals(lines)
     if doc.get("document_type") == DOCUMENT_CASH_RECEIPT:
-        # Р59: a cash receipt without a counterparty — only small expenses, with the file
+        # Р59: a cash receipt without a counterparty — with the file; Р202: no cap unless
+        # the firm set one
         if not doc.get("media_id"):
             raise refuse(422, "RECEIPT_FILE_REQUIRED", "Касовият бон иска снимка (Р59)")
         limit = await small_receipt_limit(tenant)
-        if not doc.get("supplier_name") and totals["total"] > limit + EPS:
+        if limit is not None and not doc.get("supplier_name") and totals["total"] > limit + EPS:
             raise refuse(422, "RECEIPT_OVER_SMALL_LIMIT",
                          "Над %.2f € е нужна фактура с доставчик (Р59)" % limit, limit=limit)
     elif not doc.get("supplier_name"):
@@ -473,6 +483,7 @@ async def sync_invoice(tenant, actor: dict, doc: dict) -> str:
               "cost_category": ("Materials" if ln.get("line_kind") in (LINE_MATERIAL, LINE_CONSUMABLE)
                                 and doc.get("doc_kind") == DOC_GOODS else "Other"),
               "line_kind": ln.get("line_kind"), "request_id": ln.get("request_id"),
+              "holder_user_id": ln.get("holder_user_id"),
               "source_intake_id": doc["id"], "scan_line_ref": None, "notes": None,
               "created_at": now, "updated_at": now}
         ld = compute_allocation_stats(compute_line_totals(ld))

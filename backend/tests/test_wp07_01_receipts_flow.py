@@ -337,9 +337,16 @@ def test_05_v8_sums_only_on_own_receipts(monkeypatch, backend, mode):
 
 def test_06_r59_cash_receipt_rules_and_worker_payment_ways(monkeypatch, backend, mode):
     async def scenario(c, op):
+        # Р202 „Без граница“: a shop cash receipt without a counterparty at any amount
         big = await draft(c, "worker-a", lines=[line(qty=1, price=600, allocations=[proj(PRJA, 1)])])
         r = await c.post(f"/api/receipts/{big['id']}/submit", headers=hdr("worker-a"))
+        assert r.status_code == 200, r.text
+        # ... unless the firm set its own cap (a setting, off by default)
+        await op.organizations.update_one({"id": ORG_A}, {"$set": {"small_receipt_limit_eur": 500}})
+        capped = await draft(c, "worker-a", lines=[line(qty=1, price=600, allocations=[proj(PRJA, 1)])])
+        r = await c.post(f"/api/receipts/{capped['id']}/submit", headers=hdr("worker-a"))
         assert r.status_code == 422 and r.json()["detail"]["error_code"] == "RECEIPT_OVER_SMALL_LIMIT"
+        await op.organizations.update_one({"id": ORG_A}, {"$unset": {"small_receipt_limit_eur": ""}})
         nofile = await draft(c, "worker-a", media_id=None)
         r = await c.post(f"/api/receipts/{nofile['id']}/submit", headers=hdr("worker-a"))
         assert r.status_code == 422 and r.json()["detail"]["error_code"] == "RECEIPT_FILE_REQUIRED"
@@ -373,14 +380,34 @@ def test_07_tool_is_company_property_not_project_cost(monkeypatch, backend, mode
         r = await c.put(f"/api/receipts/{d['id']}", headers=hdr("acct-a"),
                         json={"lines": [dict(d["lines"][0], line_kind="tool")]})
         assert r.status_code == 200, r.text
-        [ln] = r.json()["lines"]
-        assert ln["allocations"] == [{"type": "company_asset", "ref_id": "worker-a", "qty": 1.0,
+        office_put = r.json()
+        [ln] = office_put["lines"]
+        assert ln["allocations"] == [{"type": "company_asset", "ref_id": "company", "qty": 1.0,
                                       "note": None}]
-        assert {x["checker"] for x in r.json()["checks"]} == {"office"}
+        assert ln["holder_user_id"] == "worker-a"            # Р194(4): on the buyer by default
+        # locked for the person (Р197(3)): returned to him, he still cannot move the tool
+        # to a project or write it on someone else
+        r = await c.post(f"/api/receipts/{d['id']}/return", headers=hdr("acct-a"),
+                         json={"reason": "поправи цената"})
+        assert r.status_code == 200, r.text
+        r = await c.put(f"/api/receipts/{d['id']}", headers=hdr("worker-a"),
+                        json={"lines": [dict(ln, allocations=[proj(PRJA, 1)],
+                                             holder_user_id="tech-a")]})
+        assert r.status_code == 200, r.text
+        [locked] = r.json()["lines"]
+        assert locked["line_kind"] == "tool" and locked["holder_user_id"] == "worker-a"
+        assert locked["allocations"][0]["type"] == "company_asset"
+        await submit(c, "worker-a", d["id"])
+        # the office may name another holder — only a person of this firm
+        r = await c.put(f"/api/receipts/{d['id']}", headers=hdr("acct-a"),
+                        json={"lines": [dict(ln, holder_user_id="nobody")]})
+        assert r.status_code == 422 and r.json()["detail"]["error_code"] == "HOLDER_NOT_FOUND"
+        assert {x["checker"] for x in office_put["checks"]} == {"office"}
         assert (await approve(c, d["id"])).status_code == 201   # „Одобри всичко“ checks it
         assert await project_cost(op, PRJA) == 0
         [il] = await op.invoice_lines.find({"source_intake_id": d["id"]}, {"_id": 0}).to_list(None)
         assert il["line_kind"] == "tool" and il["allocations"][0]["type"] == "company_asset"
+        assert il["holder_user_id"] == "worker-a"
         # fuel for the car goes to the car, checked by the office
         f = await draft(c, "worker-a", doc_kind="fuel", vehicle_id=CAR,
                         lines=[{"description": "Дизел", "unit": "л", "qty": 40, "unit_price": 1.25,
