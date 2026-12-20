@@ -87,6 +87,7 @@ import NovoSMRPage from "@/pages/NovoSMRPage";
 import ProjectFinancialPage from "@/pages/ProjectFinancialPage";
 import ProjectProgressPage from "@/pages/ProjectProgressPage";
 import ProjectOperationsPage from "@/pages/ProjectOperationsPage";
+import ProjectSchedulePage from "@/pages/ProjectSchedulePage"; // Е1 „График“ (Р170)
 import ReportsModulePage from "@/pages/ReportsModulePage";
 import MissingSMRPage from "@/pages/MissingSMRPage";
 import SMRAnalysisListPage from "@/pages/SMRAnalysisListPage";
@@ -303,6 +304,7 @@ function AppRoutes() {
       <Route path="/projects/:projectId/financial" element={<FinanceRoute><ProjectFinancialPage /></FinanceRoute>} />
       <Route path="/projects/:projectId/progress" element={<AdminRoute><ProjectProgressPage /></AdminRoute>} />
       <Route path="/projects/:projectId/operations" element={<FinanceRoute><ProjectOperationsPage /></FinanceRoute>} />
+      <Route path="/projects/:projectId/schedule" element={<AdminRoute><ProjectSchedulePage /></AdminRoute>} />
       <Route path="/advances" element={<FinanceRoute><AdvancesPage /></FinanceRoute>} />
       <Route path="/pay-runs" element={<FinanceRoute><PayRunsPage /></FinanceRoute>} />
       {/* LAB-AKORD-01: akord quantity enter / approve; Technician via the field route */}

@@ -20,10 +20,11 @@ import {
   Tabs, TabsContent, TabsList, TabsTrigger,
 } from "@/components/ui/tabs";
 import EmployeeAssetsTab from "@/components/EmployeeAssetsTab";
+import EmployeeSkillsTab from "@/components/EmployeeSkillsTab";
 import {
   ArrowLeft, Calendar, Clock, MapPin, CreditCard, Loader2,
   ChevronLeft, ChevronRight, Save, X, Pencil, Camera,
-  FileText, DollarSign, Banknote, AlertTriangle, Briefcase, Check, Eye, Wrench,
+  FileText, DollarSign, Banknote, AlertTriangle, Briefcase, Check, Eye, Wrench, Award,
 } from "lucide-react";
 import ImageCropDialog from "@/components/ImageCropDialog";
 import PayslipDialog from "@/components/PayslipDialog";
@@ -634,6 +635,7 @@ export default function EmployeeDetailPage() {
           <TabsTrigger value="attendance" data-testid="tab-attendance"><Clock className="w-4 h-4 mr-1" /> Присъствия</TabsTrigger>
           {seesFinance && <TabsTrigger value="payroll" data-testid="tab-payroll"><CreditCard className="w-4 h-4 mr-1" /> Фишове</TabsTrigger>}
           <TabsTrigger value="assets" data-testid="tab-assets"><Wrench className="w-4 h-4 mr-1" /> Активи</TabsTrigger>
+          <TabsTrigger value="skills" data-testid="tab-skills"><Award className="w-4 h-4 mr-1" /> Умения</TabsTrigger>
         </TabsList>
 
         {/* Calendar Tab */}
@@ -929,6 +931,11 @@ export default function EmployeeDetailPage() {
 
         <TabsContent value="assets">
           <EmployeeAssetsTab userId={userId} />
+        </TabsContent>
+
+        {/* Р171 (FLOW-048 §5): skills with a confirmed level in % */}
+        <TabsContent value="skills">
+          <EmployeeSkillsTab userId={userId} />
         </TabsContent>
       </Tabs>
 

@@ -204,6 +204,9 @@ FINANCE_READS: List[FinanceRead] = [
     _E("GET", "/api/weekly-matrix", MONEY_VALUES_READ, R20_5, CANON_HIDE),
     _E("GET", "/api/labor-entries", MONEY_VALUES_READ, R20_5, CANON_HIDE + "; R16 (member projects)"),
     _E("POST", "/api/labor-entries", MONEY_VALUES_READ, R20_5, CANON_HIDE + "; R16"),
+    # Е1 „График“ (Р170): the average €/h of a work type (norm × rate = the hidden labor price)
+    _E("GET", "/api/schedule/work-types", MONEY_VALUES_READ, R20_5, CANON_HIDE + "; Р170"),
+    _E("GET", "/api/projects/{project_id}/schedule", MONEY_VALUES_READ, R20_5, CANON_HIDE + "; Р170"),
     # ── SEC-02 addendum A (D1): the remaining money GETs ─────────────────────
     # money only -> finance roles only
     _E("GET", "/api/ai-config/hourly-rates", "finance.worker_hourly_rate.read", R20_1, CANON_D1_ONLY),

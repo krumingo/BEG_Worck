@@ -351,6 +351,9 @@ api_router.include_router(weekly_matrix_router)
 
 from app.routes.employee_dossier import router as employee_dossier_router
 api_router.include_router(employee_dossier_router)
+# Р171 (FLOW-048 §5): worker skills with a level in % + the skills catalog „Типове работа“
+from app.routes.worker_skills import router as worker_skills_router
+api_router.include_router(worker_skills_router)
 
 from app.routes.brigades import router as brigades_router
 api_router.include_router(brigades_router)
@@ -385,6 +388,10 @@ from app.routes.assets_intake_pending import router as assets_intake_pending_rou
 api_router.include_router(assets_intake_pending_router)
 from app.routes.assets_repairs import router as assets_repairs_router
 api_router.include_router(assets_repairs_router)
+
+# Е1 „График“ (Р170, FLOW-027): project schedule from the accepted offer, CPM, baseline
+from app.routes.project_schedule import router as project_schedule_router
+api_router.include_router(project_schedule_router)
 
 # ── App Setup ────────────────────────────────────────────────────
 
