@@ -38,6 +38,19 @@ const STATUS_LABELS = {
 };
 
 export default function WorkerCalendarPage() {
+  // RC90 WP-04: the day kinds come from the one dictionary (GET /leave-types); the constants
+  // above are only the fallback while it loads / when it cannot be read.
+  const [leaveTypes, setLeaveTypes] = useState(null);
+  useEffect(() => {
+    API.get("/leave-types").then(r => setLeaveTypes(r.data?.types || null)).catch(() => setLeaveTypes(null));
+  }, []);
+  const statusLabels = leaveTypes
+    ? Object.fromEntries(leaveTypes.map(x => [x.code, x.short_bg || x.label_bg || x.code]))
+    : STATUS_LABELS;
+  const statusColors = leaveTypes
+    ? Object.fromEntries(leaveTypes.map(x => [x.code, x.color || STATUS_COLORS[x.code] || "bg-zinc-900"]))
+    : STATUS_COLORS;
+
   const { t } = useTranslation();
   const { user } = useAuth();
   // FIX-PERM-01 (Р98): SiteManager sees the calendar (where, leave, sick) read-only and
@@ -192,8 +205,8 @@ export default function WorkerCalendarPage() {
                       const entry = calMap[wid]?.[d.date];
                       const status = entry?.status || (d.isWeekend ? "day_off" : "");
                       const pend = !entry ? pendMap[wid]?.[d.date] : null;
-                      const color = pend ? PENDING_COLOR : (STATUS_COLORS[status] || "bg-zinc-900");
-                      const title = pend ? pendingTitle(pend) : (STATUS_LABELS[status] || "");
+                      const color = pend ? PENDING_COLOR : (statusColors[status] || "bg-zinc-900");
+                      const title = pend ? pendingTitle(pend) : (statusLabels[status] || "");
                       if (!seesMoney) {
                         return (
                           <td key={d.day} className="p-0.5 text-center">
@@ -210,7 +223,7 @@ export default function WorkerCalendarPage() {
                               <span />
                             </SelectTrigger>
                             <SelectContent>
-                              {Object.entries(STATUS_LABELS).map(([k, v]) => (
+                              {Object.entries(statusLabels).map(([k, v]) => (
                                 <SelectItem key={k} value={k} className="text-xs">{v}</SelectItem>
                               ))}
                             </SelectContent>
@@ -228,9 +241,9 @@ export default function WorkerCalendarPage() {
 
       {/* Legend */}
       <div className="flex flex-wrap gap-3 text-[10px]">
-        {Object.entries(STATUS_LABELS).map(([k, v]) => (
+        {Object.entries(statusLabels).map(([k, v]) => (
           <div key={k} className="flex items-center gap-1">
-            <span className={`w-3 h-3 rounded-sm ${STATUS_COLORS[k]}`} />
+            <span className={`w-3 h-3 rounded-sm ${statusColors[k]}`} />
             <span>{v}</span>
           </div>
         ))}

@@ -16,11 +16,12 @@ from app.permissions.people_read import (
     people_view, VIEW_NO_MONEY, employee_row_no_money, dashboard_no_money, calendar_no_money,
 )
 from app.permissions.money_input import MoneyWrite, money_value  # FIX-ADV-01, FIX-PAY-01
-from pymongo.errors import DuplicateKeyError
 from app.deps.modules import require_m4
 from app.utils.audit import log_audit
 from app.master_data.legacy_adapter import advance_master_person
 from app.services.report_normalizer import fetch_normalized_report_lines, enrich_hours_batch
+from app.services import rate_history                      # RC90 WP-04 (FLOW-002)
+from pydantic import BaseModel
 from ..models.hr import (
     PAY_TYPES, PAY_SCHEDULES, ADVANCE_TYPES, ADVANCE_STATUSES,
     PAYROLL_STATUSES, PAYSLIP_STATUSES, PAYMENT_METHODS,
@@ -126,22 +127,39 @@ async def upsert_employee_profile(data: EmployeeProfileCreate, user: dict = Depe
         "updated_at": now,
     }
     
+    # RC90 WP-04 (FLOW-002): a CHANGE of an existing rate waits for a second person; the first
+    # rate is applied at once. The rate part goes through the rate history either way.
+    rate_part, rest = rate_history.split_update(profile)
+    apply_now, entry = await rate_history.on_profile_write(
+        db, tenant, user, existing, data.user_id, rate_part, reason=data.rate_change_reason or "",
+        effective_from=data.rate_effective_from)
+    # An existing profile keeps its rate fields unless the change applies now (a pending change,
+    # or the same pending numbers sent again, must not touch them).
+    profile = dict(rest, **apply_now) if existing else dict(profile)
+    if data.pay_account_id is not None:
+        profile["pay_account_id"] = await _valid_pay_account(tenant, user["org_id"], data.pay_account_id)
+    push = {"$push": {"rate_history": entry}} if entry else {}
     if existing:
         await tenant.employee_profiles.update_one(
             {"id": existing["id"]},
-            {"$set": profile}
+            {"$set": profile, **push}
         )
         profile["id"] = existing["id"]
         profile["created_at"] = existing["created_at"]
     else:
         profile["id"] = str(uuid.uuid4())
         profile["created_at"] = now
+        if entry:
+            profile["rate_history"] = [entry]
         await tenant.employee_profiles.insert_one(profile)
     
     await log_audit(user["org_id"], user["id"], user["email"], "employee_profile_updated", "employee", data.user_id,
                     {"pay_type": data.pay_type})
     
-    return {k: v for k, v in profile.items() if k != "_id"}
+    out = await tenant.employee_profiles.find_one({"id": profile["id"]}, {"_id": 0}) or profile
+    if entry and entry.get("status") == rate_history.PENDING:
+        out = dict(out, rate_change_pending=entry)
+    return {k: v for k, v in out.items() if k != "_id"}
 
 
 @router.put("/employees/{user_id}")
@@ -167,13 +185,83 @@ async def update_employee_profile(user_id: str, data: EmployeeProfileUpdate, use
         }
         await tenant.employee_profiles.insert_one(profile)
     
-    update = {k: v for k, v in data.model_dump().items() if v is not None}
+    meta = {"rate_change_reason", "rate_effective_from", "pay_account_id"}
+    update = {k: v for k, v in data.model_dump().items() if v is not None and k not in meta}
+    # RC90 WP-04 (FLOW-002): the rate part → the rate history (a change waits for a 2nd person)
+    rate_part, update = rate_history.split_update(update)
+    apply_now, entry = await rate_history.on_profile_write(
+        db, tenant, user, profile, user_id, rate_part, reason=data.rate_change_reason or "",
+        effective_from=data.rate_effective_from)
+    update.update(apply_now)
+    if data.pay_account_id is not None:                # Р120: the worker's salary account
+        update["pay_account_id"] = await _valid_pay_account(tenant, user["org_id"], data.pay_account_id)
     update["updated_at"] = datetime.now(timezone.utc).isoformat()
     
-    await tenant.employee_profiles.update_one({"id": profile["id"]}, {"$set": update})
+    change = {"$set": update}
+    if entry:
+        change["$push"] = {"rate_history": entry}
+    await tenant.employee_profiles.update_one({"id": profile["id"]}, change)
     await log_audit(user["org_id"], user["id"], user["email"], "employee_profile_updated", "employee", user_id, update)
     
-    return await tenant.employee_profiles.find_one({"id": profile["id"]}, {"_id": 0})
+    out = await tenant.employee_profiles.find_one({"id": profile["id"]}, {"_id": 0})
+    if entry and entry.get("status") == rate_history.PENDING:
+        out = dict(out, rate_change_pending=entry)
+    return out
+
+
+async def _valid_pay_account(tenant, org_id: str, account_id: str) -> Optional[str]:
+    """Р120: the worker's salary account — an active Каса/Банка of this tenant ("" clears it)."""
+    account_id = (account_id or "").strip()
+    if not account_id:
+        return None
+    acc = await tenant.financial_accounts.find_one({"org_id": org_id, "id": account_id}, {"_id": 0})
+    if not acc or acc.get("active") is False:
+        raise HTTPException(status_code=422, detail={"error_code": "PAY_ACCOUNT_INVALID",
+                                                     "message": "Сметката не е намерена или е неактивна"})
+    return account_id
+
+
+class RateDecision(BaseModel):
+    reason: str = ""
+
+
+@router.get("/employees/{user_id}/rate-history")
+async def get_rate_history(user_id: str, user: dict = Depends(require_m4)):
+    """RC90 WP-04: the worker's rate changes (newest first) and the pending one — finance roles."""
+    tenant = _tenant(user)
+    if not payroll_permission(user):
+        raise HTTPException(status_code=403, detail="Insufficient permissions")
+    prof = await tenant.employee_profiles.find_one({"org_id": user["org_id"], "user_id": user_id},
+                                                   {"_id": 0, "rate_history": 1})
+    if prof is None:
+        raise HTTPException(status_code=404, detail="Profile not found")
+    items = list(reversed(prof.get("rate_history") or []))
+    return {"items": items, "pending": rate_history.pending_of(prof),
+            "second_person": await rate_history.second_person_on(tenant, user["org_id"])}
+
+
+@router.post("/employees/{user_id}/rate-changes/{change_id}/approve")
+async def approve_rate_change(user_id: str, change_id: str, user: dict = Depends(require_m4)):
+    """RC90 WP-04 (FLOW-002): another person approves → the new rate is applied."""
+    tenant = _tenant(user)
+    if not payroll_permission(user):
+        raise HTTPException(status_code=403, detail="Insufficient permissions")
+    entry = await rate_history.decide(db, tenant, user, user_id, change_id, approve=True)
+    await log_audit(user["org_id"], user["id"], user["email"], "employee_rate_approved", "employee", user_id,
+                    {"change_id": change_id, "after": entry.get("after")})
+    return entry
+
+
+@router.post("/employees/{user_id}/rate-changes/{change_id}/reject")
+async def reject_rate_change(user_id: str, change_id: str, data: RateDecision, user: dict = Depends(require_m4)):
+    """RC90 WP-04 (FLOW-002): another person rejects (reason), or the requester withdraws."""
+    tenant = _tenant(user)
+    if not payroll_permission(user):
+        raise HTTPException(status_code=403, detail="Insufficient permissions")
+    entry = await rate_history.decide(db, tenant, user, user_id, change_id, approve=False, reason=data.reason)
+    await log_audit(user["org_id"], user["id"], user["email"], "employee_rate_" + entry["status"], "employee",
+                    user_id, {"change_id": change_id, "reason": data.reason})
+    return entry
 
 
 @router.put("/employees/{user_id}/basic")
@@ -318,16 +406,18 @@ async def create_advance(
         if account:
             acc_type = (account.get("type") or "").lower()
             method = "Cash" if acc_type in ("cash", "каса") else "BankTransfer"
-            async with mw.insert_once():
-                await tenant.finance_payments.insert_one(mw.unique({
-                    "id": payment_id, "org_id": org, "direction": "Outflow", "amount": data.amount,
-                    "currency": data.currency, "date": issued, "method": method,
-                    "account_id": data.account_id, "counterparty_name": recipient_name,
-                    "reference": "", "note": f"{type_label} · {recipient_name}",
-                    "category": type_label,
-                    "user_id": data.user_id,
-                    "created_at": now, "updated_at": now,
-                }))
+            # RC90 WP-04 (Р117, CLAUDE §2.5): the Outflow is written by the Payment Core —
+            # the same row as before (+ ``advance_id``, + one canonical AuditEvent), once per key.
+            from app.services import payment_core
+            await payment_core.record_payment(
+                payment_core.PaymentContext(user=user, db=db, tenant=tenant),
+                direction="Outflow", amount=data.amount, currency=data.currency, date=issued,
+                method=method, account_id=data.account_id, counterparty_name=recipient_name,
+                reference="", note=f"{type_label} · {recipient_name}",
+                extra={"category": type_label, "user_id": data.user_id, "advance_id": advance_id},
+                payment_id=payment_id, idempotency_key=mw.key, source="hr_advance",
+                source_ref={"advance_id": advance_id, "type": data.type},
+                insert_once=True, now=now)
 
         advance = {
             "id": advance_id,
@@ -444,53 +534,17 @@ def _advance_changed() -> HTTPException:
 
 
 @router.post("/advances/{advance_id}/apply-deduction")
-async def apply_advance_deduction(
-    advance_id: str, amount: float, user: dict = Depends(require_m4),
-    idempotency_key: Optional[str] = Header(default=None, alias="Idempotency-Key"),
-):
-    """FIX-ADV-02 (R29, Krum 06.11.2026): reduces the balance of an advance — a money write.
-    No ``Idempotency-Key`` -> 428, nothing written; same key -> replay (the balance is reduced
-    once); same key + different amount -> 409 ``IDEMPOTENCY_CONFLICT``."""
-    tenant = _tenant(user)
+async def apply_advance_deduction(advance_id: str, user: dict = Depends(require_m4)):
+    """RC90 WP-04 / Р121 (П2 step 4, Krum 28.11.2026 „Само през ведомостта"): a manual deduction
+    without money is no longer possible — an advance is deducted only through the Pay Run
+    (an ``advance`` adjustment with its ``ref_id``) or repaid with money (``/repay``). The old
+    manual deductions stay as history (``manual_deductions``, never deleted). 410, nothing
+    written; the permission check stays first."""
     if not payroll_permission(user):
         raise HTTPException(status_code=403, detail="Insufficient permissions")
-    org_id = user["org_id"]
-
-    advance = await tenant.advances.find_one({"id": advance_id, "org_id": org_id})
-    if not advance:
-        raise HTTPException(status_code=404, detail="Advance not found")
-
-    mw = await MoneyWrite.begin(user, ADVANCE_DEDUCTION_ACTION, idempotency_key,
-                                {"advance_id": advance_id, "amount": amount})
-    if mw.replay_id:
-        return await tenant.advances.find_one({"id": mw.replay_id}, {"_id": 0})
-
-    def compute(adv: dict):
-        if adv["status"] == "Closed":
-            raise HTTPException(status_code=400, detail="Advance already closed")
-        if amount > adv["remaining_amount"]:
-            raise HTTPException(status_code=400, detail="Amount exceeds remaining balance")
-        new_remaining = round(adv["remaining_amount"] - amount, 2)
-        now = datetime.now(timezone.utc).isoformat()
-        balance.update(before=adv["remaining_amount"], after=new_remaining)
-        return ({"id": mw.new_id("deduction"), "amount": amount, "date": now[:10],
-                 "at": now}, new_remaining)
-
-    balance: dict = {"before": None, "after": None}   # None: reduced by an earlier attempt
-    async with mw:
-        try:
-            entry = await _reduce_advance_once(tenant, advance_id, org_id, "manual_deductions",
-                                               mw.new_id("deduction"), compute)
-        except _AdvanceChanged:
-            raise _advance_changed()
-        # AUDIT-2 PR1-1 (CLAUDE.md §2.8/§14, FLOW-040): one canonical AuditEvent per key.
-        await mw.step("audit_event", lambda: _advance_audit_event(
-            mw, user, "hr.advance.deduction_applied", advance, {
-                "remaining_amount": {"before": balance["before"], "after": balance["after"]},
-                "applied_amount": entry["amount"], "deduction_id": entry["id"]}))
-        mw.result_id = advance_id
-
-    return await tenant.advances.find_one({"id": advance_id}, {"_id": 0})
+    raise HTTPException(status_code=410, detail={
+        "error_code": "ADVANCE_MANUAL_DEDUCTION_REMOVED",
+        "message": "Авансът се удържа само през ведомостта или с връщане на пари в касата (Р121)"})
 
 
 @router.post("/advances/{advance_id}/repay")
@@ -504,8 +558,9 @@ async def repay_advance(
     ``MoneyWrite``. No ``Idempotency-Key`` -> 428 ``IDEMPOTENCY_KEY_REQUIRED``, nothing written;
     same key + same amount/account -> replay: ONE repayment entry, ``remaining_amount``
     reduced once, ONE ``finance_payments`` Inflow row; same key + different body -> 409.
-    The balance never goes below 0 (an amount above the remaining balance is capped at it,
-    as before; a closed advance -> 400).
+    Р122 (RC90 WP-04): an amount above the remaining balance is REFUSED -> 400
+    ``REPAY_ABOVE_REMAINING`` naming what is owed, nothing written (no silent cap any more);
+    a closed advance -> 400. The Inflow is written by the Payment Core (Р117).
     """
     tenant = _tenant(user)
     if not payroll_permission(user):
@@ -534,7 +589,12 @@ async def repay_advance(
         if adv.get("status") == "Closed":
             raise HTTPException(status_code=400, detail="Already closed")
         rem = round(adv.get("remaining_amount") or 0, 2)
-        amt = amt_req if amt_req <= rem else rem
+        if amt_req > rem + 0.005:
+            # RC90 WP-04 / Р122: more than owed is refused, nothing written (no silent cap)
+            raise HTTPException(status_code=400, detail={
+                "error_code": "REPAY_ABOVE_REMAINING", "remaining_amount": rem,
+                "message": "Дължи само %.2f €" % rem})
+        amt = amt_req
         new_remaining = round(rem - amt, 2)
         if new_remaining < 0:
             new_remaining = 0
@@ -553,16 +613,18 @@ async def repay_advance(
             raise _advance_changed()
         # The Inflow row of exactly this repayment (its amount as stored), once per key.
         label = advance.get("recipient_name") or advance.get("guest_name") or "Заем"
-        async with mw.insert_once():
-            await tenant.finance_payments.insert_one(mw.unique({
-                "id": payment_id, "org_id": org_id, "direction": "Inflow",
-                "amount": entry["amount"], "currency": advance.get("currency", "EUR"),
-                "date": entry["date"],
-                "method": "Cash", "account_id": entry["account_id"], "counterparty_name": label,
-                "reference": "", "note": f"Връщане на заем · {label}", "category": "Връщане заем",
-                "user_id": advance.get("user_id"),
-                "created_at": entry["at"], "updated_at": entry["at"],
-            }))
+        # RC90 WP-04 (Р117): through the Payment Core — the same row (+ ``advance_id``), once
+        from app.services import payment_core
+        await payment_core.record_payment(
+            payment_core.PaymentContext(user=user, db=db, tenant=tenant),
+            direction="Inflow", amount=entry["amount"], currency=advance.get("currency", "EUR"),
+            date=entry["date"], method="Cash", account_id=entry["account_id"],
+            counterparty_name=label, reference="", note=f"Връщане на заем · {label}",
+            extra={"category": "Връщане заем", "user_id": advance.get("user_id"),
+                   "advance_id": advance_id},
+            payment_id=payment_id, idempotency_key=mw.key, source="hr_advance_repayment",
+            source_ref={"advance_id": advance_id, "repayment_id": entry["id"]},
+            insert_once=True, now=entry["at"])
         # AUDIT-2 PR1-1 (CLAUDE.md §2.8/§14, FLOW-040): one canonical AuditEvent per key;
         # applied_amount is the amount after the cap at the remaining balance.
         await mw.step("audit_event", lambda: _advance_audit_event(
@@ -1377,21 +1439,38 @@ async def _write_tranche_payment(mw, ctx, tenant, user, doc, tranche, idx, accou
         ledger_row["approval_id"] = approval_id
     ledger_row = {k: v for k, v in ledger_row.items()
                   if not (k in ("project_id", "user_id") and v is None)}
-    try:
-        await tenant.finance_payments.insert_one(mw.unique(ledger_row))
-    except DuplicateKeyError as exc:
-        pattern = (getattr(exc, "details", None) or {}).get("keyPattern") or {}
-        if set(pattern) not in (set(), {"_id"}):
-            raise
+
+    async def _held_by_another() -> bool:
         existing = await tenant.finance_payments.get(ledger_id, {"_id": 0})
-        if not existing or existing.get("payment_attempt_ref") != attempt_ref:
-            # another request (another key) holds this tranche's payment
-            if approval_id:         # nothing moved for THIS request: the approval back
-                await payment_core.release_approval(ctx, approval_id, key)
-            raise HTTPException(status_code=409, detail={
-                "error_code": "TRANCHE_PAYMENT_IN_PROGRESS",
-                "message": "Траншът вече се плаща от друга заявка"})
-        # else: this key's own earlier attempt wrote it — resume
+        return bool(existing) and existing.get("payment_attempt_ref") != attempt_ref
+
+    def _in_progress() -> HTTPException:
+        return HTTPException(status_code=409, detail={
+            "error_code": "TRANCHE_PAYMENT_IN_PROGRESS",
+            "message": "Траншът вече се плаща от друга заявка"})
+
+    # RC90 WP-04 (Р117): the ledger row is written by the Payment Core (``insert_once`` on the
+    # tranche's deterministic id — the same row as before, + one canonical AuditEvent). A row
+    # already there from ANOTHER request (another key) → 409; this key's own earlier attempt
+    # → resume.
+    if await _held_by_another():
+        if approval_id:             # nothing moved for THIS request: the approval back
+            await payment_core.release_approval(ctx, approval_id, key)
+        raise _in_progress()
+    fixed = ("id", "org_id", "direction", "amount", "currency", "date", "method", "account_id",
+             "counterparty_name", "reference", "note", "created_at", "updated_at")
+    await payment_core.record_payment(
+        ctx, direction="Outflow", amount=amount, currency=ledger_row["currency"], date=pay_date,
+        method=method, account_id=account["id"], counterparty_name=worker,
+        reference=ledger_row["reference"], note=ledger_row["note"],
+        extra={k: v for k, v in ledger_row.items() if k not in fixed},
+        payment_id=ledger_id, idempotency_key=key, source="contract_tranche",
+        source_ref={"contract_payment_id": payment_id, "tranche_index": idx},
+        insert_once=True, now=now, approval_id=approval_id)
+    if await _held_by_another():    # a concurrent request of another key won the insert
+        if approval_id:
+            await payment_core.release_approval(ctx, approval_id, key)
+        raise _in_progress()
 
     # Only now, after the ledger row: the tranche is paid and points to it.
     p = "tranches.%d." % idx

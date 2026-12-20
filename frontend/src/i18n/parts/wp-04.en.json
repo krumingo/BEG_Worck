@@ -1,1 +1,79 @@
-{}
+{
+  "wp04": {
+    "pay": {
+      "title": "Pay salaries",
+      "account": "Account to pay from",
+      "accountFromProfile": "Each worker's own account (profile)",
+      "accountHint": "A salary without an account is not paid (R120). You can pick another account for a single worker.",
+      "rowDefault": "As above",
+      "reference": "Reference (optional)",
+      "note": "Note (optional)",
+      "confirm": "Pay",
+      "payApproved": "Pay (approved)",
+      "paid": "Salaries paid",
+      "createdChooseAccount": "Pay run confirmed — choose the account and pay",
+      "waitingApproval": "The payment waits for another person's approval",
+      "waitingApprovalHint": "The amount is above the company limit. Another person (Owner, Admin or Accountant) approves it in Payment approvals; then press \"Pay (approved)\"."
+    },
+    "payAccount": {
+      "label": "Salary account",
+      "none": "— none —"
+    },
+    "bonusKind": {
+      "general": "Bonus",
+      "management_bonus_fund": "Management bonus fund",
+      "management_improvement_bonus": "Improvement bonus"
+    },
+    "adj": {
+      "advance": "Advance",
+      "loan_repayment": "Loan repayment",
+      "manual_correction": "Manual correction"
+    },
+    "adjDialog": {
+      "bonusReason": "Reason for the bonus (required)",
+      "chooseAdvance": "Choose the advance/loan",
+      "remaining": "remaining",
+      "noOpenAdvance": "The worker has no open advance or loan"
+    },
+    "advance": {
+      "repayAboveRemaining": "Only {{amount}} € is owed — cannot repay more (R122)"
+    },
+    "slip": {
+      "notFound": "Slip not found",
+      "loadFailed": "The slip could not be loaded",
+      "unpaid": "Unpaid",
+      "downtime": "Downtime",
+      "earned": "Earned",
+      "previouslyPaid": "Paid before",
+      "roundup": "Roundup",
+      "paidNow": "Paid now",
+      "remaining": "Remaining",
+      "reportLines": "Reports",
+      "project": "Site"
+    },
+    "rate": {
+      "title": "Rate history",
+      "secondPersonOn": "A change is approved by a second person",
+      "secondPersonOff": "Second person — off",
+      "pending": "A rate change waits for approval",
+      "from": "from",
+      "approve": "Approve",
+      "reject": "Reject",
+      "withdraw": "Withdraw",
+      "rejectReason": "Reason for rejecting",
+      "ownHint": "Your change is approved by another person",
+      "approved": "The new rate applies",
+      "rejected": "The change was rejected",
+      "empty": "No changes",
+      "reasonLabel": "Reason for the rate change",
+      "sentForApproval": "The rate change waits for another person's approval",
+      "status": {
+        "pending": "pending",
+        "approved": "approved",
+        "applied": "applied",
+        "rejected": "rejected",
+        "cancelled": "withdrawn"
+      }
+    }
+  }
+}

@@ -109,7 +109,8 @@ async def _create(c, status="confirmed", who="admin-a"):
 
 async def _mark_paid(c, run_id, who="admin-a"):
     return await c.post("/api/pay-runs/%s/mark-paid" % run_id,
-                        json={"payment_method": "cash", "payment_reference": "", "payment_note": ""},
+                        json={"payment_method": "cash", "payment_reference": "", "payment_note": "",
+                              "account_id": "acc-a-cash"},   # RC90 WP-04 / Р120
                         headers=H[who]())
 
 

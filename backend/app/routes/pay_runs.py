@@ -5,17 +5,19 @@ FIX-PAY-05 / Р113: paid_now in whole euros, at most that due amount rounded dow
 cents are the worker's remainder (carry_in of his next pay run).
 """
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
-from typing import Annotated, Optional, List
+from typing import Annotated, Dict, Optional, List
 from datetime import datetime, timezone, timedelta
 from pydantic import BaseModel, BeforeValidator, Field, ValidationInfo
 import math
 import uuid
 
+from fastapi.responses import JSONResponse
 from pymongo import ReturnDocument
 
 from app.db import db
 from app.deps.auth import get_current_user
 from app.permissions.money_write import require_finance_read
+from app.services import payment_core, salary_payout
 from app.services.payroll_sync import sync_on_confirm, sync_on_paid, sync_on_reopen
 from app.services.slip_payment_state import effective_slip, effective_slip_one, effective_slips, slip_status_clause
 from app.tenancy.data_access import TenantData
@@ -426,11 +428,86 @@ MAX_SELECTED_REPORT_IDS = 500
 
 
 class AdjustmentRow(BaseModel):
-    type: str = "deduction"  # bonus | advance | loan | loan_repayment | deduction | manual_correction
+    type: str = "deduction"  # bonus | advance | loan | loan_repayment | deduction | manual_correction | rent | fine
     title: str = ""
     amount: FiniteMoney = 0
     note: str = ""
     ref_id: Optional[str] = None  # links an advance/loan deduction to a specific db.advances record
+    # RC90 WP-04 (FLOW-028 §Управленски бонус): the kind of a bonus line
+    bonus_kind: Optional[str] = None
+
+
+# RC90 WP-04 — the adjustment lines of a pay run row (pay_runs.employee_rows[].adjustments).
+ADJ_BONUS = "bonus"
+ADJ_ADVANCE_TYPES = ("advance", "loan", "loan_repayment")   # reduce a db.advances balance (Р121)
+ADJ_TYPES = (ADJ_BONUS, *ADJ_ADVANCE_TYPES, "deduction", "manual_correction", "rent", "fine")
+BONUS_GENERAL = "general"
+BONUS_KINDS = (BONUS_GENERAL, "management_bonus_fund", "management_improvement_bonus")
+
+
+def _adj_error(code: str, message: str, **extra) -> HTTPException:
+    return HTTPException(status_code=422, detail={"error_code": code, "message": message, **extra})
+
+
+async def _validate_adjustments(tenant: TenantData, org_id: str, selected_rows: list) -> None:
+    """RC90 WP-04 — every adjustment line of the run, before any write:
+    * a known type, a finite amount ≥ 0 (a negative deduction would be a hidden bonus);
+    * a bonus has a known ``bonus_kind`` (FLOW-028: MANAGEMENT_BONUS_FUND /
+      MANAGEMENT_IMPROVEMENT_BONUS apart from the general bonus) and a title or note;
+    * Р121: an advance / loan deduction names its advance (``ref_id``) — an OPEN advance of THIS
+      worker in this tenant, and the run never deducts more than its remaining balance. Without
+      it the pay was cut but the advance stayed open (the worker paid twice)."""
+    per_adv: dict = {}
+    for row, ovr, _ in selected_rows:
+        eid = row["employee_id"]
+        for a in ovr.adjustments:
+            if a.type not in ADJ_TYPES:
+                raise _adj_error("ADJUSTMENT_TYPE_INVALID", "Непознат вид корекция: %s" % a.type,
+                                 employee_id=eid)
+            if a.amount < 0:
+                raise _adj_error("ADJUSTMENT_AMOUNT_NEGATIVE", "Сумата на корекцията не може да е отрицателна",
+                                 employee_id=eid)
+            if a.type == ADJ_BONUS:
+                kind = a.bonus_kind or BONUS_GENERAL
+                if kind not in BONUS_KINDS:
+                    raise _adj_error("BONUS_KIND_INVALID", "Непознат вид бонус: %s" % kind, employee_id=eid)
+                a.bonus_kind = kind
+                if not (a.title or "").strip() and not (a.note or "").strip():
+                    raise _adj_error("BONUS_REASON_REQUIRED", "Бонусът иска заглавие или бележка (за какво е)",
+                                     employee_id=eid)
+            elif a.type in ADJ_ADVANCE_TYPES and a.amount > 0:
+                if not a.ref_id:
+                    raise _adj_error("ADVANCE_REF_REQUIRED",
+                                     "Удръжката за аванс/заем трябва да сочи конкретния аванс (Р121)",
+                                     employee_id=eid)
+                per_adv.setdefault(a.ref_id, {"employee_id": eid, "amount": 0.0})
+                if per_adv[a.ref_id]["employee_id"] != eid:
+                    raise _adj_error("ADVANCE_NOT_OF_EMPLOYEE", "Авансът е на друг служител", employee_id=eid)
+                per_adv[a.ref_id]["amount"] = round(per_adv[a.ref_id]["amount"] + float(a.amount), 2)
+    if not per_adv:
+        return
+    docs = {d["id"]: d for d in await tenant.advances.find(
+        {"org_id": org_id, "id": {"$in": sorted(per_adv)}},
+        {"_id": 0, "id": 1, "user_id": 1, "status": 1, "remaining_amount": 1}).to_list(len(per_adv) + 5)}
+    for ref, want in per_adv.items():
+        adv = docs.get(ref)
+        if not adv or adv.get("user_id") != want["employee_id"]:
+            raise _adj_error("ADVANCE_NOT_OF_EMPLOYEE", "Авансът не е намерен за този служител",
+                             employee_id=want["employee_id"], ref_id=ref)
+        if adv.get("status") == "Closed":
+            raise _adj_error("ADVANCE_CLOSED", "Авансът вече е затворен", employee_id=want["employee_id"],
+                             ref_id=ref)
+        if want["amount"] > round(float(adv.get("remaining_amount") or 0), 2) + 0.005:
+            raise _adj_error("ADVANCE_DEDUCTION_ABOVE_REMAINING",
+                             "Удръжката е над остатъка на аванса (%.2f €)" % float(adv.get("remaining_amount") or 0),
+                             employee_id=want["employee_id"], ref_id=ref)
+
+
+def _adjustment_doc(a: "AdjustmentRow") -> dict:
+    doc = {"type": a.type, "title": a.title, "amount": a.amount, "note": a.note, "ref_id": a.ref_id}
+    if a.type == ADJ_BONUS:
+        doc["bonus_kind"] = a.bonus_kind or BONUS_GENERAL
+    return doc
 
 
 class PayRunRowInput(BaseModel):
@@ -1041,6 +1118,7 @@ async def _create_pay_run(data: PayRunCreateInput, user: dict, idem_key: Optiona
     preview = await generate_pay_run(user, period_start=data.period_start, period_end=data.period_end)
     # R0-05 (AUD-023): only the selected employees; validated before any write.
     selected_rows = await _selected_pay_run_rows(tenant, org_id, preview, data.rows)
+    await _validate_adjustments(tenant, org_id, selected_rows)     # RC90 WP-04, before any write
 
     employee_rows = []
     slips = []
@@ -1065,7 +1143,7 @@ async def _create_pay_run(data: PayRunCreateInput, user: dict, idem_key: Optiona
         total_bonuses = 0
         total_deductions = 0
         for a in ovr.adjustments:
-            adj_list.append({"type": a.type, "title": a.title, "amount": a.amount, "note": a.note, "ref_id": a.ref_id})
+            adj_list.append(_adjustment_doc(a))   # RC90 WP-04: + bonus_kind
             if a.type == "bonus":
                 total_bonuses += a.amount
             else:
@@ -1503,9 +1581,15 @@ async def get_pay_run(
 # ── Mark Paid + update slips ───────────────────────────────────────
 
 class MarkPaidInput(BaseModel):
-    payment_method: str = ""  # cash | bank_transfer | card | other
+    payment_method: str = ""  # legacy label; WP-04: derived from the accounts (cash | bank_transfer | mixed)
     payment_reference: str = ""  # e.g. bank transfer number
     payment_note: str = ""
+    # RC90 WP-04 / Р120: the account every row is paid from — accounts[employee_id] → account_id
+    # → the worker's employee_profiles.pay_account_id; none of them → 422 PAY_ACCOUNT_REQUIRED.
+    account_id: Optional[str] = None
+    accounts: Dict[str, str] = {}
+    # Р118: the approval of another person, when a payment of the run is above the firm's limit
+    approval_id: Optional[str] = None
 
 
 # R0-06 (AUD-043): a Pay Run is paid at most once.
@@ -1558,15 +1642,28 @@ async def _conflict(tenant: TenantData, org_id: str, run_id: str, paid_detail: s
 
 def _salary_payment_id(run_id: str, employee_id) -> str:
     """Deterministic id of the one salary Outflow per (run, employee) — idempotency key."""
-    return str(uuid.uuid5(uuid.NAMESPACE_URL, "beg-pay-run:%s:salary:%s" % (run_id, employee_id)))
+    return salary_payout.salary_payment_id(run_id, employee_id)
 
 
 @router.post("/pay-runs/{run_id}/mark-paid")
-async def mark_pay_run_paid(run_id: str, body: Optional[MarkPaidInput] = None, user: dict = Depends(get_current_user)):
+async def mark_pay_run_paid(run_id: str, body: Optional[MarkPaidInput] = None, user: dict = Depends(get_current_user),
+                            idempotency_key: Optional[str] = Header(default=None, alias="Idempotency-Key")):
+    """Pay a confirmed run — the real money moves in FLOW-006 (RC90 WP-04).
+
+    * Р120: every row with money now is paid from ITS account (request ``accounts`` →
+      ``account_id`` → the worker's ``pay_account_id``); none → 422 ``PAY_ACCOUNT_REQUIRED``,
+      nothing written (no silent "first Cash account" any more).
+    * Р118 (В11: the test firm's limit 1 000 €): a row above the firm's limit → 202, ONE pending
+      approval bound to this exact payment (amounts, accounts, run version); another person
+      approves it (``/payment-approvals``), the same request is sent again with ``approval_id``.
+    * Р117: the Outflows are written by the Payment Core (``record_payment``, one per worker,
+      deterministic id, one canonical AuditEvent each).
+    """
     tenant = _tenant(user)
     if user["role"] not in ["Admin", "Owner"]:
         raise HTTPException(status_code=403, detail="Only Admin/Owner")
     org_id = user["org_id"]
+    body = body or MarkPaidInput()
     run = await tenant.pay_runs.find_one({"id": run_id, "org_id": org_id})
     if not run:
         raise HTTPException(status_code=404, detail="Not found")
@@ -1578,28 +1675,62 @@ async def mark_pay_run_paid(run_id: str, body: Optional[MarkPaidInput] = None, u
         raise HTTPException(status_code=409, detail="Only a confirmed pay run can be marked paid (status %s)"
                             % run.get("status"))
 
+    # ── read-only checks: accounts (Р120) and the firm's limit (Р118) ──
+    accounts = await salary_payout.resolve_accounts(tenant, org_id, run, account_id=body.account_id,
+                                                    per_row=body.accounts)
+    request = salary_payout.payout_request(run, accounts)
+    key = (idempotency_key or "").strip() or salary_payout.derived_key(request)
+    ctx = payment_core.PaymentContext(user=user, db=db, tenant=tenant)
+    required, limit = await salary_payout.needs_second_person(tenant, run)
+    total = salary_payout.total_of(run)
+    approval_id = None
+    if required or body.approval_id:
+        gate = await payment_core.approval_gate(ctx, action=salary_payout.PAYOUT_ACTION, amount=total,
+                                                request=request, approval_id=body.approval_id,
+                                                idempotency_key=key)
+        if gate.approval is None:
+            appr_id = payment_core.approval_request_id(ctx, salary_payout.PAYOUT_ACTION, key)
+            # the same request again → the approval it already made (no second insert attempt)
+            appr = await tenant.payment_approvals.find_one({"id": appr_id, "org_id": org_id}, {"_id": 0})
+            if appr is None:
+                appr = await payment_core.request_approval(
+                    ctx, approval_id=appr_id,
+                    action=salary_payout.PAYOUT_ACTION, amount=total, currency="EUR", request=request,
+                    subject=salary_payout.payout_subject(run, accounts), limit=limit, idempotency_key=key)
+            return JSONResponse(status_code=202, content=dict(
+                payment_core.pending_approval_response(appr), pay_run_id=run_id))
+        approval_id = gate.approval_id
+
     now = datetime.now(timezone.utc).isoformat()
     payment_info = {
         "status": "paying",
         "paid_at": now,
         "paid_by": user["id"],
-        "payment_method": (body.payment_method if body else "") or "",
-        "payment_reference": (body.payment_reference if body else "") or "",
-        "payment_note": (body.payment_note if body else "") or "",
+        "payment_method": salary_payout.payment_method_label(accounts) or body.payment_method or "",
+        "payment_reference": body.payment_reference or "",
+        "payment_note": body.payment_note or "",
+        "paid_accounts": {eid: acc["id"] for eid, acc in accounts.items()},   # Р120
+        "payment_approval_id": approval_id,                                    # Р118
     }
+    if approval_id:             # Р118: the approval becomes "used" by THIS payment, once
+        await payment_core.use_approval(ctx, approval_id, key)
     lock = _op_lock("mark_paid", user, now)
     # R0-06: ONE atomic conditional transition confirmed → paying, which also takes the
     # run's operation lock. Only the request that wins it runs the side effects below; a
     # repeated or concurrent request, or one racing a reopen/PATCH still running, → 409.
+    # WP-04: the version is part of the condition — the accounts / approval were checked
+    # against exactly this run.
     run = await tenant.pay_runs.find_one_and_update(
         {"id": run_id, "org_id": org_id, "status": {"$in": list(MARK_PAID_FROM)},
-         "paid_at": None, "op_lock": None},
+         "paid_at": None, "op_lock": None, "version": run.get("version")},
         {"$set": dict(payment_info, paid_effects="pending", op_lock=lock)},
         projection={"_id": 0},
         # the document exactly as it was transitioned — its rows are what gets paid
         return_document=ReturnDocument.BEFORE,
     )
     if not run:
+        if approval_id:         # nothing moved for this request: the approval back
+            await payment_core.release_approval(ctx, approval_id, key)
         raise await _conflict(tenant, org_id, run_id, "Already paid")
 
     history = {
@@ -1609,14 +1740,17 @@ async def mark_pay_run_paid(run_id: str, body: Optional[MarkPaidInput] = None, u
         "reason": payment_info["payment_note"],
         "payment_method": payment_info["payment_method"],
         "payment_reference": payment_info["payment_reference"],
+        "paid_accounts": payment_info["paid_accounts"],
+        "payment_approval_id": approval_id,
         "totals_snapshot": run.get("totals", {}),
     }
+    payout = {"ctx": ctx, "accounts": accounts, "key": key, "approval_id": approval_id}
     # No multi-document transaction in the tenant layer. The run is claimed first, so a
     # failure below can never lead to a second payment: it ends as payment_failed with the
     # lock kept (fail closed, never retried automatically, flagged by audit-check). Every
     # effect is keyed by run (+ employee / adjustment), so a later resume cannot double.
     try:
-        await _apply_paid_effects(tenant, org_id, run, payment_info, now)
+        await _apply_paid_effects(tenant, org_id, run, payment_info, now, payout)
     except Exception as exc:
         await tenant.pay_runs.update_one(
             {"id": run_id, "org_id": org_id, "op_lock.token": lock["token"]},
@@ -1630,14 +1764,17 @@ async def mark_pay_run_paid(run_id: str, body: Optional[MarkPaidInput] = None, u
 
     return {"ok": True, "status": "paid", "paid_at": now,
             "payment_method": payment_info["payment_method"],
-            "payment_reference": payment_info["payment_reference"]}
+            "payment_reference": payment_info["payment_reference"],
+            "paid_accounts": payment_info["paid_accounts"],
+            "payment_approval_id": approval_id}
 
 
-async def _apply_paid_effects(tenant: TenantData, org_id: str, run: dict, payment_info: dict, now: str):
+async def _apply_paid_effects(tenant: TenantData, org_id: str, run: dict, payment_info: dict, now: str,
+                              payout: Optional[dict] = None):
     """Side effects of the paid transition; called only by the request that won it.
     The slips go last: payment_slips.status == "paid" is what paid-labor reads."""
     await _reduce_advances(tenant, org_id, run, now)
-    await _write_salary_outflows(tenant, org_id, run, payment_info, now)
+    await _write_salary_outflows(tenant, org_id, run, payment_info, now, payout)
     await sync_on_paid(run, org_id, now)
     await _mark_slips_paid(tenant, org_id, run, payment_info, now)
 
@@ -1648,7 +1785,8 @@ async def _reduce_advances(tenant: TenantData, org_id: str, run: dict, now: str)
     run_id = run["id"]
     for er in run.get("employee_rows", []):
         for idx, adj in enumerate(er.get("adjustments", []) or []):
-            if adj.get("type") in ("advance", "loan") and adj.get("ref_id") and (adj.get("amount") or 0) > 0:
+            # RC90 WP-04: loan_repayment reduces its loan too (it used to cut the pay only)
+            if adj.get("type") in ADJ_ADVANCE_TYPES and adj.get("ref_id") and (adj.get("amount") or 0) > 0:
                 adv = await tenant.advances.find_one({"id": adj["ref_id"], "org_id": org_id})
                 if adv and adv.get("status") != "Closed":
                     new_remaining = round((adv.get("remaining_amount") or 0) - adj["amount"], 2)
@@ -1666,43 +1804,29 @@ async def _reduce_advances(tenant: TenantData, org_id: str, run: dict, now: str)
                     )
 
 
-async def _write_salary_outflows(tenant: TenantData, org_id: str, run: dict, payment_info: dict, now: str):
-    # Salary leaves Каса/Банка — one cash movement per employee (with name + avatar in the register)
-    run_id = run["id"]
-    method = (payment_info.get("payment_method") or "cash").lower()
-    acc_type = "Bank" if method in ("bank_transfer", "bank", "transfer") else "Cash"
-    account = await tenant.financial_accounts.find_one({"org_id": org_id, "type": acc_type}) \
-        or await tenant.financial_accounts.find_one({"org_id": org_id, "type": "Cash"})
-    if account:
-        run_label = ("Заплата " + str(run.get("number", ""))).strip()
-        for er in run.get("employee_rows", []):
-            paid = round((er.get("paid_now_amount") or 0), 2)
-            if paid <= 0:
-                continue
-            emp_name = (" ".join(filter(None, [er.get("first_name"), er.get("last_name")])) or "Служител").strip()
-            # R0-06: one Outflow per (run, employee) — upsert on a deterministic id.
-            await tenant.finance_payments.update_one(
-                {"id": _salary_payment_id(run_id, er.get("employee_id")), "org_id": org_id},
-                {"$setOnInsert": {
-                    "direction": "Outflow",
-                    "amount": paid, "currency": "EUR", "date": now[:10],
-                    "method": "BankTransfer" if acc_type == "Bank" else "Cash",
-                    "account_id": account["id"], "counterparty_name": emp_name,
-                    "user_id": er.get("employee_id"),
-                    "reference": run_id, "note": run_label, "category": "Заплата",
-                    "created_at": now, "updated_at": now,
-                }},
-                upsert=True,
-            )
+async def _write_salary_outflows(tenant: TenantData, org_id: str, run: dict, payment_info: dict, now: str,
+                                 payout: Optional[dict] = None):
+    """Р117/Р120: salary leaves each worker's account (Каса/Банка) — one Outflow per (run,
+    employee) through the Payment Core (with name in the register, one AuditEvent each)."""
+    if not payout or not payout.get("accounts"):
+        return                     # nothing is paid now (no row with paid_now > 0)
+    await salary_payout.write_salary_outflows(
+        payout["ctx"], run, payout["accounts"], now,
+        idempotency_key=payout.get("key"), approval_id=payout.get("approval_id"))
 
 
 async def _mark_slips_paid(tenant: TenantData, org_id: str, run: dict, payment_info: dict, now: str):
+    paid_accounts = payment_info.get("paid_accounts") or {}
     await tenant.payment_slips.update_many(
         {"pay_run_id": run["id"], "org_id": org_id},
         {"$set": {"status": "paid", "paid_at": now,
                   "payment_method": payment_info["payment_method"],
                   "payment_reference": payment_info["payment_reference"]}},
     )
+    for eid, acc in paid_accounts.items():        # Р120: the slip shows its account
+        await tenant.payment_slips.update_many(
+            {"pay_run_id": run["id"], "org_id": org_id, "employee_id": eid},
+            {"$set": {"paid_account_id": acc}})
 
 
 # ── Update Draft ───────────────────────────────────────────────────
@@ -1733,6 +1857,7 @@ async def update_pay_run(run_id: str, data: PayRunCreateInput, user: dict = Depe
         tenant, org_id, preview, data.rows,
         fallback_report_ids={eid: er.get("selected_report_ids") for eid, er in existing_row_map.items()},
     )
+    await _validate_adjustments(tenant, org_id, selected_rows)     # RC90 WP-04, before any write
 
     employee_rows = []
     grand = {"earned": 0, "bonuses": 0, "deductions": 0, "paid": 0, "remaining": 0}
@@ -1741,7 +1866,7 @@ async def update_pay_run(run_id: str, data: PayRunCreateInput, user: dict = Depe
         eid = row["employee_id"]
         adj_list, total_bonuses, total_deductions = [], 0, 0
         for a in ovr.adjustments:
-            adj_list.append({"type": a.type, "title": a.title, "amount": a.amount, "note": a.note, "ref_id": a.ref_id})
+            adj_list.append(_adjustment_doc(a))   # RC90 WP-04: + bonus_kind
             if a.type == "bonus":
                 total_bonuses += a.amount
             else:

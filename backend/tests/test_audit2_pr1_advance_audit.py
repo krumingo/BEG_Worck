@@ -19,7 +19,9 @@ Rules under test (real MongoDB replica set, ST-01 tenants A and B, off / shadow 
   one key x3          -> exactly ONE canonical event (create, repay, deduction) and, for the
                          create, still exactly one legacy ``audit_logs`` row;
   resume              -> calling the audit helper again under the same key adds nothing;
-  cap                 -> a repayment above the balance records applied = the balance;
+  over-repay          -> RC90 WP-04 / Р122: a repayment above the balance is refused (400),
+                         no event; the exact balance closes it (one event, applied = balance);
+  deduction           -> RC90 WP-04 / Р121: ``apply-deduction`` is removed (410), no event;
   scope               -> project advance -> scope project/<id>; no project -> None/None;
   tenant B            -> B's chain holds no event of A's advances; B repaying A's advance
                          -> 404, no event in A or B;
@@ -173,9 +175,12 @@ def run_harness(mongo_url: str, out_json: Path) -> Dict[str, Any]:
                           "events": [e for e in events("A", adv) if e["action"] == "hr.advance.repaid"],
                           "advance": advance(adv)}
             okey = "aud2pr1-r-" + uuid.uuid4().hex
-            ov = [call("A:accountant", "/api/advances/%s/repay?amount=500" % adv, okey)
+            refused = [call("A:accountant", "/api/advances/%s/repay?amount=500" % adv,
+                            "aud2pr1-r-" + uuid.uuid4().hex) for _ in range(2)]   # Р122
+            ov = [call("A:accountant", "/api/advances/%s/repay?amount=60" % adv, okey)
                   for _ in range(2)]
             m["over_repay"] = {"statuses": [r["status"] for r in ov],
+                               "refused": [r["status"] for r in refused],
                                "events": [e for e in events("A", adv)
                                           if e["action"] == "hr.advance.repaid"],
                                "advance": advance(adv)}
@@ -302,38 +307,35 @@ def check_result(result: Dict[str, Any]) -> None:
         assert r["advance"]["remaining"] == 60 and r["advance"]["repayments"] == 1, (mode, r)
 
         o = m["over_repay"]
+        assert o["refused"] == [400, 400], (mode, o)                    # Р122: no silent cap
         assert o["statuses"] == [200, 200], (mode, o)
-        assert len(o["events"]) == 2, (mode, o)                         # 40, then the capped one
+        assert len(o["events"]) == 2, (mode, o)                         # 40, then the closing 60
         capped = next(x for x in o["events"]
-                      if x["structured_diff"]["requested_amount"] == 500)
+                      if x["structured_diff"]["requested_amount"] == 60)
         assert capped["structured_diff"]["applied_amount"] == 60, (mode, capped)
         assert capped["structured_diff"]["remaining_amount"] == {"before": 60, "after": 0}, (mode, capped)
         assert o["advance"]["status"] == "Closed", (mode, o)
 
         assert m["resume"]["after"] == m["resume"]["before"], (mode, m["resume"])
 
-        dd = m["deduction"]
-        assert dd["statuses"] == [200, 200, 200], (mode, dd)
-        e = _one(dd["events"], mode, "deduction")                       # PR1-1: was 0
-        assert (e["scope_type"], e["scope_id"]) == ("project", m["create"]["project_id"]), (mode, e)
-        assert e["structured_diff"]["remaining_amount"] == {"before": 100, "after": 85}, (mode, e)
-        assert e["structured_diff"]["applied_amount"] == 15, (mode, e)
-        assert dd["advance"]["remaining"] == 85 and dd["advance"]["deductions"] == 1, (mode, dd)
+        dd = m["deduction"]                                             # RC90 WP-04 / Р121
+        assert dd["statuses"] == [410, 410, 410], (mode, dd)
+        assert dd["events"] == [], (mode, dd)
+        assert dd["advance"]["remaining"] == 100 and dd["advance"]["deductions"] == 0, (mode, dd)
 
         for role, f in m["forbidden"].items():
             assert f == {"statuses": [403, 403], "advance_changed": False,
                          "new_events": 0, "new_inflows": 0}, (mode, role, f)
 
         t = m["tenant"]
-        assert t == {"statuses": [404, 404], "new_events_A": 0, "new_events_B": 0,
+        # RC90 WP-04 / Р121: apply-deduction answers 410 for every caller with the role
+        assert t == {"statuses": [404, 410], "new_events_A": 0, "new_events_B": 0,
                      "b_sees_a": []}, (mode, t)
 
 
 # ═══════════════════════════════════════════════════════════════════ static / DB-free
 @pytest.mark.parametrize("fn, action", [("create_advance", "hr.advance.created"),
-                                        ("repay_advance", "hr.advance.repaid"),
-                                        ("apply_advance_deduction",
-                                         "hr.advance.deduction_applied")])
+                                        ("repay_advance", "hr.advance.repaid")])
 def test_each_advance_write_audits_inside_the_money_write_once_per_key(fn, action):
     from app.routes import hr
     src = inspect.getsource(getattr(hr, fn))

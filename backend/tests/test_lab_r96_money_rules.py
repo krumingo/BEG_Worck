@@ -65,7 +65,8 @@ async def pay(c, wid, amount):
     assert r.status_code == 200, r.text
     run_id = r.json()["id"]
     rp = await c.post("/api/pay-runs/%s/mark-paid" % run_id, headers=headers("admin"),
-                      json={"payment_method": "cash", "payment_reference": "", "payment_note": ""})
+                      json={"payment_method": "cash", "payment_reference": "", "payment_note": "",
+                            "account_id": "acc-lab-cash"})   # RC90 WP-04 / Р120
     assert rp.status_code == 200, rp.text
     return run_id
 
