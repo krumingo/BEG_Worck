@@ -19,6 +19,31 @@ import {
   Save, Loader2, Download, Plus, Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
+import { apiErrorText } from "@/lib/idempotency";
+
+// RC90 WP-12 (Р184): coordinates, access and the site contact; the contact is sent only
+// when the server showed it to this user (``contact_hidden``), so a save never clears it.
+export function siteFormFrom(project) {
+  const loc = project?.site_location || {};
+  return {
+    lat: loc.lat ?? "", lng: loc.lng ?? "",
+    access: project?.site_access_notes || "",
+    contactName: project?.site_contact_name || "", contactPhone: project?.site_contact_phone || "",
+  };
+}
+
+export function sitePayload(site, project) {
+  const lat = String(site.lat).trim(); const lng = String(site.lng).trim();
+  const out = {
+    site_location: lat !== "" && lng !== "" ? { lat: Number(lat), lng: Number(lng) } : {},
+    site_access_notes: site.access,
+  };
+  if (!project?.contact_hidden) {
+    out.site_contact_name = site.contactName;
+    out.site_contact_phone = site.contactPhone;
+  }
+  return out;
+}
 
 const OBJ_TYPES = [
   { value: "apartment", label: "Апартамент" },
@@ -42,6 +67,7 @@ export default function ProjectInfoPanel({ projectId, project, onUpdated }) {
   const [invoice, setInvoice] = useState(project?.invoice_details || {});
   const [objType, setObjType] = useState(project?.object_type || "");
   const [objDetails, setObjDetails] = useState(project?.object_details || {});
+  const [site, setSite] = useState(siteFormFrom(project));
 
   useEffect(() => {
     setAddr(project?.structured_address || {});
@@ -49,7 +75,9 @@ export default function ProjectInfoPanel({ projectId, project, onUpdated }) {
     setInvoice(project?.invoice_details || {});
     setObjType(project?.object_type || "");
     setObjDetails(project?.object_details || {});
+    setSite(siteFormFrom(project));
   }, [project]);
+  const setS = (k, v) => setSite(p => ({ ...p, [k]: v }));
 
   const setA = (k, v) => setAddr(p => ({ ...p, [k]: v }));
   const setOwner = (k, v) => setContacts(p => ({ ...p, owner: { ...p.owner, [k]: v } }));
@@ -74,10 +102,11 @@ export default function ProjectInfoPanel({ projectId, project, onUpdated }) {
         invoice_details: invoice,
         object_type: objType || null,
         object_details: objDetails,
+        ...sitePayload(site, project),
       });
       onUpdated?.(res.data);
       toast.success(t("projectDetails.saved"));
-    } catch (err) { toast.error(err.response?.data?.detail || t("common.error")); }
+    } catch (err) { toast.error(apiErrorText(err, t("common.error"))); }
     finally { setSaving(false); }
   };
 
@@ -110,6 +139,22 @@ export default function ProjectInfoPanel({ projectId, project, onUpdated }) {
           <div className="space-y-1"><Label className="text-xs">{t("projectDetails.postalCode")}</Label><Input value={addr.postal_code || ""} onChange={e => setA("postal_code", e.target.value)} placeholder="1000" /></div>
         </div>
         <div className="mt-2 space-y-1"><Label className="text-xs">{t("projectDetails.accessNotes")}</Label><Input value={addr.notes || ""} onChange={e => setA("notes", e.target.value)} placeholder={t("projectDetails.accessNotesPlaceholder")} /></div>
+      </div>
+
+      {/* RC90 WP-12 (Р184): the site — coordinates for „📍 Навигация“, access, contact */}
+      <div data-testid="project-site-fields">
+        <div className="flex items-center gap-2 mb-1">
+          <MapPin className="w-4 h-4 text-amber-400" />
+          <span className="font-semibold text-sm">{t("wp12.site.sectionTitle")}</span>
+        </div>
+        <p className="text-[11px] text-muted-foreground mb-3">{t("wp12.site.hint")}</p>
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+          <div className="space-y-1"><Label className="text-xs">{t("wp12.site.lat")}</Label><Input inputMode="decimal" value={site.lat} onChange={e => setS("lat", e.target.value)} placeholder="42.6977" data-testid="site-lat" /></div>
+          <div className="space-y-1"><Label className="text-xs">{t("wp12.site.lng")}</Label><Input inputMode="decimal" value={site.lng} onChange={e => setS("lng", e.target.value)} placeholder="23.3219" data-testid="site-lng" /></div>
+          {!project?.contact_hidden && <div className="space-y-1"><Label className="text-xs">{t("wp12.site.contactName")}</Label><Input value={site.contactName} onChange={e => setS("contactName", e.target.value)} data-testid="site-contact-name" /></div>}
+          {!project?.contact_hidden && <div className="space-y-1"><Label className="text-xs">{t("wp12.site.contactPhone")}</Label><Input type="tel" value={site.contactPhone} onChange={e => setS("contactPhone", e.target.value)} data-testid="site-contact-phone" /></div>}
+        </div>
+        <div className="mt-2 space-y-1"><Label className="text-xs">{t("wp12.site.accessNotes")}</Label><Input value={site.access} onChange={e => setS("access", e.target.value)} data-testid="site-access-notes" /></div>
       </div>
 
       {/* Contacts */}

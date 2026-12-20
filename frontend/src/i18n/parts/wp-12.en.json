@@ -1,1 +1,139 @@
-{}
+{
+  "wp12": {
+    "status": {
+      "Draft": "Draft",
+      "Active": "Active",
+      "Paused": "Paused",
+      "Stopped": "Stopped",
+      "Completed": "Technically completed",
+      "FinanciallyClosed": "Financially closed",
+      "Cancelled": "Cancelled",
+      "Archived": "Archived",
+      "Finished": "Finished",
+      "Overhead": "Overhead"
+    },
+    "site": {
+      "title": "The site",
+      "address": "Address",
+      "noAddress": "No address entered",
+      "access": "Access",
+      "navigate": "📍 Navigate",
+      "contact": "Site contact",
+      "ownerContact": "Owner",
+      "call": "Call",
+      "contactHidden": "The contact is visible to the technician and the manager",
+      "coords": "Coordinates",
+      "lat": "Latitude (lat)",
+      "lng": "Longitude (lng)",
+      "accessNotes": "How to get in (key, code, guard)",
+      "contactName": "Site contact person",
+      "contactPhone": "Contact phone",
+      "sectionTitle": "Site — coordinates, access, contact",
+      "hint": "Workers see the address, access and navigation, but not the name and phone."
+    },
+    "life": {
+      "pause": "Pause",
+      "resume": "Resume",
+      "finClose": "Close financially",
+      "pauseTitle": "Pause the project",
+      "pauseHelp": "The project stops without losing history. State the reason and the resume condition.",
+      "reason": "Reason",
+      "requestedBy": "Requested by",
+      "party": "Responsible party",
+      "scope": "Scope",
+      "scopeWhole": "Whole project",
+      "scopePart": "Part of the project",
+      "scopeNote": "Which part",
+      "pauseDate": "Pause date",
+      "resumeCondition": "Resume condition",
+      "expectedResume": "Expected resume date",
+      "resumeTitle": "Resume the project",
+      "resumeHelp": "Everything below is checked before resuming.",
+      "needsAnnex": "An annex or an extra offer is needed",
+      "finTitle": "Financial close",
+      "finHelp": "A project is closed financially only when nothing is open.",
+      "checking": "Checking open positions…",
+      "canClose": "Nothing is open — the project can be closed.",
+      "blockers": "Blocks the close",
+      "tracked": "Tracked, does not block",
+      "notChecked": "Not checked automatically",
+      "pausedSince": "Paused since",
+      "cancel": "Cancel",
+      "confirm": "Confirm",
+      "failed": "The action was not saved",
+      "fillRequired": "Fill in the required fields",
+      "parties": {
+        "client": "Client",
+        "beg": "BEG",
+        "subcontractor": "Subcontractor",
+        "supplier": "Supplier",
+        "designer": "Designer",
+        "authority": "Authority",
+        "weather": "Weather",
+        "other": "Other"
+      },
+      "checks": {
+        "conditions": "Site conditions allow work",
+        "prices": "Prices are up to date",
+        "materials": "Materials are available",
+        "resources": "People and equipment are secured",
+        "risk": "Risks are reviewed",
+        "schedule": "The schedule is updated",
+        "contract_effect": "The contract effect is clear"
+      }
+    },
+    "changes": {
+      "title": "Project changes",
+      "empty": "No changes on this project",
+      "payer": "Who pays",
+      "status": "Status",
+      "offer": "Offer",
+      "unassigned": "without a payer",
+      "authorize": "Authorize",
+      "reject": "Reject",
+      "reasonPrompt": "Reason for the change",
+      "saved": "The change is saved",
+      "payers": {
+        "client": "Client",
+        "beg": "BEG",
+        "subcontractor": "Subcontractor",
+        "supplier": "Supplier",
+        "warranty": "Warranty",
+        "tbd": "Not decided"
+      },
+      "statuses": {
+        "rejected": "Rejected",
+        "authorized": "Authorized",
+        "approved": "Approved by the client",
+        "waiting_client": "Waiting for the client",
+        "new": "New",
+        "no_price": "No price"
+      }
+    },
+    "acts": {
+      "layers": "Act deductions",
+      "retentionPercent": "Retention %",
+      "retentionDue": "Retention due date",
+      "advanceOffset": "Advance offset",
+      "otherDeductions": "Other deductions",
+      "otherNote": "Reason for the other deductions",
+      "gross": "Value",
+      "net": "Payable",
+      "invoice": "Invoice the act",
+      "invoiced": "Invoiced",
+      "reverse": "Reverse",
+      "reversed": "Reversed",
+      "reversal": "Reversal act",
+      "reverseReason": "Reason for reversing the act",
+      "invoiceDone": "A draft invoice was created",
+      "reverseDone": "A reversal act was created",
+      "authorCannotConfirm": "The author of the act cannot confirm it — a second person is needed",
+      "subRetention": "Subcontractor retention"
+    }
+  },
+  "projects": {
+    "status": {
+      "financiallyclosed": "Financially closed"
+    }
+  }
+}
