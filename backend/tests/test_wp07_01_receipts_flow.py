@@ -9,7 +9,9 @@ RC90 WP-07 — бонове от снимка → разход по обекти
 
 Plus the rules around it: the site check per line (✓ / ⚠ / ✗, ✓ сам, ✓ офис) locks the
 approval; four eyes and Р198 (Крум's own receipt is cost at once); В8 (sums only of one's
-own receipts); Р59 (cash receipt without a counterparty only small, with the file);
+own receipts); Р59 + Р202 (cash receipt without a counterparty at any amount, with the
+file); a card receipt never waits for Р118 (the approver is the second person), „Изплати“
+above the limit does;
 Р197(3) (tool / machine → company property, never project cost); the unreadable photo;
 idempotency; tenant isolation; no ``pending_expenses`` anywhere; finance.py int() fix.
 
@@ -473,8 +475,10 @@ def test_09_return_reject_idempotency_and_keys(monkeypatch, backend, mode):
     run(monkeypatch, backend, mode, scenario)
 
 
-def test_10_card_payment_above_limit_waits_for_second_person(monkeypatch, backend, mode):
-    """В11: the firm's limit 1 000 € — a 💳 card receipt above it waits for another person."""
+def test_10_card_receipt_never_waits_for_r118_the_approver_is_the_second_person(monkeypatch, backend, mode):
+    """Решение на оркестратора 20.12 (Р118, В5): a 💳 company-card receipt is NOT sent to the
+    Р118 second-person request at any amount (the money has left already); the second person
+    is the office approver, never the buyer. The 1 000 € limit stays for „Изплати“."""
     async def scenario(c, op):
         await op.settings.insert_one({"_id": "payment_approval_limit_" + ORG_A, "org_id": ORG_A,
                                       "limit": 1000.0})
@@ -485,17 +489,31 @@ def test_10_card_payment_above_limit_waits_for_second_person(monkeypatch, backen
         r = await approve(c, d["id"])
         assert r.status_code == 422                        # the card's account is required
         r = await approve(c, d["id"], body={"account_id": BANK_A})
-        assert r.status_code == 202 and r.json()["approval_required"] is True, r.text
-        appr = r.json()["approval"]["id"]
-        rec = await get(c, "acct-a", f"/api/receipts/{d['id']}")
-        assert rec["status"] == "submitted"
-        assert await op.finance_payments.count_documents({"receipt_id": d["id"]}) == 0
-        await op.payment_approvals.update_one({"id": appr}, {"$set": {"status": "approved",
-                                                                     "decided_by": "admin-a"}})
-        r = await approve(c, d["id"], body={"account_id": BANK_A, "approval_id": appr})
-        assert r.status_code == 201, r.text
+        assert r.status_code == 201, r.text                # 1 200 € > limit — still no 202
+        assert r.json()["status"] == "approved"
         [p] = await op.finance_payments.find({"receipt_id": d["id"]}, {"_id": 0}).to_list(None)
         assert p["account_id"] == BANK_A and p["amount"] == 1200.0 and p["paid_with"] == "card"
+        assert await op.payment_approvals.count_documents({}) == 0
+        # the office person who bought with the card does not approve his own receipt (В5)
+        own = await draft(c, "acct-a", paid_with="card", document_type="invoice",
+                          supplier_name="Склад ЕООД", receipt_no="F-78",
+                          lines=[line(qty=1, price=50, allocations=[proj(PRJA, 1)])])
+        await submit(c, "acct-a", own["id"])
+        r = await approve(c, own["id"], body={"account_id": BANK_A})
+        assert r.status_code == 403 and r.json()["detail"]["error_code"] == "FOUR_EYES"
+        assert await op.finance_payments.count_documents({"receipt_id": own["id"]}) == 0
+        # ... while „Изплати“ (money out of the cash desk to the person) above the limit
+        # still waits for the second person (Р118 / В11)
+        mine = await draft(c, "tech-a", paid_with="own", document_type="invoice",
+                           supplier_name="Склад ЕООД", receipt_no="F-79",
+                           lines=[line(qty=1, price=1000, allocations=[proj(PRJA, 1)])])
+        await submit(c, "tech-a", mine["id"])
+        assert (await approve(c, mine["id"])).status_code == 201
+        acc = await account_of(op, "tech-a")
+        r = await c.post(f"/api/accountable/accounts/{acc['id']}/reimburse", headers=hdr("acct-a"),
+                         json={"from_account_id": BANK_A})
+        assert r.status_code == 202 and r.json()["approval_required"] is True, r.text
+        assert await op.payment_approvals.count_documents({}) == 1
     run(monkeypatch, backend, mode, scenario)
 
 

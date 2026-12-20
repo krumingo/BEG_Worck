@@ -13,7 +13,8 @@
    →  „✓ Одобри всичко“ →  фактурата става официална (разход по обектите веднъж) + плащане през Payment Core:
                             💵 служебни → от подотчетната сметка на купувача
                             👛 мои      → от същата сметка; салдо < 0 = фирмата дължи → „Изплати“ (Р123)
-                            💳 карта    → от избраната фирмена сметка (над лимита — втори човек, Р118/В11)
+                            💳 карта    → от избраната фирмена сметка; без заявка по Р118 при никаква сума
+                                          (парите вече са излезли) — вторият човек е одобряващият ≠ купувача (В5)
                             🏦 по банка → остава неплатена фактура към доставчика
 Р198: бон на Owner (Крум) се одобрява в същата стъпка („разход веднага“).
 ```
@@ -35,8 +36,8 @@
 | POST | `/api/receipts/{id}/submit` | купувачът / офис | „Изпрати“; нечетлив без редове — „Изпрати така“ |
 | POST | `/api/receipts/{id}/lines/{line_id}/check` | техник | `{project_id, decision: confirmed / partial / not_for_this_project, qty_present, note}` |
 | POST | `/api/receipts/{id}/lines/{line_id}/office-check` | офис | `{dest_type, dest_ref_id, note}`; над ⚠/✗ — бележка задължителна |
-| POST | `/api/receipts/{id}/approve` | офис (не купувачът; Owner може своя) | `{account_id (карта), approval_id}` → 201 или 202 (чака втори човек) |
-| POST | `/api/receipts/approve-batch` | офис | `{receipt_ids: [...]}` → резултат по бон |
+| POST | `/api/receipts/{id}/approve` | офис (не купувачът — иначе 403 `FOUR_EYES`; Owner може своя, Р198) | `{account_id (карта)}` → 201; без 202 и при карта над лимита |
+| POST | `/api/receipts/approve-batch` | офис | `{receipt_ids: [...]}` → резултат по бон (`ok`, `status` или `status_code` + `detail`) |
 | POST | `/api/receipts/{id}/return` | офис | `{reason}` — вижда се при човека |
 | POST | `/api/receipts/{id}/reject` | офис | `{reason}` — Draft фактурата → Cancelled |
 
@@ -56,7 +57,7 @@
 | GET | `/api/accountable/accounts/{id}/report` | офис / човекът | получени, похарчени, свои, върнати, изплатени, по обекти, по документи, `blockers`, `can_settle` |
 | POST | `/api/accountable/issue` | офис | `{holder_user_id, amount, from_account_id, date, note}` — каса → човек (Р132, без втори човек) |
 | POST | `/api/accountable/handovers/{transfer_id}/received` | човекът | „Получих“ |
-| POST | `/api/accountable/accounts/{id}/reimburse` | офис | `{from_account_id, amount?, approval_id?}` — „Изплати“ свои пари; над лимита 202 |
+| POST | `/api/accountable/accounts/{id}/reimburse` | офис | `{from_account_id, amount?, approval_id?}` — „Изплати“ свои пари; над лимита (В11: 1 000 €) 202 — втори човек по Р118 |
 | POST | `/api/accountable/accounts/{id}/return` | офис | `{to_account_id, amount?}` — „Върна ми“ |
 | POST | `/api/accountable/accounts/{id}/settle` | офис | `{note}` — „уреден“; само без чакащи бонове и „Получих“ |
 

@@ -18,7 +18,7 @@ Receipts (any signed-in person of the firm snaps his own; the office decides):
   POST /receipts/{receipt_id}/submit               „Изпрати“ / „Изпрати така“
   POST /receipts/{receipt_id}/lines/{line_id}/check         technician ✓ / ⚠ / ✗
   POST /receipts/{receipt_id}/lines/{line_id}/office-check  office ✓
-  POST /receipts/{receipt_id}/approve              office „✓ Одобри всичко“ (201 / 202)
+  POST /receipts/{receipt_id}/approve              office „✓ Одобри всичко“ (201)
   POST /receipts/approve-batch                     office: several at once
   POST /receipts/{receipt_id}/return               office: back for correction
   POST /receipts/{receipt_id}/reject               office: refused
@@ -237,10 +237,7 @@ async def submit_receipt(receipt_id: str, user: dict = Depends(get_current_user)
         if user.get("role") == "Owner" and doc.get("buyer_user_id") == user["id"] \
                 and doc.get("linked_supplier_invoice_id"):
             # Р198: „бонове на Крум са разход веднага“ — approved in the same step
-            out = await rc.approve(tenant, user, doc, {}, key, _fin()._ctx(user, tenant))
-            if out.get("approval_required"):
-                return {**doc, "approval_required": True, "payment_approval": out}
-            doc = out
+            doc = await rc.approve(tenant, user, doc, {}, key, _fin()._ctx(user, tenant))
         return await _with_state(tenant, user, doc)
 
     return await _fin()._once(user, key, "receipts.submit", {"receipt_id": receipt_id}, work)
@@ -301,9 +298,7 @@ async def approve_batch(data: Dict[str, Any] = Body(...), user: dict = Depends(g
                                     _fin()._ctx(user, tenant))
         try:
             out = await _fin()._once(user, sub_key, "receipts.approve", {"receipt_id": rid, "body": {}}, work)
-            results.append({"receipt_id": rid, "ok": not out.get("approval_required"),
-                            "status": out.get("status"),
-                            "approval_required": bool(out.get("approval_required"))})
+            results.append({"receipt_id": rid, "ok": True, "status": out.get("status")})
         except HTTPException as exc:
             results.append({"receipt_id": rid, "ok": False, "status_code": exc.status_code,
                             "detail": exc.detail})
@@ -322,12 +317,10 @@ async def approve_receipt(receipt_id: str, data: Dict[str, Any] = Body(default={
         tenant = _tenant(user)
         out = await rc.approve(tenant, user, await rc.get_receipt(tenant, receipt_id), body, key,
                                _fin()._ctx(user, tenant))
-        if out.get("approval_required"):
-            return out
         return await _with_state(tenant, user, out)
 
     fp = {"receipt_id": receipt_id, "body": body}
-    return _fin()._approval_answer(await _fin()._once(user, key, "receipts.approve", fp, work))
+    return await _fin()._once(user, key, "receipts.approve", fp, work)
 
 
 @router.post("/receipts/{receipt_id}/return")

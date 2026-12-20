@@ -20,7 +20,8 @@ The flow (no new collection, no ``pending_expenses``):
         👛 мои      → from the same personal account — its balance goes below 0 =
                       the company owes the person, paid back from the cash desk („Изплати“,
                       Р123; ``app.services.accountable``);
-        💳 карта    → from the chosen company account (Р118: second person above the limit);
+        💳 карта    → from the chosen company account; no Р118 request at any amount (the
+                      money has left) — the office approver ≠ the buyer is the second person;
         🏦 по банка → stays an open supplier invoice, paid later as any other.
   Р198: a receipt sent by the Owner (Крум) is cost at once — approved in the same step.
   Unreadable photo: „Изпрати така — Крум ще провери“ → sent without lines; the office
@@ -869,18 +870,12 @@ async def approve(tenant, actor: dict, doc: dict, body: dict, key: str, ctx) -> 
     await ensure_payable(tenant, invoice)                    # Р44: every line allocated 100 %
     account = await payment_account(tenant, actor, doc, body)
     amount = round(float(invoice.get("total") or 0), 2)
+    # Решение на оркестратора 20.12 (Р118, В5): a receipt paid with the company card does
+    # NOT go through the Р118 second-person request at any amount — the money has already
+    # left. The second person is this office approval, never the buyer (FOUR_EYES above;
+    # the one exception is Крум's own receipt, Р198). The 1 000 € limit stays for
+    # „Изплати“ (accountable reimburse) and pay runs (WP-04).
     approval_id = None
-    if doc.get("paid_with") == PAID_CARD:
-        # Р118 / В11: money leaves a company account now — second person above the limit
-        pending, approval_id = await payment_core.approval_checkpoint(
-            ctx, action="receipts.card_payment.create", amount=amount,
-            currency=invoice.get("currency", "EUR"),
-            request={"receipt_id": doc["id"], "account_id": account["id"]},
-            subject={"type": "receipt_card_payment", "receipt_id": doc["id"],
-                     "invoice_id": invoice["id"], "account_id": account["id"]},
-            approval_id=body.get("approval_id"), idempotency_key=key)
-        if pending is not None:
-            return pending
     # the office-type checks still open are done by this „Одобри всичко“
     for row in state["office_open"]:
         line = next(l for l in await _invoice_line_docs(tenant, doc) if l["id"] == row["invoice_line_id"])
