@@ -150,7 +150,7 @@
  ],
  "mongo": "local replica set (oplog)",
  "outbound_http": "closed local port",
- "seconds": 34.1,
+ "seconds": 25.8,
  "rows": [
   {
    "mode": "off",
@@ -569,6 +569,7 @@
    "status": 200,
    "error_code": null,
    "written": [
+    "op.audit_logs",
     "op.subcontractor_acts",
     "op.subcontractor_packages"
    ],
@@ -589,6 +590,7 @@
    "status": 200,
    "error_code": null,
    "written": [
+    "op.audit_logs",
     "op.subcontractor_acts",
     "op.subcontractor_packages"
    ],
@@ -639,6 +641,7 @@
    "status": 200,
    "error_code": null,
    "written": [
+    "op.audit_logs",
     "op.subcontractor_acts",
     "op.subcontractor_packages"
    ],
@@ -3015,6 +3018,7 @@
    "status": 200,
    "error_code": null,
    "written": [
+    "op.audit_logs",
     "op.subcontractor_acts",
     "op.subcontractor_packages"
    ],
@@ -3035,6 +3039,7 @@
    "status": 200,
    "error_code": null,
    "written": [
+    "op.audit_logs",
     "op.subcontractor_acts",
     "op.subcontractor_packages"
    ],
@@ -3085,6 +3090,7 @@
    "status": 200,
    "error_code": null,
    "written": [
+    "op.audit_logs",
     "op.subcontractor_acts",
     "op.subcontractor_packages"
    ],
@@ -6160,6 +6166,7 @@
    "status": 200,
    "error_code": null,
    "written": [
+    "op.audit_logs",
     "op.subcontractor_acts",
     "op.subcontractor_packages"
    ],
@@ -6180,6 +6187,7 @@
    "status": 200,
    "error_code": null,
    "written": [
+    "op.audit_logs",
     "op.subcontractor_acts",
     "op.subcontractor_packages"
    ],
@@ -6230,6 +6238,7 @@
    "status": 200,
    "error_code": null,
    "written": [
+    "op.audit_logs",
     "op.subcontractor_acts",
     "op.subcontractor_packages"
    ],
@@ -8606,6 +8615,7 @@
    "status": 200,
    "error_code": null,
    "written": [
+    "op.audit_logs",
     "op.subcontractor_acts",
     "op.subcontractor_packages"
    ],
@@ -8626,6 +8636,7 @@
    "status": 200,
    "error_code": null,
    "written": [
+    "op.audit_logs",
     "op.subcontractor_acts",
     "op.subcontractor_packages"
    ],
@@ -8676,6 +8687,7 @@
    "status": 200,
    "error_code": null,
    "written": [
+    "op.audit_logs",
     "op.subcontractor_acts",
     "op.subcontractor_packages"
    ],
@@ -11781,6 +11793,7 @@
    "status": 200,
    "error_code": null,
    "written": [
+    "op.audit_logs",
     "op.subcontractor_acts",
     "op.subcontractor_packages"
    ],
@@ -11801,6 +11814,7 @@
    "status": 200,
    "error_code": null,
    "written": [
+    "op.audit_logs",
     "op.subcontractor_acts",
     "op.subcontractor_packages"
    ],
@@ -11855,6 +11869,7 @@
    "status": 200,
    "error_code": null,
    "written": [
+    "op.audit_logs",
     "op.subcontractor_acts",
     "op.subcontractor_packages"
    ],
@@ -14405,6 +14420,7 @@
    "status": 200,
    "error_code": null,
    "written": [
+    "op.audit_logs",
     "op.subcontractor_acts",
     "op.subcontractor_packages"
    ],
@@ -14425,6 +14441,7 @@
    "status": 200,
    "error_code": null,
    "written": [
+    "op.audit_logs",
     "op.subcontractor_acts",
     "op.subcontractor_packages"
    ],
@@ -14479,6 +14496,7 @@
    "status": 200,
    "error_code": null,
    "written": [
+    "op.audit_logs",
     "op.subcontractor_acts",
     "op.subcontractor_packages"
    ],
@@ -17412,11 +17430,11 @@
    "user": "technician",
    "kind": "expired",
    "active": true,
-   "from_date": "2026-11-01",
-   "to_date": "2026-11-30",
+   "from_date": "2026-11-20",
+   "to_date": "2026-12-19",
    "mirror_status": "active",
-   "mirror_valid_from": "2026-11-01T00:00:00+00:00",
-   "mirror_valid_to": "2026-11-30T23:59:59.999999+00:00",
+   "mirror_valid_from": "2026-11-20T00:00:00+00:00",
+   "mirror_valid_to": "2026-12-19T23:59:59.999999+00:00",
    "mirror_has_field_actions": true
   },
   {
@@ -17424,10 +17442,10 @@
    "user": "requester",
    "kind": "future",
    "active": true,
-   "from_date": "2026-12-02",
+   "from_date": "2026-12-21",
    "to_date": null,
    "mirror_status": "active",
-   "mirror_valid_from": "2026-12-02T00:00:00+00:00",
+   "mirror_valid_from": "2026-12-21T00:00:00+00:00",
    "mirror_valid_to": null,
    "mirror_has_field_actions": true
   },
@@ -17436,11 +17454,11 @@
    "user": "technician",
    "kind": "expired",
    "active": true,
-   "from_date": "2026-11-01",
-   "to_date": "2026-11-30",
+   "from_date": "2026-11-20",
+   "to_date": "2026-12-19",
    "mirror_status": "active",
-   "mirror_valid_from": "2026-11-01T00:00:00+00:00",
-   "mirror_valid_to": "2026-11-30T23:59:59.999999+00:00",
+   "mirror_valid_from": "2026-11-20T00:00:00+00:00",
+   "mirror_valid_to": "2026-12-19T23:59:59.999999+00:00",
    "mirror_has_field_actions": true
   },
   {
@@ -17448,10 +17466,10 @@
    "user": "requester",
    "kind": "future",
    "active": true,
-   "from_date": "2026-12-02",
+   "from_date": "2026-12-21",
    "to_date": null,
    "mirror_status": "active",
-   "mirror_valid_from": "2026-12-02T00:00:00+00:00",
+   "mirror_valid_from": "2026-12-21T00:00:00+00:00",
    "mirror_valid_to": null,
    "mirror_has_field_actions": true
   }
