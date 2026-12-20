@@ -253,6 +253,15 @@ async def load_all(tenant, user, trip_id: str, op: KeyedOp) -> Dict:
     return {"trip": trip}
 
 
+async def _attach_invoice(tenant, req_id: str, file_ids: List[str]) -> None:
+    """Р188(3): the trip's invoice photo belongs to its supplier requests; the
+    site receipt carries it to the office (Р128 „закачи цена от документ")."""
+    req = await rq.get_request(tenant, req_id)
+    merged = list(dict.fromkeys(list(req.get("invoice_file_ids") or []) + list(file_ids)))
+    if merged != list(req.get("invoice_file_ids") or []):
+        await rq.save(tenant, req, {"invoice_file_ids": merged})
+
+
 async def invoice(tenant, user, trip_id: str, data: Dict[str, Any], op: KeyedOp) -> Dict:
     """Р188(3): the driver photographs the invoice / receipt at the supplier; it is
     tied to the requests of the trip. The document itself (OCR, lines, price) is
@@ -264,6 +273,9 @@ async def invoice(tenant, user, trip_id: str, data: Dict[str, Any], op: KeyedOp)
         raise err(422, "FILE_REQUIRED", "Снимка на фактурата")
     merged = list(dict.fromkeys(list(trip.get("invoice_file_ids") or []) + file_ids))
     trip = await save_trip(tenant, trip, {"invoice_file_ids": merged})
+    for req_id in sorted({ln["request_id"] for ln in trip["lines"]
+                          if (ln.get("source") or {}).get("type") == SOURCE_SUPPLIER}):
+        await _attach_invoice(tenant, req_id, merged)
     await audit(tenant, user=user, action="delivery_trip.invoice_photo", entity_type=ENTITY,
                 entity_id=trip["id"], project_id=trip.get("project_id"), op=op,
                 endpoint="POST /deliveries/{id}/invoice", file_ids=file_ids,
@@ -342,7 +354,13 @@ async def depart(tenant, user, trip_id: str, data: Dict[str, Any], op: KeyedOp,
                     "" if shortfall <= EPS else " (%s)" % REST_REASON[tln["load_status"]]))
             tln["stage"] = ROAD if loaded > EPS else CLOSED
             tlines.append(tln)
-        req = await rq.save(tenant, req, {"lines": req["lines"]})
+        upd_req = {"lines": req["lines"]}
+        if trip.get("invoice_file_ids") and any(
+                (t.get("source") or {}).get("type") == SOURCE_SUPPLIER for t in tls):
+            # Р188(3): the invoice photo of the trip belongs to its supplier requests.
+            upd_req["invoice_file_ids"] = list(dict.fromkeys(
+                list(req.get("invoice_file_ids") or []) + list(trip["invoice_file_ids"])))
+        req = await rq.save(tenant, req, upd_req)
         if texts:
             src = (tls[0].get("source") or {})
             src_txt = "склад" if src.get("type") == SOURCE_WAREHOUSE else \

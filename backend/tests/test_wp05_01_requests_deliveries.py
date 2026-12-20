@@ -130,7 +130,20 @@ def _app():
     return app
 
 
-def run(monkeypatch, scenario):
+def grant_wp01(monkeypatch):
+    """Simulate WP-01's catalog grants (``WP01_REQUIRED_GRANTS``): the canonical
+    gate decides for the REAL person, so Driver / Technician need them."""
+    from app.permissions import catalog
+    from app.services.deliveries.constants import WP01_REQUIRED_GRANTS
+    original = catalog.role_actions
+    by_role_id = {catalog.LEGACY_ROLE_MAP[r]: set(a) for r, a in WP01_REQUIRED_GRANTS.items()}
+
+    def role_actions(role_id):
+        return set(original(role_id)) | by_role_id.get(role_id, set())
+    monkeypatch.setattr(catalog, "role_actions", role_actions)
+
+
+def run(monkeypatch, scenario, wp01=True):
     import httpx
     from motor.motor_asyncio import AsyncIOMotorClient
 
@@ -141,6 +154,8 @@ def run(monkeypatch, scenario):
         try:
             await seed(op)
             _patch(monkeypatch, op)
+            if wp01:
+                grant_wp01(monkeypatch)
             async with httpx.AsyncClient(transport=httpx.ASGITransport(app=_app()),
                                          base_url="http://wp05") as c:
                 return await scenario(c, op)
@@ -460,15 +475,19 @@ def test_supplier_source_invoice_photo_and_site_receipt(monkeypatch):
         assert (await c.post("/api/deliveries/%s/invoice" % trip["id"], headers=H("drv2"),
                              json={"file_ids": ["file-inv-1"]})).status_code == 200
         await c.post("/api/deliveries/%s/stops/%s/unload" % (trip["id"], P1), headers=H("drv2"))
+        assert (await get(c, req["id"]))["invoice_file_ids"] == ["file-inv-1"]   # Р188(3)
         r = await c.post("/api/deliveries/%s/stops/%s/accept" % (trip["id"], P1),
-                         headers=H("owner"),
+                         headers=H("tech"),
                          json={"lines": [{"request_id": req["id"], "line_id": lid, "qty": 6}]})
         assert r.status_code == 200, r.text
         rec = await movements(op, "receive_from_supplier_to_project")
         assert len(rec) == 1 and rec[0]["destination"]["location_id"] == P1
+        assert rec[0]["actor_id"] == "tech"                     # the real person, no delegation
         assert not rec[0].get("invoice_line_id")
+        assert "file-inv-1" in (rec[0].get("file_ids") or [])   # the photo goes with the receipt
+        assert float(rec[0].get("unit_value") or 0) == 0         # Р128: quantity only, 0 €
         assert await op.notifications.count_documents(
-            {"type": "material_receipt_needs_invoice"}) >= 1           # Р126 office task
+            {"type": "material_receipt_needs_invoice"}) >= 1           # Р128 office signal
         req = await get(c, req["id"])
         assert req["status"] == "done" and req["lines"][0]["qty_fulfilled"] == 6
         assert any("Тръгнал без снимка" in t for t in await history_texts(c, req["id"]))
@@ -576,3 +595,33 @@ def test_assign_release_and_isolation(monkeypatch):
         assert (await c.get("/api/material-requests/overview",
                             headers=tok("tech"))).status_code == 403
     run(monkeypatch, scenario)
+
+
+def test_the_gate_decides_for_the_real_person_without_wp01_grants(monkeypatch):
+    """Canon 20.12: no delegated authority. Without WP-01's grants the driver's
+    "тръгвам" and the technician's acceptance are refused by the canonical gate
+    (403) and nothing is written; the owner (who has the actions) still can."""
+    async def scenario(c, op):
+        await stock(op, "it-prof", 20)
+        req = (await create(c, lines=[{"item_id": "it-prof", "qty": 8}])).json()
+        assert (await approve(c, req, mode="driver", driver="drv1")).status_code == 200
+        lid = req["lines"][0]["id"]
+        trip = (await c.post("/api/deliveries/take", headers=H("drv1"),
+                             json={"request_id": req["id"], "all": True})).json()["trip"]
+        r = await c.post("/api/deliveries/%s/load-all" % trip["id"], headers=H("drv1"))
+        assert r.status_code == 200, r.text
+        r = await c.post("/api/deliveries/%s/depart" % trip["id"], headers=H("drv1"), json={})
+        assert r.status_code == 403, r.text
+        assert await movements(op, "dispatch_warehouse_to_project") == []
+        assert (await c.get("/api/deliveries/" + trip["id"], headers=tok("drv1"))
+                ).json()["status"] == "loading"
+        # technician brings it himself: his dispatch is refused the same way
+        req2 = (await create(c, lines=[{"item_id": "it-prof", "qty": 2}])).json()
+        assert (await approve(c, req2, mode="technician_self")).status_code == 200
+        r = await c.post("/api/material-requests/%s/accept" % req2["id"], headers=H("tech"),
+                         json={"lines": [{"line_id": req2["lines"][0]["id"], "qty": 2}]})
+        assert r.status_code == 403, r.text
+        assert await movements(op, "accept_project_delivery") == []
+        got = (await get(c, req2["id"]))["lines"][0]
+        assert (got.get("qty_fulfilled") or 0) == 0 and got["stage"] == "arrived"
+    run(monkeypatch, scenario, wp01=False)

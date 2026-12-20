@@ -65,6 +65,18 @@ CREATOR_ROLES = ("Owner", "Admin", "SiteManager", "Technician", "Worker")
 ACCEPTOR_ROLES = ("Owner", "Admin", "SiteManager", "Technician")   # never Driver (Р186)
 DRIVER_ROLE = "Driver"
 
+# The catalog grants WP-05 is written against (canon answer 20.12: no delegated
+# authority — the canonical gate decides for the real person). WP-01 owns the
+# catalog and adds them; until then these roles are refused by the gate (403).
+# Technician grants are project-bound (only projects of his team, Р28).
+WP01_REQUIRED_GRANTS = {
+    "Driver": ("warehouse.dispatch_to_project",),            # "Натоварено — тръгвам"
+    "Technician": ("warehouse.accept_delivery",               # site acceptance, warehouse
+                   "warehouse.receive_from_supplier_to_project",   # site acceptance, supplier
+                   "warehouse.dispatch_to_project"),          # brings it himself (Р186)
+    "SiteManager": ("warehouse.receive_from_supplier_to_project",),
+}
+
 DRIVER_ACTIVITY = "Доставка (курс)"
 SOURCE_FLOW = "FLOW-012"
 
@@ -75,7 +87,7 @@ REQUEST_FIELDS = (
     "flow", "source_channel", "needed_when", "approved_by", "approved_at", "rejected_by",
     "rejected_at", "rejected_reason", "source{type,warehouse_id,location_type,supplier_id,"
     "supplier_name}", "delivery_mode", "assigned_driver_id", "status_changed_at",
-    "idempotency_ref")
+    "idempotency_ref", "invoice_file_ids (trip invoice photo, Р188(3))")
 LINE_FIELDS = (
     "item_id", "unit_requested", "bulky", "stage", "leg", "assigned_driver_id",
     "delivery_id", "source (override after 'other supplier')", "qty_open", "qty_loaded",

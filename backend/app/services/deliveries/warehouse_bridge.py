@@ -8,18 +8,26 @@ through ``CommandService.execute`` (the one writer):
     acceptance an ``accept_project_delivery`` of the COUNTED quantity against
     that dispatch (project cost, Rule B). An unaccepted remainder stays in
     transit as the canonical transit discrepancy.
-  * supplier source — no warehouse stock exists to dispatch; the site acceptance
-    is the canonical direct delivery ``receive_from_supplier_to_project`` without
-    an invoice line, so the office gets the Р126 "търси се фактура" task.
-    (Open question to the canon reader, see the WP-05 report.)
+  * supplier source — no warehouse stock exists to dispatch; the driver's
+    "Натоварено — тръгвам" is only a trip status. The site acceptance is the
+    canonical direct delivery ``receive_from_supplier_to_project``: QUANTITY
+    ONLY, 0 € cost, no temporary cost (Р128 / Р130 correct Р126 (а)). The office
+    gets the Р128 signal „дошло е количество, закачи цена от документ"
+    (``site_receipt_match``), closed only by an invoice line, an existing
+    warehouse issue (Р127) or "материал на възложителя" (Р130). The invoice
+    photo of the trip goes with the receipt (Р188(3)) to help the office.
 
-Rights (FLOW-002 / Р28): the delivery module decides the business right of the
-person acting (the driver of the trip, a member technician, never the driver as
-acceptor); the canonical gate then decides the MOVEMENT under the authority of
-the person who approved the request and chose its source (Owner/Admin, Р186).
-``actor_id`` is always the real person. A refusal of the gate refuses the step —
-nothing is written. Movement idempotency keys are deterministic per
-(request line, leg, step), so a retried request never writes twice.
+Rights (FLOW-002 / Р28, canon answer 20.12): the canonical gate decides the
+movement for the REAL person acting — the same person is the actor of the audit.
+No delegated authority. The catalog grants are WP-01's (``WP01_REQUIRED_GRANTS``
+in constants): Driver ``warehouse.dispatch_to_project``; Technician
+``warehouse.accept_delivery`` / ``warehouse.receive_from_supplier_to_project``
+(project-bound: only on projects of his team) and ``dispatch_to_project`` when he
+brings it himself. Until WP-01 is merged those roles are refused by the gate
+(403, nothing written). The module's business checks stay on top: the driver is
+the trip's driver, the technician is a member, the driver never accepts.
+Movement idempotency keys are deterministic per (request line, leg, step), so a
+retried request never writes twice.
 """
 from __future__ import annotations
 
@@ -38,24 +46,26 @@ def _fmt(q: float) -> Decimal:
     return Decimal(str(round(float(q), 4)))
 
 
-async def _authority_ctx(tenant, request_doc: Dict[str, Any], request=None):
-    """The Permission Service context of the approver of the request."""
+async def _actor_ctx(tenant, request_doc: Dict[str, Any], actor_id: str, request=None):
+    """The Permission Service context of the person acting (never another's)."""
     from app.permissions.deps import MODE_ENFORCE, current_mode
     from app.tenancy.guard import LegacyCompatContext
-    approver = await load_user(tenant, request_doc.get("approved_by"))
-    if not approver:
+    if not request_doc.get("approved_by"):
         raise err(409, "REQUEST_NOT_APPROVED",
-                  "Заявката няма одобрил — складово движение не може да се запише")
+                  "Заявката не е одобрена — складово движение не може да се запише")
+    actor = await load_user(tenant, actor_id)
+    if not actor:
+        raise err(403, "ACTOR_UNKNOWN", "Непознат потребител")
     mode = current_mode()
     if mode == MODE_ENFORCE:
         from app.tenancy.guard import get_tenant_context
         if request is None:
             raise err(503, "AUTHORITY_CONTEXT_UNAVAILABLE",
                       "Липсва контекст на заявката за проверка на правата")
-        ctx = await get_tenant_context(request, approver)
+        ctx = await get_tenant_context(request, actor)
         ctx.mode = mode
         return ctx
-    return LegacyCompatContext(approver, mode=mode)
+    return LegacyCompatContext(actor, mode=mode)
 
 
 def _render(exc) -> HTTPException:
@@ -92,7 +102,7 @@ async def dispatch(tenant, *, request_doc, line, qty: float, actor_id: str, deli
     source = line.get("source") or request_doc.get("source") or {}
     if source.get("type") != SOURCE_WAREHOUSE:
         raise err(500, "WP05_INTERNAL", "dispatch only for a warehouse source")
-    ctx = await _authority_ctx(tenant, request_doc, request)
+    ctx = await _actor_ctx(tenant, request_doc, actor_id, request)
     inp = CommandInput(
         action=CanonicalAction.DISPATCH_WAREHOUSE_TO_PROJECT, tenant_id=tenant.org_id,
         actor_id=actor_id, item_id=line["item_id"], unit=line["unit"], quantity=_fmt(qty),
@@ -113,11 +123,15 @@ async def accept(tenant, *, request_doc, line, qty: float, actor_id: str,
     from app.services.warehouse_movements.service import CommandInput
     source = line.get("source") or request_doc.get("source") or {}
     project_loc = LocationKey(LocationType.PROJECT, request_doc["project_id"])
-    ctx = await _authority_ctx(tenant, request_doc, request)
+    ctx = await _actor_ctx(tenant, request_doc, actor_id, request)
+    files = list(file_ids or [])
+    if source.get("type") == SOURCE_SUPPLIER:
+        # Р188(3): the invoice photo of the trip helps the office attach the price.
+        files += [f for f in request_doc.get("invoice_file_ids") or [] if f not in files]
     common = dict(tenant_id=tenant.org_id, actor_id=actor_id, item_id=line["item_id"],
                   unit=line["unit"], quantity=_fmt(qty), request_id=request_doc["id"],
                   delivery_id=delivery_id, correlation_id=delivery_id or request_doc["id"],
-                  file_ids=list(file_ids or []) or None,
+                  file_ids=files or None,
                   notes=("WP-05 приемане, заявка %s%s" % (
                       request_doc.get("request_number"), (" — " + note) if note else "")))
     if source.get("type") == SOURCE_WAREHOUSE:
@@ -143,7 +157,7 @@ async def accept(tenant, *, request_doc, line, qty: float, actor_id: str,
         raise err(409, "SOURCE_MISSING", "Заявката няма избран източник (склад / доставчик)")
     res = await _execute(tenant, ctx, inp)
     if action == CanonicalAction.RECEIVE_FROM_SUPPLIER_TO_PROJECT.value and not res.replay:
-        # Р126 (а): the office looks for the price document of this receipt.
+        # Р128: „дошло е количество, закачи цена от документ" for the office.
         from app.services.site_receipt_match import after_site_receipt
         try:
             await after_site_receipt(tenant, res.movement_id)
