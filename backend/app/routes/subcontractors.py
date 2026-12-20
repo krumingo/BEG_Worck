@@ -495,6 +495,7 @@ async def create_subcontractor_act(data: dict, user: dict = Depends(require_m2))
         })
 
     certified_total = sum(al["current_certified_total"] for al in act_lines)
+    retention = _act_retention(data, certified_total)            # RC90 WP-12 (FLOW-021)
     act = {
         "id": str(uuid.uuid4()), "org_id": org_id,
         "package_id": pkg_id, "subcontractor_id": pkg["subcontractor_id"],
@@ -506,6 +507,10 @@ async def create_subcontractor_act(data: dict, user: dict = Depends(require_m2))
         "notes": data.get("notes", ""),
         "status": "draft",
         "created_at": now, "updated_at": now,
+        # RC90 WP-12 (FLOW-021 „измерил; потвърдил“, Р100): the author is kept, so a
+        # different person confirms; the retention (задържане) of this act
+        "created_by": user["id"],
+        **retention,
     }
     await tenant.subcontractor_acts.insert_one(act)
     return {k: v for k, v in act.items() if k != "_id"}
@@ -541,6 +546,12 @@ async def confirm_subcontractor_act(
         raise HTTPException(status_code=404, detail="Act not found")
     if act["status"] != "draft":
         raise HTTPException(status_code=400, detail="Only draft acts can be confirmed")
+    if act.get("created_by") and act["created_by"] == user["id"]:
+        # RC90 WP-12 (FLOW-021 „измерил; потвърдил“; Р100 „Одобрява друг човек“; К1): the
+        # author of a subcontractor act never confirms it. A pre-WP-12 act has no author.
+        raise HTTPException(status_code=403, detail={
+            "error_code": "ACT_AUTHOR_CANNOT_CONFIRM",
+            "message": "Авторът на акта не може да го потвърди — потвърждава друг човек"})
 
     now = datetime.now(timezone.utc).isoformat()
 
@@ -577,7 +588,21 @@ async def confirm_subcontractor_act(
         "status": pkg_status, "updated_at": now,
     }})
 
-    await tenant.subcontractor_acts.update_one({"id": act_id}, {"$set": {"status": "confirmed", "confirmed_at": now, "updated_at": now}})
+    res = await tenant.subcontractor_acts.update_one(
+        {"id": act_id, "status": "draft"},
+        {"$set": {"status": "confirmed", "confirmed_at": now, "confirmed_by": user["id"],
+                  "updated_at": now}})
+    if float(act.get("retention_amount") or 0) > 0 and res.modified_count == 1:
+        # RC90 WP-12: the retention of the act is held on the package until it is released
+        await tenant.subcontractor_packages.update_one(
+            {"id": pkg_id}, {"$inc": {"retention_held_total": round(float(act["retention_amount"]), 2)}})
+        pkg_now = await tenant.subcontractor_packages.find_one({"id": pkg_id})
+        await tenant.subcontractor_packages.update_one(
+            {"id": pkg_id}, {"$set": {"payable_total": _payable(pkg_now.get("certified_total"), pkg_now)}})
+    await log_audit(user["org_id"], user["id"], user.get("email", ""), "confirmed",
+                    "subcontractor_act", act_id,
+                    {"created_by": act.get("created_by"), "confirmed_by": user["id"],
+                     "certified_total": act.get("certified_total")})
     return await tenant.subcontractor_acts.find_one({"id": act_id}, {"_id": 0})
 
 
@@ -774,10 +799,52 @@ NOT_ADVANCE = {"kind": {"$ne": ADVANCE_KIND}}
 
 
 def _payable(certified: float, pkg: Optional[dict]) -> float:
-    """What is still owed on the package: certified - paid - advance deducted (>= 0)."""
+    """What is still owed on the package: certified - paid - advance deducted (>= 0).
+    RC90 WP-12: minus the retention held (FLOW-021 „ретенции“) — shown as payable later."""
     pkg = pkg or {}
     return max(0.0, round(float(certified or 0) - float(pkg.get("paid_total") or 0)
-                          - float(pkg.get("advance_deducted_total") or 0), 2))
+                          - float(pkg.get("advance_deducted_total") or 0)
+                          - float(pkg.get("retention_held_total") or 0), 2))
+
+
+def _act_retention(data: dict, certified_total: float) -> dict:
+    """RC90 WP-12 (FLOW-021 „ретенции“, FLOW-004): ``retention_percent`` (0–100) or
+    ``retention_amount`` (≤ the act value) and ``retention_due_date`` → the act's
+    ``retention_*`` fields and ``net_payable`` (certified − retention). 422 on a bad value."""
+    pct, amount, due = data.get("retention_percent"), data.get("retention_amount"), data.get("retention_due_date")
+    out = {}
+    for f, v in (("retention_percent", pct), ("retention_amount", amount)):
+        if v is None:
+            continue
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or v != v or v < 0:
+            raise HTTPException(status_code=422, detail={
+                "error_code": "RETENTION_INVALID", "message": "Задържането е число ≥ 0", "field": f})
+    if pct is not None and amount is not None:
+        raise HTTPException(status_code=422, detail={
+            "error_code": "RETENTION_INVALID", "message": "Задържане в % или сума, не и двете"})
+    if pct is not None:
+        if pct > 100:
+            raise HTTPException(status_code=422, detail={
+                "error_code": "RETENTION_INVALID", "message": "Задържането е между 0 и 100 %"})
+        out["retention_percent"] = float(pct)
+        out["retention_amount"] = round(float(certified_total) * float(pct) / 100, 2)
+    elif amount is not None:
+        if amount > float(certified_total) + 0.005:
+            raise HTTPException(status_code=422, detail={
+                "error_code": "RETENTION_EXCEEDS_ACT",
+                "message": "Задържането е повече от стойността на акта"})
+        out["retention_amount"] = round(float(amount), 2)
+    if due is not None:
+        try:
+            datetime.strptime(str(due), "%Y-%m-%d")
+        except ValueError:
+            raise HTTPException(status_code=422, detail={
+                "error_code": "RETENTION_INVALID", "message": "Падежът е ГГГГ-ММ-ДД",
+                "field": "retention_due_date"})
+        out["retention_due_date"] = str(due)
+    if out:
+        out["net_payable"] = round(float(certified_total) - float(out.get("retention_amount") or 0), 2)
+    return out
 
 
 async def _confirmed_act(tenant, act_id: str, pkg_id: str) -> dict:

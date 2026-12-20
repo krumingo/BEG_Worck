@@ -30,6 +30,9 @@ EXPECTED = {
     "frontend/src/App.js": {"IMPORTS": FRONT, "ROUTES": FRONT},
     "frontend/src/lib/analytics.js": {"": FRONT},
     "frontend/src/components/DashboardLayout.js": {"IMPORTS": FRONT, "NAV": FRONT, "TABS": ["01"]},
+    # RC90 WP-12: the project page is WP-12's; it keeps blocks for the WP-13 / WP-15 tabs
+    "frontend/src/pages/ProjectDetailPage.js": {"IMPORTS": ["13", "15"], "TABS": ["13", "15"],
+                                              "OVERVIEW": ["13"], "PANELS": ["13", "15"]},
 }
 
 ANCHOR = re.compile(r"^\s*(?:#|//|\{/\*)\s*=== RC90 WP-(\d{2})(?: ([A-Z_]+))? (BEGIN|END) ===(?:\s*\*/\})?\s*$")

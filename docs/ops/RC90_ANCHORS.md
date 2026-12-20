@@ -29,6 +29,10 @@
 | `frontend/src/components/DashboardLayout.js` | `IMPORTS` | след последния `import` | иконите на пакета (`import { X } from "lucide-react";`) |
 | `frontend/src/components/DashboardLayout.js` | `NAV` | края на `NAV_GROUPS` | нова група или самостоятелен пункт от менюто |
 | `frontend/src/components/DashboardLayout.js` | `TABS` (само WP-01) | преди `ADMIN_TABS` | табовете по роля |
+| `frontend/src/pages/ProjectDetailPage.js` (WP-12) | `IMPORTS` (WP-13, WP-15) | след импортите на WP-12 | компонентите на новите табове |
+| `frontend/src/pages/ProjectDetailPage.js` (WP-12) | `TABS` (WP-13, WP-15) | края на `TabsList` | `<TabsTrigger value="..." />` |
+| `frontend/src/pages/ProjectDetailPage.js` (WP-12) | `OVERVIEW` (само WP-13) | в таб „Общ преглед“, под картата на обекта | карти на таблото на обекта |
+| `frontend/src/pages/ProjectDetailPage.js` (WP-12) | `PANELS` (WP-13, WP-15) | след таб „Активи“, преди `</Tabs>` | `<TabsContent value="...">` |
 
 ## Надписи (i18n)
 - `bg.json`, `en.json`, `lib/screenAccess.json` остават на WP-00.

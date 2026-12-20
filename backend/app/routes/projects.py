@@ -27,6 +27,7 @@ from app.permissions.money_write import (check_money_write, require_finance_read
 from app.utils.audit import log_audit
 from app.master_data.legacy_adapter import guarded_identity_delete
 from app.services import project_lifecycle as lifecycle
+from app.services import project_site, project_status_flow   # RC90 WP-12 (Р184, FLOW-001 P-04A/P-10)
 
 router = APIRouter(tags=["projects"])
 
@@ -46,7 +47,10 @@ def _tenant(user: dict) -> TenantData:
     return TenantData.for_user(db, user)
 
 # Constants
-PROJECT_STATUSES = ["Draft", "Active", "Paused", "Stopped", "Completed", "Cancelled", "Overhead", "Archived", "Finished"]
+# RC90 WP-12 (FLOW-001 P-04): + "FinanciallyClosed" (Приключен финансово) — set ONLY through
+# POST /projects/{id}/financial-close after the P-10 check.
+PROJECT_STATUSES = ["Draft", "Active", "Paused", "Stopped", "Completed", "Cancelled", "Overhead", "Archived", "Finished",
+                    "FinanciallyClosed"]
 PROJECT_TYPES = ["Billable", "Overhead", "Warranty"]
 PROJECT_TEAM_ROLES = ["SiteManager", "Technician", "Viewer"]
 OWNER_TYPES = ["person", "company"]
@@ -57,7 +61,8 @@ OBJECT_TYPES = ["apartment", "house", "office", "commercial", "industrial", "pub
 WARRANTY_TYPE = "Warranty"
 # PRJ-01 (FG-239): archive/cancel carry a reason, Owner/Admin rights and an AuditEvent —
 # only through POST /projects/{id}/archive and /cancel, never through the generic PUT.
-LIFECYCLE_ENDPOINT_STATUSES = {"Archived": "archive", "Cancelled": "cancel"}
+LIFECYCLE_ENDPOINT_STATUSES = {"Archived": "archive", "Cancelled": "cancel",
+                               "FinanciallyClosed": "financial-close"}   # RC90 WP-12 (P-10)
 
 
 def _warranty_in_original() -> HTTPException:
@@ -91,6 +96,11 @@ class ProjectCreate(BaseModel):
     invoice_details: Optional[dict] = None
     object_details: Optional[dict] = None
     parent_project_id: Optional[str] = None
+    # RC90 WP-12 (Р184): the site — coordinates, how to get there, the person on site
+    site_location: Optional[dict] = None
+    site_access_notes: Optional[str] = None
+    site_contact_name: Optional[str] = None
+    site_contact_phone: Optional[str] = None
 
 class ProjectUpdate(BaseModel):
     name: Optional[str] = None
@@ -117,6 +127,11 @@ class ProjectUpdate(BaseModel):
     invoice_details: Optional[dict] = None
     object_details: Optional[dict] = None
     parent_project_id: Optional[str] = None
+    # RC90 WP-12 (Р184): the site — coordinates, how to get there, the person on site
+    site_location: Optional[dict] = None
+    site_access_notes: Optional[str] = None
+    site_contact_name: Optional[str] = None
+    site_contact_phone: Optional[str] = None
 
 class TeamMemberAdd(BaseModel):
     user_id: str
@@ -178,7 +193,8 @@ async def list_projects(
         else:
             p["site_manager_name"] = ""
         p["team_count"] = await project_team.active_member_count(_team(user), p["id"])
-    return projects
+    # RC90 WP-12 (Р184): the worker sees the site, not the owner / phone
+    return [project_site.strip_contact(p, user) for p in projects]
 
 @router.post("/projects", status_code=201)
 async def create_project(data: ProjectCreate, request: Request,
@@ -205,6 +221,8 @@ async def create_project(data: ProjectCreate, request: Request,
     existing = await tenant.projects.find_one({"org_id": user["org_id"], "code": data.code})
     if existing:
         raise HTTPException(status_code=400, detail="Project code already exists in this organization")
+    site = project_site.validate_site_fields(
+        {f: getattr(data, f) for f in project_site.SITE_FIELDS})       # RC90 WP-12 (Р184)
     now = datetime.now(timezone.utc).isoformat()
 
     # Generate formatted address_text from structured_address if provided
@@ -247,6 +265,7 @@ async def create_project(data: ProjectCreate, request: Request,
         "contacts": data.contacts,
         "invoice_details": data.invoice_details,
         "object_details": data.object_details,
+        **{f: v for f, v in site.items() if v is not None},           # RC90 WP-12 (Р184)
         "created_at": now,
         "updated_at": now,
     }
@@ -275,7 +294,7 @@ async def get_project(project_id: str, user: dict = Depends(get_current_user)):
     else:
         project["site_manager_name"] = ""
     project["team_count"] = await project_team.active_member_count(_team(user), project_id)
-    return project
+    return project_site.strip_contact(project, user)                 # RC90 WP-12 (Р184)
 
 @router.put("/projects/{project_id}")
 async def update_project(project_id: str, data: ProjectUpdate, request: Request,
@@ -288,6 +307,7 @@ async def update_project(project_id: str, data: ProjectUpdate, request: Request,
     if not await can_manage_project(user, project_id):
         raise HTTPException(status_code=403, detail="Insufficient permissions")
     update = {k: v for k, v in data.model_dump().items() if v is not None}
+    project_site.validate_site_fields(update)       # RC90 WP-12 (Р184); {} / "" clears a field
     status_reason = update.pop("status_reason", None)
     if "parent_project_id" in update:
         # PRJ-01 / FG-279 (R60): the structure changes ONLY through the structure commands
@@ -655,6 +675,77 @@ async def reopen_project(project_id: str, body: Optional[dict] = Body(None),
         extra_push=lambda now: {"reopen_cycles": {
             "id": cycle_id, "kind": kind, "reason": reason, "opened_at": now,
             "opened_by": user["id"], "closed_at": None, "closed_by": None}})
+
+# ── RC90 WP-12: site card (Р184), pause / resume (P-04A), financial close (P-10) ─────
+
+async def _readable_project(user: dict, project_id: str) -> dict:
+    project = await _tenant(user).projects.find_one({"id": project_id, "org_id": user["org_id"]},
+                                                    {"_id": 0})
+    if not project:
+        raise HTTPException(status_code=404, detail="Project not found")
+    if not await can_read_project(user, project_id):
+        raise HTTPException(status_code=403, detail="Access denied")
+    return project
+
+
+@router.get("/projects/{project_id}/site-card")
+async def get_project_site_card(project_id: str, user: dict = Depends(get_current_user)):
+    """Р184: address, how to get there, „📍 Навигация“; owner + phone („Обади се“) only for
+    the technician, the manager and the office — the worker gets ``contact_hidden``."""
+    project = await _readable_project(user, project_id)
+    return await project_site.site_card(_tenant(user), project, user)
+
+
+@router.post("/projects/{project_id}/pause")
+async def pause_project(project_id: str, body: Optional[dict] = Body(None),
+                        user: dict = Depends(require_admin),
+                        idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key")):
+    """FLOW-001 P-04A: Активен → Временно спрян with reason, who asked, responsible party,
+    scope, date and resume condition (Owner/Admin, P-07). AuditEvent ``project.paused``."""
+    project_status_flow.require_lifecycle_role(user)
+    key = lifecycle.require_key(idempotency_key)
+    data = project_status_flow.validate_pause(body)
+    project = await _readable_project(user, project_id)
+    return await project_status_flow.pause_project(_tenant(user), user, project, data, key)
+
+
+@router.post("/projects/{project_id}/resume")
+async def resume_project(project_id: str, body: Optional[dict] = Body(None),
+                         user: dict = Depends(require_admin),
+                         idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key")):
+    """FLOW-001 P-04A: Временно спрян → Активен after the resume check (conditions, prices,
+    materials, resources, risk, schedule, contract effect). AuditEvent ``project.resumed``."""
+    project_status_flow.require_lifecycle_role(user)
+    key = lifecycle.require_key(idempotency_key)
+    data = project_status_flow.validate_resume(body)
+    project = await _readable_project(user, project_id)
+    return await project_status_flow.resume_project(_tenant(user), user, project, data, key)
+
+
+@router.get("/projects/{project_id}/financial-close-check")
+async def get_financial_close_check(
+    project_id: str,
+    _sec02: dict = Depends(require_finance_read(
+        "finance.project_financial_close_check.read", module=None,
+        resource_type="project_financial_close_check")),   # RC90 WP-12: open amounts = R20-2
+    user: dict = Depends(get_current_user)):
+    """FLOW-001 P-10: what is still open before the project can be closed financially."""
+    project = await _readable_project(user, project_id)
+    return await project_status_flow.financial_close_check(_tenant(user), project)
+
+
+@router.post("/projects/{project_id}/financial-close")
+async def financial_close_project(project_id: str, body: Optional[dict] = Body(None),
+                                  user: dict = Depends(require_admin),
+                                  idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key")):
+    """FLOW-001 P-10: Приключен технически → Приключен финансово, only with no open position
+    (retentions with a future due date are tracked, not blocking). Owner/Admin (P-07)."""
+    project_status_flow.require_lifecycle_role(user)
+    key = lifecycle.require_key(idempotency_key)
+    reason = lifecycle.require_reason((body or {}).get("reason"))
+    project = await _readable_project(user, project_id)
+    return await project_status_flow.financial_close(_tenant(user), user, project, reason, key)
+
 
 # ── Extended Project Details Endpoints ──────────────────────────────
 
@@ -1498,7 +1589,16 @@ async def get_project_dashboard(project_id: str, user: dict = Depends(get_curren
         "address_text": project.get("address_text", ""),
         "notes": project.get("notes", ""),
         "parent_project_id": project.get("parent_project_id"),
+        # RC90 WP-12 (Р184 / FLOW-001 P-04A, P-10)
+        "site_location": project.get("site_location"),
+        "site_access_notes": project.get("site_access_notes", ""),
+        "navigation_url": project_site.navigation_url(project),
+        "pause": project.get("pause"),
+        "financial_close": project.get("financial_close"),
     }
+    if project_site.sees_site_contact(user):
+        card_project["site_contact_name"] = project.get("site_contact_name", "")
+        card_project["site_contact_phone"] = project.get("site_contact_phone", "")
 
     # ── Sub-projects ────────────────────────────────────────────────────
     children = await tenant.projects.find(
@@ -1562,6 +1662,11 @@ async def get_project_dashboard(project_id: str, user: dict = Depends(get_curren
                 "notes": company.get("notes", ""),
             }
     
+    if card_client.get("owner_data") and not project_site.sees_site_contact(user):
+        # RC90 WP-12 (Р184): no owner / phone for the worker (and every other field role)
+        card_client = {"owner_type": None, "owner_id": None, "owner_data": None,
+                       "contact_hidden": True}
+
     # ── Card 3: Progress/Timeline ───────────────────────────────────────────
     start_date = project.get("start_date")
     end_date = project.get("end_date")
