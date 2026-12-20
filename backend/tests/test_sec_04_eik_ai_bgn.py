@@ -62,58 +62,44 @@ def _pm01():
 
 # ═══════════════════════════════════════════════════════════════════ LLM stub (no AI call)
 class _StubChat:
+    """Records the AI calls. RC90 WP-09: no Emergent any more; the Anthropic
+    adapter (app/services/ai/provider.py) answers through a fake — no network, no key."""
     calls: List[Dict[str, Any]] = []
 
-    def __init__(self, api_key=None, session_id=None, system_message=None, **_):
-        self.system_message = system_message
 
-    def with_model(self, *_a, **_k):
-        return self
-
-    async def send_message(self, message):
-        _StubChat.calls.append({"system": self.system_message, "user": getattr(message, "text", "")})
-        return json.dumps({
-            "activity_type": "Мокри процеси", "activity_subtype": "Мазилка",
-            "suggested_unit": "m2",
-            "material_price_per_unit": STUB_MATERIAL_BGN, "labor_price_per_unit": STUB_LABOR_BGN,
-            "explanation": "stub", "related_smr": [], "materials": []}, ensure_ascii=False)
+def _wp09_fakes():
+    """RC90 WP-09: the Anthropic adapter is faked in-process (tests/wp09_ai_fakes.py)."""
+    here = str(Path(__file__).resolve().parent)
+    if here not in sys.path:
+        sys.path.insert(0, here)
+    import wp09_ai_fakes
+    return wp09_ai_fakes
 
 
-class _StubUserMessage:
-    def __init__(self, text=None, **_):
-        self.text = text
+def _user_text(kw) -> str:
+    return "\n".join(b.get("text", "") for b in kw["messages"][0]["content"] if b.get("type") == "text")
 
 
-def install_llm_stub() -> None:
-    """Replace ``emergentintegrations.llm.chat`` in THIS process: no network, no key."""
-    pkg = types.ModuleType("emergentintegrations")
-    llm = types.ModuleType("emergentintegrations.llm")
-    chat = types.ModuleType("emergentintegrations.llm.chat")
-    chat.LlmChat, chat.UserMessage = _StubChat, _StubUserMessage
-    pkg.llm, llm.chat = llm, chat
-    sys.modules.update({"emergentintegrations": pkg, "emergentintegrations.llm": llm,
-                        "emergentintegrations.llm.chat": chat})
-    os.environ["EMERGENT_LLM_KEY"] = "stub-not-a-key"
+def _stub_answer(kw) -> str:
+    _StubChat.calls.append({"system": kw.get("system"), "user": _user_text(kw)})
+    return json.dumps({
+        "activity_type": "Мокри процеси", "activity_subtype": "Мазилка",
+        "suggested_unit": "m2",
+        "material_price_per_unit": STUB_MATERIAL_BGN, "labor_price_per_unit": STUB_LABOR_BGN,
+        "explanation": "stub", "related_smr": [], "materials": []}, ensure_ascii=False)
+
+
+def install_llm_stub(setattr_fn=setattr) -> None:
+    """AI available in THIS process, answering the stub: no network, no key."""
+    _wp09_fakes().install_configured_ai(setattr_fn, _stub_answer)
 
 
 # ═══════════════════════════════════════════════════════════════════ PLATFORMA-01 (DB-free)
 @pytest.fixture
 def stub_llm(monkeypatch):
-    saved = {k: sys.modules.get(k) for k in ("emergentintegrations", "emergentintegrations.llm",
-                                             "emergentintegrations.llm.chat")}
-    old_key = os.environ.get("EMERGENT_LLM_KEY")
     _StubChat.calls = []
-    install_llm_stub()
+    install_llm_stub(monkeypatch.setattr)
     yield
-    for k, v in saved.items():
-        if v is None:
-            sys.modules.pop(k, None)
-        else:
-            sys.modules[k] = v
-    if old_key is None:
-        os.environ.pop("EMERGENT_LLM_KEY", None)
-    else:
-        os.environ["EMERGENT_LLM_KEY"] = old_key
 
 
 def test_ai_bgn_answer_ends_up_in_eur(stub_llm):
@@ -147,7 +133,7 @@ def test_rule_based_knowledge_in_bgn_is_returned_in_eur():
 
 def test_fallback_without_llm_is_also_eur(monkeypatch):
     from app.services import ai_proposal as ap
-    monkeypatch.delenv("EMERGENT_LLM_KEY", raising=False)
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)     # no firm, no key: AI is off
     res = asyncio.run(ap.get_ai_proposal("Мазилка", "m2", 100))
     assert res["provider"] == "rule-based"
     assert res["pricing"]["material_price_per_unit"] == 4.35

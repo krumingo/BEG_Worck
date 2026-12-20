@@ -64,39 +64,37 @@ def _pm01():
 
 # ═══════════════════════════════════════════════════════════════════ LLM stub (no AI call)
 class _StubChat:
+    """Records the AI calls. RC90 WP-09: no Emergent any more; the Anthropic
+    adapter (app/services/ai/provider.py) answers through a fake — no network, no key."""
     calls: List[Dict[str, Any]] = []
 
-    def __init__(self, api_key=None, session_id=None, system_message=None, **_):
-        self.system_message = system_message
 
-    def with_model(self, *_a, **_k):
-        return self
-
-    async def send_message(self, message):
-        _StubChat.calls.append({"user": getattr(message, "text", "")})
-        return json.dumps({
-            "activity_type": "Мокри процеси", "activity_subtype": "Мазилка",
-            "suggested_unit": "m2",
-            "material_price_per_unit": STUB_MATERIAL_BGN, "labor_price_per_unit": STUB_LABOR_BGN,
-            "explanation": "stub", "related_smr": [],
-            "materials": [{"name": "грунд", "unit": "л", "qty_per_unit": 0.15,
-                           "category": "primary", "reason": "stub"}]}, ensure_ascii=False)
+def _wp09_fakes():
+    """RC90 WP-09: the Anthropic adapter is faked in-process (tests/wp09_ai_fakes.py)."""
+    here = str(Path(__file__).resolve().parent)
+    if here not in sys.path:
+        sys.path.insert(0, here)
+    import wp09_ai_fakes
+    return wp09_ai_fakes
 
 
-class _StubUserMessage:
-    def __init__(self, text=None, **_):
-        self.text = text
+def _user_text(kw) -> str:
+    return "\n".join(b.get("text", "") for b in kw["messages"][0]["content"] if b.get("type") == "text")
 
 
-def install_llm_stub() -> None:
-    pkg = types.ModuleType("emergentintegrations")
-    llm = types.ModuleType("emergentintegrations.llm")
-    chat = types.ModuleType("emergentintegrations.llm.chat")
-    chat.LlmChat, chat.UserMessage = _StubChat, _StubUserMessage
-    pkg.llm, llm.chat = llm, chat
-    sys.modules.update({"emergentintegrations": pkg, "emergentintegrations.llm": llm,
-                        "emergentintegrations.llm.chat": chat})
-    os.environ["EMERGENT_LLM_KEY"] = "stub-not-a-key"
+def _stub_answer(kw) -> str:
+    _StubChat.calls.append({"user": _user_text(kw)})
+    return json.dumps({
+        "activity_type": "Мокри процеси", "activity_subtype": "Мазилка",
+        "suggested_unit": "m2",
+        "material_price_per_unit": STUB_MATERIAL_BGN, "labor_price_per_unit": STUB_LABOR_BGN,
+        "explanation": "stub", "related_smr": [],
+        "materials": [{"name": "грунд", "unit": "л", "qty_per_unit": 0.15,
+                       "category": "primary", "reason": "stub"}]}, ensure_ascii=False)
+
+
+def install_llm_stub(setattr_fn=setattr) -> None:
+    _wp09_fakes().install_configured_ai(setattr_fn, _stub_answer)
 
 
 def fix_random() -> None:

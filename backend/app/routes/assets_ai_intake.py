@@ -1,17 +1,18 @@
 """
 Routes - Assets AI Intake (Пакет E1a: снимка -> разпознаване -> попълнени полета).
 
-Нищо не записва в базата. Връща предложение, което фронтендът налива в
+Не записва артикул. Връща предложение, което фронтендът налива в
 съществуващата форма за нов артикул. Реалният запис минава по стария път
 (POST /assets/items + бройки + QR).
 
-Ползва същата AI връзка като СМР предложенията (emergentintegrations, EMERGENT_LLM_KEY).
+RC90 WP-09 / Р76: AI през единния адаптер app/services/ai/provider.py (Anthropic
+директно; ключ, модел и включване от настройките на фирмата). Без тях -> 503
+„AI не е настроен“. CLAUDE.md §4: снимките се пазят като оригинали
+(media_files) ПРЕДИ AI; отговорът връща техните ``source_file_ids``.
 """
 from fastapi import APIRouter, Depends, HTTPException
 from typing import Optional
 from pydantic import BaseModel
-import os
-import json
 import uuid
 
 from app.deps.auth import get_current_user
@@ -20,9 +21,6 @@ router = APIRouter(tags=["AssetsAIIntake"])
 
 ADMIN_ROLES = ["Admin", "Owner", "SiteManager", "Accountant"]
 MAX_IMAGE_CHARS = 8_000_000  # ~6MB снимка в base64
-#: Named once: the recognition uses it and the AuditEvent has to report it
-#: (FLOW-040 §4.4 refuses an AI event without a model).
-AI_MODEL = "gpt-4.1-mini"
 
 SYSTEM_PROMPT = """Ти си експерт по строителна техника и инструменти в България.
 Получаваш снимка на машина или инструмент (понякога и втора снимка на типовата табелка).
@@ -49,14 +47,6 @@ class AIIntakeRequest(BaseModel):
     plate_image_base64: Optional[str] = None
 
 
-def _strip_fences(text: str) -> str:
-    text = text.strip()
-    if text.startswith("```"):
-        lines = [l for l in text.split("\n") if not l.strip().startswith("```")]
-        text = "\n".join(lines)
-    return text.strip()
-
-
 @router.post("/assets/ai-intake")
 async def ai_intake(data: AIIntakeRequest, user: dict = Depends(get_current_user)):
     if user.get("role") not in ADMIN_ROLES:
@@ -66,33 +56,20 @@ async def ai_intake(data: AIIntakeRequest, user: dict = Depends(get_current_user
     if len(data.image_base64) > MAX_IMAGE_CHARS or len(data.plate_image_base64 or "") > MAX_IMAGE_CHARS:
         raise HTTPException(status_code=400, detail="Image too large")
 
-    api_key = os.environ.get("EMERGENT_LLM_KEY")
-    if not api_key:
-        raise HTTPException(status_code=500, detail="EMERGENT_LLM_KEY not configured")
-
-    from emergentintegrations.llm.chat import LlmChat, UserMessage, ImageContent
-
-    images = [ImageContent(image_base64=data.image_base64)]
-    if data.plate_image_base64:
-        images.append(ImageContent(image_base64=data.plate_image_base64))
-
+    from app.services.ai import photo as ai_photo
+    images = [data.image_base64] + ([data.plate_image_base64] if data.plate_image_base64 else [])
     session_id = f"asset-intake-{uuid.uuid4().hex[:8]}"
-    chat = LlmChat(
-        api_key=api_key,
-        session_id=session_id,
-        system_message=SYSTEM_PROMPT,
-    ).with_model("openai", AI_MODEL)
-
     try:
-        response = await chat.send_message(UserMessage(
+        result = await ai_photo.recognize_photos(
+            user, images, feature="assets_ai_intake", system=SYSTEM_PROMPT,
             text="Разпознай машината/инструмента от снимката и върни JSON.",
-            file_contents=images,
-        ))
-        parsed = json.loads(_strip_fences(str(response)))
-    except json.JSONDecodeError:
-        raise HTTPException(status_code=502, detail="AI отговори в невалиден формат, опитай пак")
-    except Exception as e:
-        raise HTTPException(status_code=502, detail=f"AI error: {e}")
+            context_type="assets_ai_intake")
+    except Exception as exc:
+        mapped = ai_photo.http_error(exc)
+        if mapped is None:
+            raise
+        raise HTTPException(status_code=mapped[0], detail=mapped[1]) from None
+    parsed = result["data"]
 
     def _num(v):
         try:
@@ -113,6 +90,7 @@ async def ai_intake(data: AIIntakeRequest, user: dict = Depends(get_current_user
         "activities": [str(a).strip() for a in (parsed.get("activities") or []) if str(a).strip()][:8],
         "consumables": [str(c).strip() for c in (parsed.get("consumables") or []) if str(c).strip()][:8],
         "confidence": int(_num(parsed.get("confidence")) or 0),
+        "source_file_ids": result["file_ids"],
     }
 
     # W0-03: the AI just invented a name for a kind of equipment. That name is
@@ -120,5 +98,5 @@ async def ai_intake(data: AIIntakeRequest, user: dict = Depends(get_current_user
     # writes nothing itself.
     from app.master_data.intake_hooks import observe_ai_asset
     await observe_ai_asset(user, suggestion, source_ref="assets-ai-intake:%s" % session_id,
-                           model_and_version="openai/%s" % AI_MODEL)
+                           model_and_version=result["model_and_version"])
     return suggestion
