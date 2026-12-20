@@ -118,6 +118,8 @@ class Ctx:
                    body: Any = None, fresh: bool = False):
         token = await self.login(tenant, role, fresh=fresh)
         kwargs: Dict[str, Any] = {"headers": {"Authorization": "Bearer " + token}}
+        if method != "GET":   # RC90 WP-05: every material-request write needs a key
+            kwargs["headers"]["Idempotency-Key"] = "st01-" + uuid.uuid4().hex
         if body is not None:
             kwargs["json"] = body
         return await self.c.request(method, path, **kwargs)
@@ -264,20 +266,24 @@ async def check_create_persists_relogin(ctx: Ctx) -> str:
 
 
 async def check_submit_once(ctx: Ctx) -> str:
+    """RC90 WP-05 (Р181): a request is "wait" (sent) the moment it is created —
+    there is no draft→submitted step from the field; a submit answers 409 and
+    changes nothing."""
     r = await ctx.create_request("A", "requester", "submit")
     expect(r.status_code == 201, "create answered %s" % r.status_code)
-    path = "/api/material-requests/%s" % r.json()["id"]
-    first = await ctx.call("A", "requester", "POST", path + "/submit")
-    expect(first.status_code == 200 and first.json().get("status") == "submitted",
-           "submit answered %s" % first.status_code)
+    created = r.json()
+    expect(created.get("status") == "wait" and created.get("request_number"),
+           "a new request is %r without a number, not wait" % created.get("status"))
+    path = "/api/material-requests/%s" % created["id"]
     second = await ctx.call("A", "requester", "POST", path + "/submit")
-    expect(second.status_code in (200, 400, 409), "duplicate submit answered %s" % second.status_code)
+    expect(second.status_code in (400, 409), "submit of a sent request answered %s"
+           % second.status_code)
     now = await ctx.call("A", "requester", "GET", path)
-    expect(now.json().get("status") == "submitted", "status after duplicate submit: %r"
+    expect(now.json().get("status") == "wait", "status after a second submit: %r"
            % now.json().get("status"))
-    expect(now.json().get("submitted_at") == first.json().get("submitted_at"),
-           "a duplicate submit rewrote submitted_at (second transition)")
-    return "one transition draft→submitted; duplicate submit answered %s and changed nothing" \
+    expect(now.json().get("revision") == created.get("revision"),
+           "a second submit changed the request")
+    return "one transition: created as wait; a second submit answered %s and changed nothing" \
         % second.status_code
 
 
