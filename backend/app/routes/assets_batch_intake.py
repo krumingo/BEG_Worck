@@ -6,13 +6,17 @@ Routes - Assets Batch Intake (E2: партиден прием със снимк�
   - AI разпознава вещта
   - намира съществуващ артикул (групиране) или подсказва нов
   - проверява дали типът съществува; ако не — подсказва нов тип
-Нищо не записва. Записът минава по съществуващите endpoints
+Не записва артикул. Записът минава по съществуващите endpoints
 (POST /assets/items, POST /assets/units, POST /assets/item-types).
+
+RC90 WP-09 / Р76: AI през app/services/ai/provider.py (Anthropic директно; ключ,
+модел и включване от настройките на фирмата). Без тях -> 503 „AI не е настроен“.
+CLAUDE.md §4: снимките се пазят като оригинали (media_files) ПРЕДИ AI.
 """
 from fastapi import APIRouter, Depends, HTTPException
 from typing import Optional, List
 from pydantic import BaseModel
-import os, json, uuid
+import uuid
 
 from app.db import db
 from app.deps.auth import get_current_user
@@ -58,13 +62,6 @@ SYSTEM_PROMPT = """Ти си експерт по строителна техни
 
 class RecognizeRequest(BaseModel):
     images_base64: List[str]
-
-
-def _strip(t: str) -> str:
-    t = t.strip()
-    if t.startswith("```"):
-        t = "\n".join(l for l in t.split("\n") if not l.strip().startswith("```"))
-    return t.strip()
 
 
 def _num(v):
@@ -114,30 +111,20 @@ async def recognize(data: RecognizeRequest, user: dict = Depends(get_current_use
     if any(len(i) > MAX_IMG for i in imgs):
         raise HTTPException(status_code=400, detail="Image too large")
 
-    api_key = os.environ.get("EMERGENT_LLM_KEY")
-    if not api_key:
-        raise HTTPException(status_code=500, detail="EMERGENT_LLM_KEY not configured")
-
-    from emergentintegrations.llm.chat import LlmChat, UserMessage, ImageContent
-
+    from app.services.ai import photo as ai_photo
     session_id = f"batch-intake-{uuid.uuid4().hex[:8]}"
-    chat = LlmChat(
-        api_key=api_key,
-        session_id=session_id,
-        system_message=SYSTEM_PROMPT,
-    ).with_model("openai", "gpt-4.1")
-
     try:
-        resp = await chat.send_message(UserMessage(
+        result = await ai_photo.recognize_photos(
+            user, imgs, feature="assets_batch_intake", system=SYSTEM_PROMPT,
             text=("Разпознай вещта от снимките. Ако последната снимка е едър кадър на табелка/етикет, "
                   "извлечи от нея серийния номер, модела и артикулния номер. Върни JSON."),
-            file_contents=[ImageContent(image_base64=b) for b in imgs],
-        ))
-        parsed = json.loads(_strip(str(resp)))
-    except json.JSONDecodeError:
-        raise HTTPException(status_code=502, detail="AI отговори в невалиден формат, опитай пак")
-    except Exception as e:
-        raise HTTPException(status_code=502, detail=f"AI error: {e}")
+            context_type="assets_batch_intake")
+    except Exception as exc:
+        mapped = ai_photo.http_error(exc)
+        if mapped is None:
+            raise
+        raise HTTPException(status_code=mapped[0], detail=mapped[1]) from None
+    parsed = result["data"]
 
     org = user["org_id"]
     name = str(parsed.get("name") or "").strip()
@@ -172,13 +159,14 @@ async def recognize(data: RecognizeRequest, user: dict = Depends(get_current_use
         "activities": [str(a).strip() for a in (parsed.get("activities") or []) if str(a).strip()][:8],
         "consumables": [str(c).strip() for c in (parsed.get("consumables") or []) if str(c).strip()][:8],
         "confidence": int(_num(parsed.get("confidence")) or 0),
+        "source_file_ids": result["file_ids"],
     }
     # W0-03: same rule as the single-photo path. `matched_item` above is a
     # suggestion for the form, and it stays one — nothing here links, aliases
     # or merges anything in Master Data.
     from app.master_data.intake_hooks import observe_ai_asset
     await observe_ai_asset(user, suggestion, source_ref="assets-batch-intake:%s" % session_id,
-                           model_and_version="openai/gpt-4.1")
+                           model_and_version=result["model_and_version"])
 
     matched_item = ({"id": matched["id"], "name": matched["name"],
                      "brand": matched.get("brand"), "model": matched.get("model")} if matched else None)

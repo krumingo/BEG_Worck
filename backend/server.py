@@ -412,6 +412,8 @@ api_router.include_router(labor_reports_router)
 # === RC90 WP-07 ROUTERS END ===
 
 # === RC90 WP-09 ROUTERS BEGIN ===
+from app.routes.ai_receipts import router as ai_receipts_router
+api_router.include_router(ai_receipts_router)
 # === RC90 WP-09 ROUTERS END ===
 
 # === RC90 WP-10 ROUTERS BEGIN ===
