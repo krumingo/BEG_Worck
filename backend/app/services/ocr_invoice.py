@@ -10,21 +10,123 @@ from app.db import db
 from app.tenancy.data_access import TenantData
 
 
-# ── Text extraction (v1: read uploaded file as text) ────────────────
+# ── Text extraction ─────────────────────────────────────────────────
+#
+# Р169 / Етап А №7 (FLOW-020, FLOW-038 §8, D-12): before this, every file was
+# decoded as UTF-8 / cp1251 text, so a PDF or a photo became mojibake that the
+# regexes below parsed into wrong fields with confidence 0.5 and no warning.
+# Now:
+#   * a PDF with a text layer -> its text through pdfplumber;
+#   * a PDF without a text layer (a scan) or a photo -> NO text, empty fields,
+#     confidence 0 and the manual-entry warning (D-12: manual entry always works);
+#   * a real text file -> UTF-8, else cp1251 (Windows Bulgarian), as before;
+#   * any other binary -> nothing read, confidence 0, manual entry.
+# Nothing here is an official record: every result is a draft for human review.
+
+MANUAL_ENTRY_WARNING = "Ръчно въвеждане: данните не са разчетени автоматично — въведете ги от документа."
+SCAN_PDF_WARNING = "PDF без текстов слой (сканиран документ) — автоматично разчитане няма."
+IMAGE_WARNING = "Снимка — автоматично разчитане на снимки още няма."
+BINARY_WARNING = "Файлът не е текст, PDF или снимка — не може да бъде прочетен."
+
+# Extraction confidence per method (how sure we are the TEXT is the document's text;
+# the field parsing below is rule-based and always goes to human review).
+CONFIDENCE_PDF_TEXT = 0.6
+CONFIDENCE_UTF8_TEXT = 0.6
+CONFIDENCE_CP1251_TEXT = 0.5
+PDF_MAX_PAGES = 20
+
+_IMAGE_MAGIC = (
+    b"\xff\xd8\xff",            # JPEG
+    b"\x89PNG\r\n\x1a\n",       # PNG
+    b"GIF87a", b"GIF89a",       # GIF
+    b"BM",                      # BMP
+    b"II*\x00", b"MM\x00*",     # TIFF
+)
+
+
+def _is_image(content: bytes) -> bool:
+    if content.startswith(_IMAGE_MAGIC):
+        return True
+    if content[:4] == b"RIFF" and content[8:12] == b"WEBP":
+        return True
+    # HEIC / HEIF / AVIF (iPhone photos): ISO BMFF box "ftyp" + an image brand.
+    return content[4:8] == b"ftyp" and content[8:12] in (
+        b"heic", b"heix", b"hevc", b"heim", b"heis", b"mif1", b"msf1", b"avif")
+
+
+def _is_pdf(content: bytes) -> bool:
+    # The header may follow a few junk bytes (the PDF spec allows it within 1024).
+    return b"%PDF-" in content[:1024]
+
+
+def _looks_like_text(content: bytes) -> bool:
+    """A text file has no NUL bytes and few control characters."""
+    if not content:
+        return False
+    sample = content[:4096]
+    if b"\x00" in sample:
+        return False
+    control = sum(1 for b in sample if b < 32 and b not in (9, 10, 12, 13))
+    return control <= len(sample) * 0.02
+
+
+def _pdf_text(content: bytes) -> str:
+    """The text layer of a PDF (first PDF_MAX_PAGES pages), '' when it has none."""
+    import io
+    import pdfplumber
+    parts = []
+    with pdfplumber.open(io.BytesIO(content)) as pdf:
+        for page in pdf.pages[:PDF_MAX_PAGES]:
+            parts.append(page.extract_text() or "")
+    return "\n".join(parts).strip()
+
+
+def extract_text_from_bytes(content: bytes) -> dict:
+    """Raw text of an uploaded document, with the method, the confidence and warnings.
+
+    Pure (no database): the result is a draft for human review, never a fact."""
+    warnings = []
+    if _is_pdf(content):
+        try:
+            text = _pdf_text(content)
+        except Exception as e:                                 # noqa: BLE001 — a broken PDF
+            warnings.append(f"PDF не може да бъде отворен: {str(e)[:100]}")
+            text = ""
+        if text:
+            return {"raw_text": text, "confidence": CONFIDENCE_PDF_TEXT,
+                    "method": "pdf_text", "warnings": warnings}
+        if not warnings:
+            warnings.append(SCAN_PDF_WARNING)
+        return {"raw_text": "", "confidence": 0.0, "method": "pdf_no_text",
+                "warnings": warnings + [MANUAL_ENTRY_WARNING]}
+    if _is_image(content):
+        return {"raw_text": "", "confidence": 0.0, "method": "image",
+                "warnings": [IMAGE_WARNING, MANUAL_ENTRY_WARNING]}
+    if _looks_like_text(content):
+        try:
+            text = content.decode("utf-8")
+            if text.startswith("﻿"):
+                text = text[1:]
+            confidence, method = CONFIDENCE_UTF8_TEXT, "text_utf8"
+        except UnicodeDecodeError:
+            text = content.decode("cp1251", errors="replace")
+            confidence, method = CONFIDENCE_CP1251_TEXT, "text_cp1251"
+        if text.strip():
+            return {"raw_text": text, "confidence": confidence, "method": method,
+                    "warnings": []}
+    return {"raw_text": "", "confidence": 0.0, "method": "unreadable",
+            "warnings": [BINARY_WARNING if content else "Файлът е празен.",
+                         MANUAL_ENTRY_WARNING]}
+
 
 async def extract_invoice_text(tenant: TenantData, media_id: str = None,
                                file_path: str = None) -> dict:
-    """Extract raw text from an uploaded file. V1: basic text extraction.
+    """Extract raw text from an uploaded file (see ``extract_text_from_bytes``).
 
     W0-03E-A2C: the media row is resolved in the caller's tenant, so a media id
     that belongs to another tenant resolves to nothing instead of handing this
     tenant another tenant's uploaded document.
     """
-    raw_text = ""
-    confidence = 0.0
-    warnings = []
-
-    # Try to read file content
     target_path = None
     if file_path:
         target_path = file_path
@@ -33,34 +135,15 @@ async def extract_invoice_text(tenant: TenantData, media_id: str = None,
         if media:
             target_path = f"/app/backend/uploads/{media['stored_filename']}"
 
-    if target_path and Path(target_path).exists():
-        try:
-            # For text-based files
-            content = Path(target_path).read_bytes()
-            # Try UTF-8 decode
-            try:
-                raw_text = content.decode("utf-8")
-                confidence = 0.6
-            except UnicodeDecodeError:
-                try:
-                    raw_text = content.decode("cp1251")
-                    confidence = 0.5
-                except Exception:
-                    raw_text = str(content[:2000])
-                    confidence = 0.2
-                    warnings.append("Файлът не може да бъде прочетен като текст")
-        except Exception as e:
-            warnings.append(f"Грешка при четене: {str(e)[:100]}")
-            confidence = 0.1
-    else:
-        warnings.append("Файлът не е намерен")
-        confidence = 0.0
-
-    if not raw_text:
-        warnings.append("Не е извлечен текст от файла. Моля въведете данните ръчно.")
-        confidence = 0.0
-
-    return {"raw_text": raw_text, "confidence": confidence, "warnings": warnings}
+    if not (target_path and Path(target_path).exists()):
+        return {"raw_text": "", "confidence": 0.0, "method": "missing",
+                "warnings": ["Файлът не е намерен", MANUAL_ENTRY_WARNING]}
+    try:
+        content = Path(target_path).read_bytes()
+    except Exception as e:                                     # noqa: BLE001
+        return {"raw_text": "", "confidence": 0.0, "method": "unreadable",
+                "warnings": [f"Грешка при четене: {str(e)[:100]}", MANUAL_ENTRY_WARNING]}
+    return extract_text_from_bytes(content)
 
 
 # ── Field parsing from raw text ─────────────────────────────────────
@@ -170,15 +253,16 @@ async def create_ocr_intake(org_id: str, media_id: str, created_by: str,
     tenant = TenantData.for_resolved_org(db, org_id)
     now = datetime.now(timezone.utc).isoformat()
 
-    # Extract text
-    extraction = await extract_invoice_text(media_id=media_id)
+    # Extract text (the media row is read in THIS tenant — W0-03E-A2C).
+    extraction = await extract_invoice_text(tenant, media_id=media_id)
     raw_text = extraction["raw_text"]
     confidence = extraction["confidence"]
-    warnings = extraction["warnings"]
+    warnings = list(extraction["warnings"])
 
-    # Parse fields
+    # Parse fields — only from real text: no text -> every field stays empty (D-12).
     detected = parse_invoice_fields(raw_text)
     detected["raw_text"] = raw_text[:5000]
+    detected["extraction_method"] = extraction.get("method")
     if not detected.get("currency"):
         # FIX-SEC-06: no currency (or both) in the text -> left empty for the human review.
         warnings.append(CURRENCY_MISSING_WARNING)
