@@ -674,6 +674,9 @@ async def startup():
     # === RC90 WP-09 STARTUP END ===
 
     # === RC90 WP-10 STARTUP BEGIN ===
+    # media_files: unique (org_id, sha256) for new uploads + the gallery index; never blocks the start
+    from app.services.media.indexes import ensure_media_indexes_for_installation
+    await ensure_media_indexes_for_installation(db, _oh01_registry.system_db)
     # === RC90 WP-10 STARTUP END ===
 
     # === RC90 WP-11 STARTUP BEGIN ===

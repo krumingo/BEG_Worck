@@ -1,1 +1,49 @@
-{}
+{
+  "nav": {
+    "photos": "Photos"
+  },
+  "wp10": {
+    "detail": {
+      "reasonRequired": "State a reason",
+      "uploadedBy": "Uploaded by",
+      "when": "When",
+      "status": "Status",
+      "links": "Linked to",
+      "archiveReason": "Reason",
+      "category": "Category",
+      "tags": "Tags",
+      "comment": "Comment",
+      "save": "Save",
+      "reason": "Reason",
+      "archive": "Archive (the file stays)",
+      "restore": "Restore",
+      "inUse": "Linked to a record — only the Owner archives it"
+    },
+    "page": {
+      "title": "Photos and files",
+      "pickProject": "Choose a project…"
+    },
+    "upload": {
+      "file": "Attach file",
+      "photo": "Photo",
+      "duplicate": "Already uploaded — the same file is used",
+      "archivedDuplicate": "The same photo is archived — the Owner can restore it",
+      "failed": "The file was not uploaded"
+    },
+    "gallery": {
+      "loadFailed": "Photos did not load",
+      "pickProject": "Choose a project",
+      "allCategories": "All categories",
+      "allStatuses": "All statuses",
+      "allTags": "All tags",
+      "allSources": "From all records",
+      "showArchived": "include archived",
+      "total": "Files",
+      "upload": "Upload to the project",
+      "select": "Select",
+      "pickTag": "Tag…",
+      "tagSelected": "Tag selected",
+      "empty": "No photos for these filters"
+    }
+  }
+}

@@ -132,6 +132,7 @@ import PlatformMobileSettingsPage from "@/pages/PlatformMobileSettingsPage";
 // === RC90 WP-08 IMPORTS END ===
 
 // === RC90 WP-10 IMPORTS BEGIN ===
+import MediaGalleryPage from "@/components/media/MediaGalleryPage";
 // === RC90 WP-10 IMPORTS END ===
 
 // === RC90 WP-11 IMPORTS BEGIN ===
@@ -418,6 +419,7 @@ function AppRoutes() {
       {/* === RC90 WP-08 ROUTES END === */}
 
       {/* === RC90 WP-10 ROUTES BEGIN === */}
+      <Route path="/photos" element={<CompanyProtectedRoute><MediaGalleryPage /></CompanyProtectedRoute>} />
       {/* === RC90 WP-10 ROUTES END === */}
 
       {/* === RC90 WP-11 ROUTES BEGIN === */}

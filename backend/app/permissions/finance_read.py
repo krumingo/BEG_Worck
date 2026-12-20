@@ -405,6 +405,11 @@ NOT_MONEY: Dict[tuple, str] = {
     # === RC90 WP-09 NOT_MONEY END ===
 
     # === RC90 WP-10 NOT_MONEY BEGIN ===
+    ("GET", "/api/media/gallery"): "file metadata of a project's photos (category, tags, status, "
+                                   "links); receipt/invoice files only for finance roles or "
+                                   "their uploader (app/routes/media.py project_gallery)",
+    ("GET", "/api/media/taxonomy"): "category / status / tag vocabulary, no amount "
+                                    "(app/routes/media.py media_taxonomy)",
     # === RC90 WP-10 NOT_MONEY END ===
 
     # === RC90 WP-11 NOT_MONEY BEGIN ===
