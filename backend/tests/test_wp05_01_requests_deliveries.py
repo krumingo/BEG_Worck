@@ -102,6 +102,20 @@ async def stock(op, item, qty, unit_value="10"):
                          idempotency_key="seed-%s-%s" % (item, uuid.uuid4().hex)))
 
 
+async def driver_present(op, uid, projects, date=None):
+    """A presence of ``uid`` on each object for the day (the fixture writes it directly,
+    in the shape the attendance route writes it)."""
+    from app.routes.attendance import attendance_day_key
+    date = date or datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    now = datetime.now(timezone.utc).isoformat()
+    for pid in projects:
+        await op.attendance_entries.insert_one({
+            "id": "att-%s-%s-%s" % (uid, pid, date), "org_id": ORG, "date": date,
+            "project_id": pid, "user_id": uid, "status": "Present", "marked_at": now,
+            "marked_by_user_id": "owner", "source": "test_fixture",
+            "attendance_day_key": attendance_day_key(ORG, uid, pid, date)})
+
+
 def _patch(monkeypatch, op):
     monkeypatch.setenv("PERMISSION_SERVICE_MODE", "off")
     from app.master_data.deps import ENV_MODE
@@ -424,12 +438,17 @@ def test_full_flow_warehouse_two_projects_split_and_day_report(monkeypatch):
         assert trip["status"] == "done" and trip["minutes"] in (121, 122)
         alloc = {x["project_id"]: x["minutes"] for x in trip["allocation"]}
         assert alloc[P1] == trip["minutes"] // 2 and sum(alloc.values()) == trip["minutes"]
+        # RC90 (after the WP-03 merge): the driver closes the day only with a presence on
+        # every object of the day; report_auto_presence stays OFF (Р200 В1).
+        await driver_present(op, "drv1", (P1, P2), trip.get("work_date"))
         r = await c.post("/api/deliveries/day-close", headers=H("drv1"), json={})
         assert r.status_code == 200, r.text
         report = r.json()["report"]
         hours = {ln["project_id"]: ln["hours"] for ln in report["lines"]}
         assert hours == {P1: 1.0, P2: 1.0}
-        assert all(ln["activity"] == "Доставка (курс)" for ln in report["lines"])
+        # the stub names it ``activity``; WP-03's real line carries it as ``smr_type``
+        assert all((ln.get("activity") or ln.get("smr_type")) == "Доставка (курс)"
+                   for ln in report["lines"])
         assert report["impl"] in ("stub", "wp03")
         again = await c.post("/api/deliveries/day-close", headers=H("drv1"), json={})
         assert again.json()["replay"] is True
