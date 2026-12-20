@@ -624,12 +624,26 @@ async def _slip_views(c, op, run_id):
         "api_confirmed": (await c.get("/api/payment-slips", params={"status": "confirmed"},
                                       headers=H["admin-a"]())).json(),
         "api_one": [(await c.get("/api/payment-slips/" + i, headers=H["admin-a"]())).json() for i in slip_ids],
-        "my_pay": (await c.get("/api/my-pay-summary", headers=worker)).json(),
+        "my_pay": await _my_pay_self_view(c, op, worker),
         "payroll_items": [i for i in forecast["outgoing"] if i["source_type"] == "payroll"],
         "week_slip_statuses": sorted({r.get("slip_status") for r in weeks["items"] if r.get("slip_id")}),
         "paid_labor_v3": await paid_labor.paid_labor_v3(ORG_A, "2026-01-01", "2026-12-31"),
         "paid_alloc_rows": await paid_labor._paid_alloc_rows(ORG_A),
     }
+
+
+async def _my_pay_self_view(c, op, worker):
+    """RC90 WP-01 (Р182): a field role (emp-a1 is a ``Worker``) never sees money — the
+    self-view refuses it with FIELD_ROLE_NO_PAY. The slip state of the self-view is then
+    read for the same person under a non-field role (the switch still governs those)."""
+    refused = await c.get("/api/my-pay-summary", headers=worker)
+    assert refused.status_code == 403, refused.text
+    assert refused.json()["detail"]["error_code"] == "FIELD_ROLE_NO_PAY"
+    await op.users.update_one({"id": "emp-a1"}, {"$set": {"role": "Warehousekeeper"}})
+    try:
+        return (await c.get("/api/my-pay-summary", headers=worker)).json()
+    finally:
+        await op.users.update_one({"id": "emp-a1"}, {"$set": {"role": "Worker"}})
 
 
 def test_20_failure_after_slip_update_is_not_paid_anywhere(monkeypatch, backend):

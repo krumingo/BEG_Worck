@@ -1,1 +1,68 @@
-{}
+{
+  "nav": {
+    "portalToday": "Today",
+    "portalReport": "Report",
+    "portalHours": "Hours",
+    "portalTools": "Tools"
+  },
+  "users": {
+    "roles": {
+      "worker": "Worker"
+    }
+  },
+  "wp01": {
+    "hours": {
+      "title": "Hours",
+      "subtitle": "Your hours from the reports — no amounts",
+      "back": "Back",
+      "period": "Period",
+      "thisMonth": "This month",
+      "lastMonth": "Last month",
+      "total": "Total",
+      "approved": "Approved",
+      "pending": "Waiting for review",
+      "draft": "Draft",
+      "rejected": "Rejected",
+      "daysWorked": "Days worked",
+      "hoursShort": "h",
+      "empty": "No reports for this period",
+      "loadError": "Could not load the hours",
+      "status": {
+        "approved": "Approved",
+        "pending": "Waiting",
+        "draft": "Draft",
+        "rejected": "Rejected"
+      }
+    },
+    "payslips": {
+      "fieldRoleTitle": "Payslips are kept by the office",
+      "fieldRoleText": "Only the manager sees amounts. You see your hours under \"Hours\".",
+      "openHours": "Open \"Hours\""
+    },
+    "permissions": {
+      "menu": "Permissions",
+      "title": "Permissions of",
+      "companyRole": "Company role",
+      "modeOff": "Permission check mode is \"off\" — the company role decides; assignments are not written yet.",
+      "modeShadow": "Mode \"shadow\" — the company role decides; the new check is compared and logged for the report.",
+      "modeEnforce": "Mode \"enforce\" — the assignments below decide.",
+      "assignments": "Assignments",
+      "noAssignments": "No assignments recorded",
+      "memberships": "Project teams",
+      "noMemberships": "Not on any project team",
+      "role": "Role",
+      "scope": "Scope",
+      "from": "From",
+      "to": "To",
+      "status": "Status",
+      "grantedBy": "Granted by",
+      "approvedBy": "Approved by",
+      "roleInProject": "Role in project",
+      "active": "Active",
+      "revoked": "Revoked",
+      "inactive": "Inactive",
+      "changeHint": "Change the role with \"Edit\"; projects through the project team. Only the owner/admin appoints a site manager.",
+      "loadError": "Could not load the permissions"
+    }
+  }
+}

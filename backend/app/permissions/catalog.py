@@ -570,19 +570,54 @@ LEGACY_ROLE_MAP: Dict[str, str] = {
     "Accountant": "accountant",
     "Warehousekeeper": "warehouse",
     "Driver": "driver",
+    # RC90 WP-01 (Р169, К6): the legacy "Worker" string maps onto the canonical FLOW-002
+    # role ``worker`` (exact equivalent — no transitional LEGACY_* role is needed).
+    "Worker": "worker",
     # No exact FLOW-002 equivalent -> transitional (Krum decision).
     "Technician": "LEGACY_TECHNICIAN",
     "Viewer": "LEGACY_VIEWER",
 }
 
 
+# RC90 WP-01 — deliveries in the field (canon reader 20.12 for WP-05 (2), CLAUDE §14/§16:
+# the field roles act with THEIR OWN rights, never with the approver's):
+#   Шофьор  (driver)            dispatches warehouse → project ("Натоварено — тръгвам");
+#                               may NOT accept a delivery;
+#   Техник  (LEGACY_TECHNICIAN) accepts a delivery, ONLY on their own projects — the
+#                               project relation is not decided here: LEGACY_TECHNICIAN is
+#                               a project-bound role, so the canonical warehouse gate
+#                               (services/warehouse_movements/legacy_gate.py,
+#                               ensure_project_relation) requires an active, in-date
+#                               project_team row on the project, in off / shadow / enforce.
+# "warehouse.write_command" is the coarse route gate of /warehouse/canonical/commands; the
+# per-action gate inside the service still refuses every other command.
+# Behind RC90_FIELD_WAREHOUSE_RIGHTS (off by default): off, the catalog is byte-for-byte
+# what it was (the W0-02 invariant "LEGACY_TECHNICIAN == {asset_intake.submit}" and the
+# Р28 matrix hold); on (the RC90 test stack), role_actions() adds the grants below.
+# PERMISSION_MATRIX stays the static, flag-off matrix.
+FIELD_WAREHOUSE_FLAG = "RC90_FIELD_WAREHOUSE_RIGHTS"
+FIELD_WAREHOUSE_GRANTS: Dict[str, frozenset] = {
+    "driver": frozenset({"warehouse.write_command", "warehouse.dispatch_to_project"}),
+    "LEGACY_TECHNICIAN": frozenset({"warehouse.write_command", "warehouse.accept_delivery"}),
+}
+
+
+def field_warehouse_rights_on() -> bool:
+    import os
+    return (os.environ.get(FIELD_WAREHOUSE_FLAG) or "").strip().lower() in {"1", "true", "on", "yes"}
+
+
 def role_actions(role_id: str) -> Set[str]:
     """Actions granted by a role_id (canonical or legacy). Unknown -> empty."""
     if role_id in CANONICAL_ROLES:
-        return CANONICAL_ROLES[role_id]["actions"]
-    if role_id in LEGACY_ROLES:
-        return LEGACY_ROLES[role_id]["actions"]
-    return set()
+        actions = CANONICAL_ROLES[role_id]["actions"]
+    elif role_id in LEGACY_ROLES:
+        actions = LEGACY_ROLES[role_id]["actions"]
+    else:
+        return set()
+    if role_id in FIELD_WAREHOUSE_GRANTS and field_warehouse_rights_on():
+        return set(actions) | FIELD_WAREHOUSE_GRANTS[role_id]
+    return actions
 
 
 def is_canonical_role(role_id: str) -> bool:

@@ -4,7 +4,14 @@ Application constants and configuration.
 import os
 
 # Roles
-ROLES = ["Admin", "Owner", "SiteManager", "Technician", "Accountant", "Warehousekeeper", "Driver", "Viewer"]
+# RC90 WP-01 (FLOW-002, Р96/Р169): "Worker" (Работник) is a role of its own — a field
+# person reporting for themselves only (Р96 "работник за себе си, техник за други").
+ROLES = ["Admin", "Owner", "SiteManager", "Technician", "Worker", "Accountant", "Warehousekeeper", "Driver", "Viewer"]
+
+# RC90 WP-01 (Р182, FLOW-037 §3.4): the field roles of the portal. They never see money —
+# "пари вижда само управителят"; the company switch ``workers_see_pay`` does not apply to
+# them (their "Пари" becomes "Часове"). Own receipts / own accountable cash are WP-07/08.
+FIELD_ROLES = ("Worker", "Technician", "Driver")
 
 # Modules
 MODULES = {

@@ -1,7 +1,9 @@
 import { useEffect, useState, useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { useAuth } from "@/contexts/AuthContext";
+import { useNavigate } from "react-router-dom";
 import API from "@/lib/api";
+import { isFieldRole } from "@/lib/financeAccess";
 import { payTypeLabel } from "@/lib/payTypes";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -43,7 +45,30 @@ const STATUS_LABEL = {
   reopened: "Reopened",
 };
 
+// RC90 WP-01 (Р182, К5): a field role (Worker / Technician / Driver) sees no amount — the
+// page shows where the hours are instead of loading payslips. The server side of the slip
+// reads is WP-04 (routes/pay_runs.py, routes/hr.py).
 export default function MyPayslipsPage() {
+  const { user } = useAuth();
+  if (isFieldRole(user?.role)) return <FieldRolePayslipsNotice />;
+  return <MyPayslipsList />;
+}
+
+function FieldRolePayslipsNotice() {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  return (
+    <div className="p-8 max-w-[560px]" data-testid="payslips-field-role">
+      <div className="rounded-xl border border-border bg-card p-6 space-y-3">
+        <div className="flex items-center gap-2"><Receipt className="w-5 h-5 text-muted-foreground" /><h1 className="text-lg font-semibold">{t("wp01.payslips.fieldRoleTitle")}</h1></div>
+        <p className="text-sm text-muted-foreground">{t("wp01.payslips.fieldRoleText")}</p>
+        <Button onClick={() => navigate("/tech/my-money")} data-testid="payslips-open-hours">{t("wp01.payslips.openHours")}</Button>
+      </div>
+    </div>
+  );
+}
+
+function MyPayslipsList() {
   const { user } = useAuth();
   const [payslips, setPayslips] = useState([]);
   const [loading, setLoading] = useState(true);

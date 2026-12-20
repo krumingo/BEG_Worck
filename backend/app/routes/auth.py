@@ -588,6 +588,93 @@ async def delete_user(user_id: str, request: Request, user: dict = Depends(requi
     return {"ok": True}
 
 
+# ── RC90 WP-01 (FLOW-002 "Права") — who holds which role, where, from/to, approved by ──
+# A READ view for Owner/Admin over the authoritative ``tenant_role_assignments`` (company and
+# project scope, every status, so revoked/expired grants stay visible) plus the user's
+# ``project_team`` memberships (the scope the legacy modes decide on). Nothing is written:
+# the role itself is changed with PUT /users/{id}, project scope with the project team.
+# In mode ``off`` no assignment is synchronized yet — the screen says so (``mode``).
+_ASSIGNMENT_VIEW_FIELDS = ("id", "role_id", "scope_type", "scope_id", "module", "status",
+                           "valid_from", "valid_to", "max_amount", "created_at", "created_by",
+                           "approved_by", "revoked_at", "revoked_by", "revoke_reason", "source")
+
+
+def _role_label(role_id: Optional[str]) -> str:
+    from app.permissions.catalog import CANONICAL_ROLES, LEGACY_ROLES
+    entry = CANONICAL_ROLES.get(role_id or "") or LEGACY_ROLES.get(role_id or "") or {}
+    return entry.get("label_bg") or (role_id or "")
+
+
+@router.get("/users/{user_id}/permissions")
+async def user_permissions(user_id: str, request: Request, user: dict = Depends(require_admin)):
+    from app.tenancy import project_team, registry
+    from app.permissions.catalog import LEGACY_ROLE_MAP
+    tenant = TenantData.for_user(db, user)
+    target = await tenant.users.find_one({"id": user_id, "org_id": user["org_id"]},
+                                         {"_id": 0, "password_hash": 0})
+    if not target:
+        raise HTTPException(status_code=404, detail="User not found")
+    mode, tenant_id = await _admin_mode_and_tenant(request, user)
+
+    assignments = await registry.list_role_assignments(user_id, tenant_id) if tenant_id else []
+    memberships = await project_team.user_rows(project_team.tenant_for(db, user), user_id,
+                                               active_only=False)
+    project_ids = sorted({a.get("scope_id") for a in assignments
+                          if a.get("scope_type") == "project" and a.get("scope_id")}
+                         | {m.get("project_id") for m in memberships if m.get("project_id")})
+    projects = {}
+    if project_ids:
+        for p in await tenant.projects.find({"org_id": user["org_id"], "id": {"$in": project_ids}},
+                                            {"_id": 0, "id": 1, "code": 1, "name": 1}).to_list(None):
+            projects[p["id"]] = p
+    people_ids = sorted({a.get(k) for a in assignments for k in ("created_by", "approved_by", "revoked_by")
+                         if isinstance(a.get(k), str) and a.get(k)})
+    people = {}
+    if people_ids:
+        for u in await tenant.users.find({"org_id": user["org_id"], "id": {"$in": people_ids}},
+                                         {"_id": 0, "id": 1, "first_name": 1, "last_name": 1}).to_list(None):
+            people[u["id"]] = f'{u.get("first_name") or ""} {u.get("last_name") or ""}'.strip()
+
+    def _name(uid):
+        if not uid:
+            return ""
+        return people.get(uid) or ("система" if not isinstance(uid, str) or uid.startswith("system") else uid)
+
+    def _scope_label(a):
+        if a.get("scope_type") == "project":
+            p = projects.get(a.get("scope_id")) or {}
+            return " ".join(x for x in (p.get("code"), p.get("name")) if x) or (a.get("scope_id") or "")
+        return "Цялата фирма"
+
+    view = []
+    for a in sorted(assignments, key=lambda x: (x.get("status") != "active", x.get("created_at") or "")):
+        row = {k: a.get(k) for k in _ASSIGNMENT_VIEW_FIELDS}
+        row.update({"role_label": _role_label(a.get("role_id")), "scope_label": _scope_label(a),
+                    "created_by_name": _name(a.get("created_by")),
+                    "approved_by_name": _name(a.get("approved_by")),
+                    "revoked_by_name": _name(a.get("revoked_by"))})
+        view.append(row)
+    team = []
+    for m in memberships:
+        p = projects.get(m.get("project_id")) or {}
+        team.append({"project_id": m.get("project_id"), "project_code": p.get("code") or "",
+                     "project_name": p.get("name") or "", "role_in_project": m.get("role_in_project"),
+                     "from_date": m.get("from_date"), "to_date": m.get("to_date"),
+                     "active": bool(m.get("active"))})
+    team.sort(key=lambda x: (not x["active"], x["project_code"]))
+    role_id = LEGACY_ROLE_MAP.get(target.get("role") or "", target.get("role") or "")
+    return {
+        "user": {"id": target["id"], "first_name": target.get("first_name"),
+                 "last_name": target.get("last_name"), "email": target.get("email"),
+                 "role": target.get("role"), "is_active": target.get("is_active", True)},
+        "company_role": {"legacy_role": target.get("role"), "role_id": role_id,
+                         "role_label": _role_label(role_id)},
+        "mode": mode,
+        "assignments": view,
+        "project_memberships": team,
+    }
+
+
 async def _admin_mode_and_tenant(request: Request, user: dict):
     """Mode and tenant for the ``require_admin`` routes (they get only the user).
 

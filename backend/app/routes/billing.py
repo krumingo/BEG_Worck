@@ -41,7 +41,7 @@ from app.core.stripe_config import (
 from app.db import db
 from app.deps.auth import get_current_user, require_admin, require_platform_admin, hash_password, create_token
 from app.permissions.money_write import require_finance_read
-from app.deps.modules import SUBSCRIPTION_PLANS, LIMIT_WARNING_THRESHOLD
+from app.deps.modules import SUBSCRIPTION_PLANS, LIMIT_WARNING_THRESHOLD, effective_limits
 from app.utils.audit import log_audit, log_security_event
 from app.constants import MODULES
 from app.models.billing import OrgSignupRequest, CreateCheckoutRequest
@@ -804,9 +804,10 @@ async def get_billing_subscription(
             "name": plan["name"],
             "price": plan["price"],
             "allowed_modules": plan["allowed_modules"],
-            "limits": plan["limits"],
+            "limits": effective_limits(sub),   # RC90 WP-01: with limits_override
             "description": plan.get("description", ""),
         },
+        "test_firm": bool(sub.get("test_firm")),
         "trial_active": is_trial_active,
         "trial_days_remaining": trial_days_remaining,
         "trial_expired": trial_expired,
@@ -890,8 +891,7 @@ async def check_limit(org_id: str, resource: str, increment: int = 1) -> dict:
     if not sub:
         return {"allowed": False, "error_code": "NO_SUBSCRIPTION", "current": 0, "limit": 0, "warning": False}
     
-    plan = SUBSCRIPTION_PLANS.get(sub.get("plan_id", "free"), SUBSCRIPTION_PLANS["free"])
-    limits = plan.get("limits", {})
+    limits = effective_limits(sub)   # RC90 WP-01: limits_override (None = unlimited)
     
     # Map resource to limit key and count function
     resource_map = {
@@ -916,6 +916,10 @@ async def check_limit(org_id: str, resource: str, increment: int = 1) -> dict:
         })
     else:
         current = await count_fn()
+    
+    if limit is None:   # RC90 WP-01 (FLOW-050): the test firm — no limit
+        return {"allowed": True, "error_code": None, "current": current, "limit": None,
+                "warning": False, "percent": 0, "unlimited": True}
     
     # Check limit
     would_exceed = (current + increment) > limit
@@ -965,7 +969,7 @@ async def get_billing_usage(
         raise HTTPException(status_code=404, detail="No subscription found")
     
     plan = SUBSCRIPTION_PLANS.get(sub.get("plan_id", "free"), SUBSCRIPTION_PLANS["free"])
-    limits = plan.get("limits", {})
+    limits = effective_limits(sub)   # RC90 WP-01: limits_override (None = unlimited)
     
     # Compute current usage
     usage = await compute_org_usage(org_id)
@@ -981,9 +985,12 @@ async def get_billing_usage(
     ]:
         current = usage.get(key, 0)
         limit = limits.get(limit_key, 0)
-        percent = round((current / limit) * 100, 1) if limit > 0 else 0
-        warning = percent >= (LIMIT_WARNING_THRESHOLD * 100)
-        exceeded = current >= limit
+        if limit is None:   # RC90 WP-01 (FLOW-050): no limit for the test firm
+            percent, warning, exceeded = 0, False, False
+        else:
+            percent = round((current / limit) * 100, 1) if limit > 0 else 0
+            warning = percent >= (LIMIT_WARNING_THRESHOLD * 100)
+            exceeded = current >= limit
         
         usage_items.append({
             "resource": label,
