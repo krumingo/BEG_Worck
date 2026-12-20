@@ -4,6 +4,10 @@ import LanguageDetector from 'i18next-browser-languagedetector';
 
 import bg from './bg.json';
 import en from './en.json';
+import { loadParts, mergeDeep } from './parts';
+
+// RC90 WP-00: the per-package label files (i18n/parts/wp-<NN>.<lang>.json) over the base files
+const parts = loadParts();
 
 const savedLang = localStorage.getItem('lang');
 
@@ -12,8 +16,8 @@ i18n
   .use(initReactI18next)
   .init({
     resources: {
-      bg: { translation: bg },
-      en: { translation: en },
+      bg: { translation: mergeDeep(bg, ...parts.bg) },
+      en: { translation: mergeDeep(en, ...parts.en) },
     },
     lng: savedLang || 'bg',
     fallbackLng: 'en',
