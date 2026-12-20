@@ -24,6 +24,7 @@ import {
   Shield, AlertTriangle, DollarSign, Building2,
 } from "lucide-react";
 import { formatDate, formatCurrency } from "@/lib/i18nUtils";
+import { useTranslation } from "react-i18next";
 
 // SEC-01-C03: the money POSTs of this page carry an Idempotency-Key (a retry or a
 // double click never writes a second payment). SUB-ADV-01: the advance too.
@@ -55,9 +56,32 @@ const PKG_STATUS_BG = {
   partially_certified: "Частично актуван", completed: "Изпълнен", closed: "Приключен",
 };
 const SUB_ACT_STATUS_BG = { draft: "Чернова", confirmed: "Потвърден" };
+
+// RC90 WP-12 (FLOW-004): the deduction layers of a client act — sent only when filled in.
+export function actLayerPayload(form) {
+  const out = {};
+  const num = (v) => (v === "" || v == null ? null : Number(v));
+  if (num(form.retention_percent) != null) out.retention_percent = num(form.retention_percent);
+  if (form.retention_due_date) out.retention_due_date = form.retention_due_date;
+  if (num(form.advance_offset_amount) != null) out.advance_offset_amount = num(form.advance_offset_amount);
+  if (num(form.other_deductions) != null) out.other_deductions = num(form.other_deductions);
+  if ((form.other_deductions_note || "").trim()) out.other_deductions_note = form.other_deductions_note.trim();
+  return out;
+}
+
+// RC90 WP-12: which act actions the row offers (the server decides again).
+export function clientActActions(act) {
+  const accepted = act.status === "Accepted";
+  const isReversal = act.kind === "reversal";
+  return {
+    invoice: accepted && !isReversal && !act.reversed_by_act_id && !act.invoice_id,
+    reverse: accepted && !isReversal && !act.reversed_by_act_id,
+  };
+}
 const EMPTY_LINE = { activity_name: "", unit: "m2", assigned_qty: "", subcontract_unit_price: "", sale_unit_price: "" };
 
 export default function ProjectOperationsPage() {
+  const { t } = useTranslation();
   const clientActKey = useRef(null); // ACT-01 (R29): Idempotency-Key of the pending act
   const { projectId } = useParams();
   const navigate = useNavigate();
@@ -215,7 +239,11 @@ export default function ProjectOperationsPage() {
     setSaving(true);
     try {
       const res = await API.post("/subcontractor-acts", {
-        package_id: dialog.pkg.id, act_date: form.act_date, notes: form.notes || "", lines });
+        package_id: dialog.pkg.id, act_date: form.act_date, notes: form.notes || "", lines,
+        // RC90 WP-12 (FLOW-021): retention held from this act, optional
+        ...(form.retention_percent !== undefined && form.retention_percent !== ""
+          ? { retention_percent: Number(form.retention_percent) } : {}),
+        ...(form.retention_due_date ? { retention_due_date: form.retention_due_date } : {}) });
       setCreatedAct(res.data);
       fetchAll();
     } catch (err) {
@@ -279,6 +307,15 @@ export default function ProjectOperationsPage() {
       await postClientActWrite(`/client-acts/${act.id}/confirm`,
         { expected_total: changed.total, expected_line_values: changed.line_values });
     }
+  };
+  // RC90 WP-12 (FLOW-004): „Фактурирай акта“ → a Draft invoice linked to the act; „Сторно“ →
+  // a reversal act with the reason (the act itself is never edited).
+  const invoiceClientAct = (act) => showConfirm("invoice-act", `${t("wp12.acts.invoice")} ${act.act_number}?`,
+    () => postClientActWrite(`/client-acts/${act.id}/invoice`, {}));
+  const reverseClientAct = (act) => {
+    const reason = window.prompt(t("wp12.acts.reverseReason"));
+    if (!reason || !reason.trim()) return;
+    postClientActWrite(`/client-acts/${act.id}/reverse`, { reason: reason.trim() });
   };
   const postClientActWrite = async (endpoint, payload, returnValueChanged = false) => {
     setSaving(true);
@@ -445,10 +482,22 @@ export default function ProjectOperationsPage() {
                   <TableRow key={i}>
                     <TableCell className="font-mono text-sm text-primary">{act.act_number}</TableCell>
                     <TableCell className="text-sm">{formatDate(act.act_date)}</TableCell>
-                    <TableCell className="text-right font-mono text-sm">{act.subtotal != null ? `${act.subtotal.toFixed(2)} €` : "—"}</TableCell>
-                    <TableCell><Badge variant="outline" className={`text-[9px] ${act.status === "Accepted" ? "bg-emerald-500/15 text-emerald-400" : ""}`}>{act.status === "Draft" ? "Чернова" : act.status === "Accepted" ? "Приет" : act.status}</Badge></TableCell>
+                    <TableCell className="text-right font-mono text-sm">
+                      {act.subtotal != null ? `${act.subtotal.toFixed(2)} €` : "—"}
+                      {act.layers && act.layers.net !== act.layers.gross && (
+                        <div className="text-[10px] text-muted-foreground" data-testid={`ca-net-${i}`}>{t("wp12.acts.net")}: {Number(act.layers.net).toFixed(2)} €</div>
+                      )}
+                    </TableCell>
                     <TableCell>
+                      <Badge variant="outline" className={`text-[9px] ${act.status === "Accepted" ? "bg-emerald-500/15 text-emerald-400" : ""}`}>{act.status === "Draft" ? "Чернова" : act.status === "Accepted" ? "Приет" : act.status}</Badge>
+                      {act.kind === "reversal" && <Badge variant="outline" className="text-[9px] ml-1 bg-red-500/15 text-red-400">{t("wp12.acts.reversal")}</Badge>}
+                      {act.reversed_by_act_id && <Badge variant="outline" className="text-[9px] ml-1 bg-red-500/10 text-red-300">{t("wp12.acts.reversed")}</Badge>}
+                      {act.invoice_id && <Badge variant="outline" className="text-[9px] ml-1 bg-blue-500/15 text-blue-300">{t("wp12.acts.invoiced")}</Badge>}
+                    </TableCell>
+                    <TableCell className="space-x-1 whitespace-nowrap">
                       {act.status === "Draft" && <Button size="sm" variant="outline" className="h-6 text-[10px] px-2" onClick={() => showConfirm("confirm-act", `Потвърди акт ${act.act_number}?`, () => confirmClientAct(act))} data-testid={`confirm-ca-${i}`}><Check className="w-3 h-3 mr-0.5" />Потвърди</Button>}
+                      {clientActActions(act).invoice && <Button size="sm" variant="outline" className="h-6 text-[10px] px-2" onClick={() => invoiceClientAct(act)} disabled={saving} data-testid={`invoice-ca-${i}`}><CreditCard className="w-3 h-3 mr-0.5" />{t("wp12.acts.invoice")}</Button>}
+                      {clientActActions(act).reverse && <Button size="sm" variant="outline" className="h-6 text-[10px] px-2 text-red-400" onClick={() => reverseClientAct(act)} disabled={saving} data-testid={`reverse-ca-${i}`}><X className="w-3 h-3 mr-0.5" />{t("wp12.acts.reverse")}</Button>}
                     </TableCell>
                   </TableRow>
                 ))}
@@ -741,6 +790,10 @@ export default function ProjectOperationsPage() {
                 <div className="grid grid-cols-2 gap-2">
                   <div><Label className="text-xs">Дата</Label><Input type="date" value={form.act_date || ""} onChange={e => setForm({ ...form, act_date: e.target.value })} className="bg-background" /></div>
                   <div><Label className="text-xs">Бележка</Label><Input value={form.notes || ""} onChange={e => setForm({ ...form, notes: e.target.value })} className="bg-background" /></div>
+                  <div className="grid grid-cols-2 gap-2 col-span-2">
+                    <div><Label className="text-xs">{t("wp12.acts.subRetention")} %</Label><Input type="number" min="0" max="100" step="0.01" value={form.retention_percent ?? ""} onChange={e => setForm({ ...form, retention_percent: e.target.value })} className="bg-background font-mono" data-testid="sub-act-retention" /></div>
+                    <div><Label className="text-xs">{t("wp12.acts.retentionDue")}</Label><Input type="date" value={form.retention_due_date || ""} onChange={e => setForm({ ...form, retention_due_date: e.target.value })} className="bg-background" /></div>
+                  </div>
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="text-sm">Сума на акта: <span className="font-mono font-bold" data-testid="act-total">{money(total)} €</span></span>
@@ -843,10 +896,19 @@ export default function ProjectOperationsPage() {
             </div>
             <div><Label className="text-xs">% изпълнение</Label><Input type="number" min="0" max="100" value={form.percent || 100} onChange={e => setForm({...form, percent: e.target.value})} className="bg-background font-mono" /></div>
             <div><Label className="text-xs">Дата</Label><Input type="date" value={form.act_date || ""} onChange={e => setForm({...form, act_date: e.target.value})} className="bg-background" /></div>
+            {/* RC90 WP-12 (FLOW-004): deduction layers — optional */}
+            <p className="text-[11px] text-muted-foreground pt-1">{t("wp12.acts.layers")}</p>
+            <div className="grid grid-cols-2 gap-2" data-testid="ca-layers">
+              <div><Label className="text-xs">{t("wp12.acts.retentionPercent")}</Label><Input type="number" min="0" max="100" step="0.01" value={form.retention_percent ?? ""} onChange={e => setForm({...form, retention_percent: e.target.value})} className="bg-background font-mono" data-testid="ca-retention" /></div>
+              <div><Label className="text-xs">{t("wp12.acts.retentionDue")}</Label><Input type="date" value={form.retention_due_date || ""} onChange={e => setForm({...form, retention_due_date: e.target.value})} className="bg-background" /></div>
+              <div><Label className="text-xs">{t("wp12.acts.advanceOffset")}</Label><Input type="number" min="0" step="0.01" value={form.advance_offset_amount ?? ""} onChange={e => setForm({...form, advance_offset_amount: e.target.value})} className="bg-background font-mono" data-testid="ca-advance" /></div>
+              <div><Label className="text-xs">{t("wp12.acts.otherDeductions")}</Label><Input type="number" min="0" step="0.01" value={form.other_deductions ?? ""} onChange={e => setForm({...form, other_deductions: e.target.value})} className="bg-background font-mono" /></div>
+            </div>
+            {Number(form.other_deductions) > 0 && <div><Label className="text-xs">{t("wp12.acts.otherNote")}</Label><Input value={form.other_deductions_note || ""} onChange={e => setForm({...form, other_deductions_note: e.target.value})} className="bg-background" /></div>}
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setDialog(null)}>Отказ</Button>
-            <Button onClick={() => createClientActFromOffer(form.source_offer_id, { percent: parseFloat(form.percent) || 100, act_date: form.act_date })} disabled={saving || !form.source_offer_id} data-testid="save-ca-btn"><Check className="w-4 h-4 mr-1" />Създай</Button>
+            <Button onClick={() => createClientActFromOffer(form.source_offer_id, { percent: parseFloat(form.percent) || 100, act_date: form.act_date, ...actLayerPayload(form) })} disabled={saving || !form.source_offer_id} data-testid="save-ca-btn"><Check className="w-4 h-4 mr-1" />Създай</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

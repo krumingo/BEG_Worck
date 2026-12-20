@@ -39,6 +39,9 @@ class ExtraWorkCreate(BaseModel):
     location_zone: Optional[str] = None
     location_notes: Optional[str] = None
     notes: Optional[str] = None
+    # RC90 WP-12 (FLOW-007): who pays, and the field report it came from
+    payer: Optional[str] = None
+    source_report_id: Optional[str] = None
 
 
 class ExtraWorkUpdate(BaseModel):
@@ -219,6 +222,9 @@ async def create_extra_work(data: ExtraWorkCreate, user: dict = Depends(require_
         "suggested_materials": [],
         "target_offer_id": None,
         "group_batch_id": None,
+        # RC90 WP-12 (FLOW-007 „Кой плаща“; връзка от дневния отчет)
+        "payer": _payer(data.payer) if data.payer is not None else "tbd",
+        "source_report_id": data.source_report_id,
     }
     await tenant.extra_work_drafts.insert_one(draft)
     return {k: v for k, v in draft.items() if k != "_id"}
@@ -463,6 +469,13 @@ async def create_offer_from_drafts(data: CreateOfferFromDrafts,
     
     if not drafts:
         raise HTTPException(status_code=404, detail="No valid draft rows found")
+    not_client = [d["id"] for d in drafts if d.get("payer") not in (None, "tbd", "client")]
+    if not_client:
+        # RC90 WP-12 (FLOW-007 „Кой плаща“): a client offer only for what the client pays
+        raise HTTPException(status_code=409, detail={
+            "error_code": "EXTRA_WORK_PAYER_NOT_CLIENT",
+            "message": "Някои редове не се плащат от клиента (BEG / подизпълнител / доставчик / "
+                       "гаранция) — те не влизат в оферта към клиента", "draft_ids": not_client})
     
     project_ids = set(d["project_id"] for d in drafts)
     if len(project_ids) > 1:
@@ -570,6 +583,10 @@ async def create_offer_from_drafts(data: CreateOfferFromDrafts,
             "updated_at": now,
         }}
     )
+    # RC90 WP-12 (FLOW-007): an offer to the client means the client pays these rows
+    await tenant.extra_work_drafts.update_many(
+        {"id": {"$in": data.draft_ids}, "payer": {"$in": [None, "tbd"]}},
+        {"$set": {"payer": "client"}})
     
     await log_audit(user["org_id"], user["id"], user["email"], "extra_offer_created", "offer", offer["id"],
                     {"offer_no": offer_no, "drafts_count": len(drafts)})
@@ -868,3 +885,132 @@ async def create_offer_from_smr(project_id: str, data: dict,
         "lines_count": len(lines),
         "subtotal": offer["subtotal"],
     }
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# RC90 WP-12 — FLOW-007 „Промени по обекта“: who pays and where each change stands
+# ══════════════════════════════════════════════════════════════════════════════
+# New fields on ``extra_work_drafts`` (no new collection): ``payer`` (one of PAYERS;
+# "tbd" = за уточняване), ``payer_history``, ``change_decision`` ("authorized" /
+# "rejected" with reason, who, when), ``source_report_id`` (the field report).
+
+PAYERS = ("client", "beg", "subcontractor", "supplier", "warranty", "tbd")
+CHANGE_DECISIONS = ("authorized", "rejected")
+CHANGE_ROLES = ("Admin", "Owner", "Accountant", "SiteManager")
+
+
+def _payer(value) -> str:
+    if value not in PAYERS:
+        raise HTTPException(status_code=422, detail={
+            "error_code": "PAYER_INVALID", "message": "Кой плаща: " + ", ".join(PAYERS),
+            "allowed": list(PAYERS)})
+    return value
+
+
+def change_status(draft: dict, offer: Optional[dict]) -> str:
+    """FLOW-007 „нови желания; без цена; чакащи клиент; одобрени; разрешени; отказани“."""
+    decision = (draft.get("change_decision") or {}).get("decision")
+    if decision == "rejected" or draft.get("status") == "rejected":
+        return "rejected"
+    if decision == "authorized":
+        return "authorized"
+    if offer is not None:
+        if offer.get("status") == "Accepted":
+            return "approved"
+        if offer.get("status") in ("Rejected", "Cancelled"):
+            return "rejected"
+        return "waiting_client"
+    if draft.get("payer") in ("beg", "warranty", "subcontractor", "supplier"):
+        return "new"          # not the client's — decided inside BEG, no client offer
+    price = draft.get("final_user_accepted_price") or draft.get("ai_total_price_per_unit")
+    return "new" if price else "no_price"
+
+
+@router.get("/projects/{project_id}/changes")
+@strip_money_for_non_finance   # RC90 WP-12 (R20-5M): prices only for the finance roles
+async def list_project_changes(project_id: str, user: dict = Depends(require_m2)):
+    """FLOW-007 screen „Промени по обекта“: every change of the project with who pays, its
+    status and the offer / field report it is linked to."""
+    from app.deps.auth import can_read_project
+    tenant = _tenant(user)
+    if not await tenant.projects.find_one({"id": project_id}, {"_id": 0, "id": 1}):
+        raise HTTPException(status_code=404, detail="Project not found")
+    if not await can_read_project(user, project_id):
+        raise HTTPException(status_code=403, detail="Access denied")
+    drafts = await tenant.extra_work_drafts.find({"project_id": project_id}, {"_id": 0}) \
+        .sort("created_at", -1).to_list(1000)
+    offer_ids = sorted({d["target_offer_id"] for d in drafts if d.get("target_offer_id")})
+    offers = {o["id"]: o for o in await tenant.offers.find(
+        {"id": {"$in": offer_ids}}, {"_id": 0, "id": 1, "offer_no": 1, "status": 1}).to_list(500)}
+    rows, counts = [], {}
+    for d in drafts:
+        offer = offers.get(d.get("target_offer_id"))
+        st = change_status(d, offer)
+        counts[st] = counts.get(st, 0) + 1
+        qty = float(d.get("qty") or 0)
+        unit_price = d.get("final_user_accepted_price") or d.get("ai_total_price_per_unit")
+        rows.append({
+            "id": d["id"], "title": d.get("title"), "unit": d.get("unit"), "qty": qty,
+            "work_date": d.get("work_date"), "payer": d.get("payer") or "tbd",
+            "change_status": st, "draft_status": d.get("status"),
+            "offer_id": d.get("target_offer_id"), "offer_no": (offer or {}).get("offer_no"),
+            "offer_status": (offer or {}).get("status"),
+            "source_report_id": d.get("source_report_id"),
+            "decision": d.get("change_decision"),
+            "unit_price": unit_price, "total_price": round(qty * float(unit_price), 2) if unit_price else None,
+            "created_at": d.get("created_at"),
+        })
+    return {"project_id": project_id, "items": rows, "counts": counts,
+            "payers": list(PAYERS), "unassigned_payer": sum(1 for r in rows if r["payer"] == "tbd")}
+
+
+@router.patch("/extra-works/{draft_id}/change")
+async def update_project_change(draft_id: str, body: dict, user: dict = Depends(require_m2)):
+    """FLOW-007: set „Кой плаща“ and/or the decision (разрешено за изпълнение / отказано)
+    with a reason; every change is kept in ``payer_history`` and a canonical AuditEvent."""
+    from app.services import project_lifecycle as lifecycle
+    if user["role"] not in CHANGE_ROLES:
+        raise HTTPException(status_code=403, detail="Insufficient permissions")
+    body = body if isinstance(body, dict) else {}
+    tenant = _tenant(user)
+    draft = await tenant.extra_work_drafts.find_one({"id": draft_id}, {"_id": 0})
+    if not draft:
+        raise HTTPException(status_code=404, detail="Draft not found")
+    reason = lifecycle.require_reason(body.get("reason"))
+    now = datetime.now(timezone.utc).isoformat()
+    upd: dict = {"updated_at": now}
+    diff: dict = {}
+    if "payer" in body:
+        payer = _payer(body.get("payer"))
+        if draft.get("target_offer_id") and payer != "client":
+            raise HTTPException(status_code=409, detail={
+                "error_code": "CHANGE_IN_CLIENT_OFFER",
+                "message": "Редът вече е в оферта към клиента — платецът остава клиентът"})
+        upd["payer"] = payer
+        diff["payer"] = [draft.get("payer"), payer]
+    if "decision" in body:
+        decision = body.get("decision")
+        if decision not in CHANGE_DECISIONS:
+            raise HTTPException(status_code=422, detail={
+                "error_code": "DECISION_INVALID", "message": "Решение: authorized или rejected"})
+        if decision == "authorized" and (upd.get("payer") or draft.get("payer") or "tbd") == "tbd":
+            raise HTTPException(status_code=409, detail={
+                "error_code": "PAYER_REQUIRED",
+                "message": "Преди да разрешите изпълнението, посочете кой плаща"})
+        upd["change_decision"] = {"decision": decision, "reason": reason, "by": user["id"],
+                                  "at": now}
+        diff["decision"] = decision
+    if not diff:
+        raise HTTPException(status_code=400, detail={
+            "error_code": "NOTHING_TO_CHANGE", "message": "Посочете платец или решение"})
+    await tenant.extra_work_drafts.update_one(
+        {"id": draft_id}, {"$set": upd,
+                           "$push": {"payer_history": {**diff, "reason": reason, "by": user["id"],
+                                                       "at": now}}})
+    await lifecycle.audit(None, user, action="extra_work.change_updated",
+                          entity_type="extra_work_draft", entity_id=draft_id, reason=reason,
+                          diff=diff, key=None, source_flow="FLOW-007")
+    # no prices in the answer: the SiteManager sets the payer but sees no money (R20)
+    return await tenant.extra_work_drafts.find_one(
+        {"id": draft_id}, {"_id": 0, "id": 1, "project_id": 1, "title": 1, "payer": 1,
+                           "change_decision": 1, "payer_history": 1, "status": 1})

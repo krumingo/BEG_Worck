@@ -356,6 +356,11 @@ FINANCE_READS: List[FinanceRead] = [
     # === RC90 WP-11 FINANCE_READS END ===
 
     # === RC90 WP-12 FINANCE_READS BEGIN ===
+    # FLOW-001 P-10: open invoices / acts / payables of one project, with their amounts
+    _E("GET", "/api/projects/{project_id}/financial-close-check",
+       "finance.project_financial_close_check.read", R20_2, CANON_PROJECT),
+    # FLOW-007 „Промени по обекта“: who pays / status for everyone, prices for finance only
+    _E("GET", "/api/projects/{project_id}/changes", MONEY_VALUES_READ, R20_5M, CANON_D1),
     # === RC90 WP-12 FINANCE_READS END ===
 
     # === RC90 WP-13 FINANCE_READS BEGIN ===

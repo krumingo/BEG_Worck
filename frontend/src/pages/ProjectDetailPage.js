@@ -58,11 +58,24 @@ import OvertimeOverrideModal from "@/components/OvertimeOverrideModal";
 import { ProjectPersonnelCard } from "@/components/DailyReportDialog";
 import ObjectDailyReportTab from "@/components/ObjectDailyReportTab";
 import ProjectAssetsTab from "@/components/ProjectAssetsTab";
+// RC90 WP-12 (FLOW-001 P-04A/P-10, Р184, FLOW-007): site card, statuses, project changes
+import ProjectSiteCard from "@/components/ProjectSiteCard";
+import ProjectLifecycleBar, { statusLabel } from "@/components/ProjectLifecycleBar";
+import ProjectChangesPanel from "@/components/ProjectChangesPanel";
+// RC90 anchors of the project page (docs/ops/RC90_ANCHORS.md): WP-13 (project dashboard and
+// reports) and WP-15 (data quality, audit, history) write only inside their own blocks.
+// === RC90 WP-13 IMPORTS BEGIN ===
+// === RC90 WP-13 IMPORTS END ===
+
+// === RC90 WP-15 IMPORTS BEGIN ===
+// === RC90 WP-15 IMPORTS END ===
 
 const STATUS_COLORS = {
   Draft: "bg-gray-500/20 text-gray-400 border-gray-500/30",
   Active: "bg-emerald-500/20 text-emerald-400 border-emerald-500/30",
   Paused: "bg-amber-500/20 text-amber-400 border-amber-500/30",
+  Stopped: "bg-amber-500/20 text-amber-400 border-amber-500/30",
+  FinanciallyClosed: "bg-indigo-500/20 text-indigo-300 border-indigo-500/30",
   Completed: "bg-blue-500/20 text-blue-400 border-blue-500/30",
   Cancelled: "bg-red-500/20 text-red-400 border-red-500/30",
   Finished: "bg-blue-500/20 text-blue-400 border-blue-500/30",
@@ -315,7 +328,9 @@ export default function ProjectDetailPage() {
         <ProjectQuickLinks projectId={projectId} seesFinance={seesFinance} navigate={navigate} />
         <AssetQrBlock entityType="project" entityId={projectId} name={project.name} code={project.code} />
         <ProjectReopenButton project={project} role={user?.role} onDone={() => fetchDashboard()} />
-        <Badge className={STATUS_COLORS[project.status] || ""}>{project.status}</Badge>
+        <ProjectLifecycleBar project={project} role={user?.role} onDone={() => fetchDashboard()} />
+        <Badge className={STATUS_COLORS[project.status] || ""} data-testid="project-status-badge"
+          title={project.pause?.resume_condition || undefined}>{statusLabel(t, project.status)}</Badge>
       </div>
 
       {/* Tabs */}
@@ -329,10 +344,22 @@ export default function ProjectDetailPage() {
           <TabsTrigger value="info" data-testid="tab-info">{t("projectDetail.tabs.info")}</TabsTrigger>
           <TabsTrigger value="team" data-testid="tab-team">{t("projectDetail.tabs.team")}</TabsTrigger>
           <TabsTrigger value="assets" data-testid="tab-assets">Активи</TabsTrigger>
+
+          {/* === RC90 WP-13 TABS BEGIN === */}
+          {/* === RC90 WP-13 TABS END === */}
+
+          {/* === RC90 WP-15 TABS BEGIN === */}
+          {/* === RC90 WP-15 TABS END === */}
         </TabsList>
 
         {/* ════ TAB: OVERVIEW ════ */}
         <TabsContent value="overview" className="space-y-4 mt-4">
+          {/* RC90 WP-12 (Р184): address, access, „📍 Навигация“, contact by role */}
+          <ProjectSiteCard projectId={projectId} refreshKey={project.updated_at} />
+
+          {/* === RC90 WP-13 OVERVIEW BEGIN === */}
+          {/* === RC90 WP-13 OVERVIEW END === */}
+
           {/* Pending Approval - compact with link to Team tab */}
           {pendingReports.length > 0 && (
             <button onClick={() => handleTabChange("team")} className="w-full flex items-center gap-3 px-4 py-2.5 rounded-lg bg-amber-500/5 border border-amber-500/30 hover:bg-amber-500/10 transition-colors text-left" data-testid="pending-approval">
@@ -495,6 +522,10 @@ export default function ProjectDetailPage() {
           <AggregatedSMRPanel projectId={projectId} />
 
           <ExtraWorksDraftPanel projectId={projectId} refreshKey={extraWorkRefresh} />
+          {/* RC90 WP-12 (FLOW-007): „Промени по обекта“ with „Кой плаща“ */}
+          <ProjectChangesPanel projectId={projectId} role={user?.role} refreshKey={extraWorkRefresh} />
+          {/* RC90 WP-12 (Etap A): the SMR view per line (mode, labour, progress) — R20-2 finance read */}
+          {seesFinance && <div className="bg-gray-800/50 border border-gray-700 rounded-lg p-4" data-testid="project-smr-view"><ProjectSMRTab projectId={projectId} /></div>}
         </TabsContent>
 
         {/* ════ TAB: LOCATIONS ════ */}
@@ -691,6 +722,12 @@ export default function ProjectDetailPage() {
         <TabsContent value="assets" className="space-y-4 mt-4">
           <ProjectAssetsTab projectId={projectId} />
         </TabsContent>
+
+        {/* === RC90 WP-13 PANELS BEGIN === */}
+        {/* === RC90 WP-13 PANELS END === */}
+
+        {/* === RC90 WP-15 PANELS BEGIN === */}
+        {/* === RC90 WP-15 PANELS END === */}
       </Tabs>
 
       {/* Modals (always rendered) */}

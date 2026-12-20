@@ -21,7 +21,7 @@ from app.deps.modules import require_m2
 from app.utils.audit import log_audit
 from app.tenancy.data_access import TenantData
 from app.permissions.money_write import (
-    money_values_visible, require_finance_read, require_money_write,
+    check_money_write, money_values_visible, require_finance_read, require_money_write,
 )
 from app.services import client_acts as ca
 
@@ -42,7 +42,9 @@ router = APIRouter(tags=["Revenue & Expense"])
 # project, the remainder reserved in the act's transaction, the number from a counter,
 # one canonical AuditEvent, an Idempotency-Key (R29) and the finance roles only (R14/R20).
 
-_HEADER_FIELDS = ("act_date", "period_from", "period_to", "notes")
+_HEADER_FIELDS = ("act_date", "period_from", "period_to", "notes",
+                  # RC90 WP-12 (FLOW-004): retention / planned advance offset / other deductions
+                  *ca.LAYER_FIELDS)
 
 
 def _body_dict(data: Any) -> Dict[str, Any]:
@@ -77,6 +79,7 @@ async def create_client_act(
     if not await tenant.projects.find_one({"id": project_id}, {"_id": 0, "id": 1}):
         raise HTTPException(status_code=404, detail="Project not found")
     header = {k: data.get(k) for k in _HEADER_FIELDS}
+    ca.validate_layer_fields(header)                                # RC90 WP-12: 422 first
     return await key.run(
         {"route": "POST /client-acts", "body": data},
         lambda: ca.create_act(db, user=user, project_id=project_id, raw_lines=raw_lines,
@@ -95,6 +98,7 @@ async def list_client_acts(
     if project_id:
         query["project_id"] = project_id
     acts = await tenant.client_acts.find(query, {"_id": 0}).sort("created_at", -1).to_list(200)
+    acts = [ca.with_layers(a) for a in acts]                        # RC90 WP-12 (FLOW-004)
     if not await money_values_visible(request, user):                 # FG-122 (R20-5)
         return [ca.strip_money(a) for a in acts]
     return acts
@@ -152,6 +156,7 @@ async def update_client_act(
     update = {k: v for k, v in data.items() if k in allowed}
     if "lines" in update:
         ca.validate_raw_lines(update["lines"])                          # 422 before the key
+    update.update(ca.validate_layer_fields(update))                 # RC90 WP-12 (FLOW-004)
     return await key.run(
         {"route": "PUT /client-acts/{act_id}", "act_id": act_id, "body": update},
         lambda: ca.update_act(db, user=user, act_id=act_id, update=update, key=key,
@@ -174,14 +179,72 @@ async def confirm_client_act(
     confirmer saw, in whole cents; a recomputed difference -> 409 ACT_VALUE_CHANGED)."""
     key = ca.KeyedWrite(db, user, ca.ACTION_CONFIRM, idempotency_key)       # 428 without
     tenant = _tenant(user)
-    if not await tenant.client_acts.find_one({"id": act_id}, {"_id": 0, "id": 1}):
+    act = await tenant.client_acts.find_one({"id": act_id}, {"_id": 0, "id": 1, "created_by": 1})
+    if not act:
         raise HTTPException(status_code=404, detail="Act not found")
+    if (act.get("created_by") and act["created_by"] == user["id"]
+            and await ca.four_eyes_enabled(tenant)):
+        # RC90 WP-12 (Р100, К1): with the tenant setting on, the author never confirms
+        raise HTTPException(status_code=403, detail={
+            "error_code": "ACT_AUTHOR_CANNOT_CONFIRM",
+            "message": "Авторът на акта не може да го потвърди — потвърждава друг човек"})
     expected = ca.validate_expected(data)       # FG-142: the values the confirmer saw (422)
     return await key.run(
         {"route": "POST /client-acts/{act_id}/confirm", "act_id": act_id, "body": data},
         lambda: ca.confirm_act(db, user=user, act_id=act_id, key=key,
                                endpoint="POST /api/client-acts/{act_id}/confirm",
                                expected=expected))
+
+
+@router.post("/client-acts/{act_id}/invoice", status_code=201)
+async def invoice_client_act(
+    act_id: str,
+    request: Request,
+    data: Dict[str, Any] = Body(default_factory=dict),
+    idempotency_key: Optional[str] = Header(default=None, alias="Idempotency-Key"),
+    user: dict = Depends(require_m2),
+):
+    """RC90 WP-12 „Фактурирай акта“ (FLOW-004 → FLOW-006): a Draft issued invoice with the
+    accepted act's lines and sums, linked both ways. Finance roles only (R14) — the same
+    holders as creating an act (catalog action ``revenue.client_act.create``)."""
+    await check_money_write(request, user, ca.ACTION_CREATE, module="M2",
+                            resource_type="client_act")
+    data = _body_dict(data if data is not None else {})
+    key = ca.KeyedWrite(db, user, ca.ACTION_INVOICE, idempotency_key)       # 428 without
+    for f in ("issue_date", "due_date"):
+        if data.get(f) is not None:
+            try:
+                datetime.strptime(str(data[f]), "%Y-%m-%d")
+            except ValueError:
+                raise HTTPException(status_code=422, detail={
+                    "error_code": "DATE_INVALID", "message": "Датата е ГГГГ-ММ-ДД", "field": f})
+    return await key.run(
+        {"route": "POST /client-acts/{act_id}/invoice", "act_id": act_id, "body": data},
+        lambda: ca.invoice_act(db, user=user, act_id=act_id, key=key, body=data,
+                               endpoint="POST /api/client-acts/{act_id}/invoice"))
+
+
+@router.post("/client-acts/{act_id}/reverse", status_code=201)
+async def reverse_client_act(
+    act_id: str,
+    request: Request,
+    data: Dict[str, Any] = Body(default_factory=dict),
+    idempotency_key: Optional[str] = Header(default=None, alias="Idempotency-Key"),
+    user: dict = Depends(require_m2),
+):
+    """RC90 WP-12 сторно на акт (CLAUDE.md §7 „Reversal/correction заменя директното
+    редактиране“): a reversal act at minus quantity / value; the remainder is free again.
+    Finance roles only (R14) — the holders of ``revenue.client_act_confirm.execute``."""
+    await check_money_write(request, user, ca.ACTION_CONFIRM, module="M2",
+                            resource_type="client_act")
+    data = _body_dict(data if data is not None else {})
+    key = ca.KeyedWrite(db, user, ca.ACTION_REVERSE, idempotency_key)       # 428 without
+    from app.services.project_lifecycle import require_reason
+    reason = require_reason(data.get("reason"))
+    return await key.run(
+        {"route": "POST /client-acts/{act_id}/reverse", "act_id": act_id, "body": data},
+        lambda: ca.reverse_act(db, user=user, act_id=act_id, key=key, reason=reason,
+                               endpoint="POST /api/client-acts/{act_id}/reverse"))
 
 
 @router.post("/client-acts/from-offer/{offer_id}", status_code=201)

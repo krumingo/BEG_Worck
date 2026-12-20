@@ -87,7 +87,10 @@ ACTION_FROM_OFFER = "finance.client_act_from_offer.execute"
 ACTION_REMAINING_READ = "finance.client_act_remaining.read"
 ACTION_CONFIRM = "revenue.client_act_confirm.execute"     # the name SEC-01-C02 (#69) gives it
 # FG-122 (R20): the keys of an act that are money — removed for a reader without the right.
-ACT_MONEY_KEYS = frozenset({"subtotal", "vat_amount", "total"})
+ACT_MONEY_KEYS = frozenset({"subtotal", "vat_amount", "total",
+                            # RC90 WP-12: the act layers (FLOW-004 бруто → аванс → задържане → нето)
+                            "layers", "retention_amount", "advance_offset_amount",
+                            "other_deductions"})
 LINE_MONEY_KEYS = frozenset({"unit_price", "line_total", "contracted_value", "acted_value_total",
                              "remaining_value"})
 
@@ -592,7 +595,7 @@ async def act_view(tenant: TenantData, act: Dict[str, Any], session=None) -> Dic
     olids = [ln["offer_line_id"] for ln in act.get("lines") or [] if ln.get("offer_line_id")]
     totals = await acted_by_line(tenant, olids, session=session)
     view["lines"] = [_line_view(ln, totals) for ln in act.get("lines") or []]
-    return view
+    return with_layers(view)                                   # RC90 WP-12 (FLOW-004 layers)
 
 
 def _remaining_row(o: Dict[str, Any], ol: Dict[str, Any], acted: int) -> Dict[str, Any]:
@@ -852,6 +855,7 @@ async def create_act(database, *, user: Dict[str, Any], project_id: str,
             "currency": totals["currency"] or header.get("currency") or "EUR",
             "notes": header.get("notes"), "status": DRAFT, "revision": 1,
             "created_at": now, "updated_at": now, "created_by": user["id"],
+            **validate_layer_fields(header),                    # RC90 WP-12 (FLOW-004)
         }
         await tenant.client_acts.insert_one(dict(act), session=session)
         moved = await _revalue(tenant, {olid: resolved[olid][1] for olid in _deltas(lines)},
@@ -1011,6 +1015,9 @@ async def confirm_act(database, *, user: Dict[str, Any], act_id: str, key: Keyed
                     ln["line_total"] = float(value_at(nxt, price) - value_at(acc, price))
                     acc = nxt
         sums = _totals(fixed)
+        # RC90 WP-12 (FLOW-004): the deductions fit the act; the retention is frozen here
+        check_layers_fit({**act, "subtotal": sums["subtotal"], "status": DRAFT})
+        retention_amount = act_layers({**act, "subtotal": sums["subtotal"], "status": DRAFT})["retention"]
         # FG-142: the approval points to exactly what was seen — a recomputed value that
         # differs refuses the confirmation (nothing is written; the transaction aborts).
         exp_total, exp_lines = expected
@@ -1031,6 +1038,7 @@ async def confirm_act(database, *, user: Dict[str, Any], act_id: str, key: Keyed
         res = await tenant.client_acts.find_one_and_update(
             {"id": act_id, "status": DRAFT},
             {"$set": {"status": ACCEPTED, "accepted_at": now, "accepted_by": user["id"],
+                      "retention_amount": retention_amount,      # RC90 WP-12
                       "updated_at": now, "lines": fixed, "subtotal": sums["subtotal"],
                       "vat_amount": sums["vat_amount"], "total": sums["total"]},
              "$inc": {"revision": 1}, "$addToSet": {"applied_update_keys": key.key_ref}},
@@ -1057,3 +1065,330 @@ async def _offer_of_line(tenant: TenantData, offer_line_id: str, session):
             return offer, ol
     # The offer line is gone from every offer of the tenant: release against a zero cap.
     return {"id": None, "project_id": None}, {"id": offer_line_id, "qty": 0}
+
+
+# ═══════════════════════════════════════════════════════════════════ RC90 WP-12
+# FLOW-004 „бруто → аванс → задържане → нето“, „Фактурирай акта“ and the reversal of an
+# accepted act („Reversal/correction заменя директното редактиране“, CLAUDE.md §7).
+#
+# New fields on ``client_acts`` (no new collection):
+#   retention_percent, retention_due_date, advance_offset_amount, other_deductions,
+#   other_deductions_note       — set on a Draft (POST / PUT header fields);
+#   retention_amount            — frozen at confirmation (subtotal × retention_percent);
+#   invoice_id, invoiced_at, invoiced_by              — „Фактурирай акта“;
+#   kind "reversal", reversal_of_act_id, reversal_reason — the reversal act;
+#   reversed_by_act_id, reversed_at, reversed_by, reversal_reason — on the original.
+# The invoice (``invoices``) carries ``act_id``.
+
+LAYER_FIELDS = ("retention_percent", "retention_due_date", "advance_offset_amount",
+                "other_deductions", "other_deductions_note")
+ACTION_INVOICE = "revenue.client_act_invoice.execute"
+ACTION_REVERSE = "revenue.client_act_reverse.execute"
+KIND_REVERSAL = "reversal"
+INVOICE_CLOSED = frozenset({"Cancelled", "Reversed"})
+
+
+def validate_layer_fields(header: Dict[str, Any]) -> Dict[str, Any]:
+    """Shape of the act layer inputs (422). ``None`` = not sent."""
+    out: Dict[str, Any] = {}
+    for f in ("retention_percent", "advance_offset_amount", "other_deductions"):
+        v = header.get(f)
+        if v is None:
+            continue
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or v < 0:
+            raise _err(422, "ACT_LAYER_INVALID", "Полето %s трябва да е число ≥ 0" % f, field=f)
+        if f == "retention_percent" and v > 100:
+            raise _err(422, "ACT_LAYER_INVALID", "Задържането е между 0 и 100 %", field=f)
+        if f != "retention_percent":
+            from app.permissions.money_input import money_value
+            money_value(v, f, allow_zero=True)              # whole cents (#69 F-69-04)
+        out[f] = float(v)
+    due = header.get("retention_due_date")
+    if due is not None:
+        import datetime as _dt
+        try:
+            _dt.date.fromisoformat(str(due))
+        except ValueError:
+            raise _err(422, "ACT_LAYER_INVALID", "Падежът на задържането е ГГГГ-ММ-ДД",
+                       field="retention_due_date")
+        out["retention_due_date"] = str(due)
+    note = header.get("other_deductions_note")
+    if note is not None:
+        if not isinstance(note, str) or len(note) > 500:
+            raise _err(422, "ACT_LAYER_INVALID", "Бележката е текст до 500 знака",
+                       field="other_deductions_note")
+        out["other_deductions_note"] = note.strip()
+    return out
+
+
+def act_layers(act: Dict[str, Any]) -> Dict[str, Any]:
+    """FLOW-004 §Аванси: gross → advance offset → retention → other deductions → net, all
+    without VAT (the VAT follows the invoice, FLOW-006). The planned advance offset is shown
+    here; the offset itself is written on the invoice (``advance_offsets``, FIX-INV-01)."""
+    gross = _dec(act.get("subtotal"))
+    pct = _dec(act.get("retention_percent"))
+    if act.get("retention_amount") is not None and act.get("status") != DRAFT:
+        retention = _dec(act.get("retention_amount"))
+    else:
+        retention = (gross * pct / 100).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    advance = _dec(act.get("advance_offset_amount"))
+    other = _dec(act.get("other_deductions"))
+    net = gross - advance - retention - other
+    return {"gross": cents(gross), "advance_offset": cents(advance),
+            "retention_percent": float(pct), "retention": cents(retention),
+            "retention_due_date": act.get("retention_due_date"),
+            "other_deductions": cents(other), "other_deductions_note": act.get("other_deductions_note"),
+            "net": cents(net), "valid": net >= 0 or gross < 0,
+            "currency": act.get("currency") or "EUR"}
+
+
+def with_layers(view: Dict[str, Any]) -> Dict[str, Any]:
+    out = dict(view)
+    out["layers"] = act_layers(view)
+    out["reversed"] = bool(view.get("reversed_by_act_id"))
+    out["invoiced"] = bool(view.get("invoice_id"))
+    return out
+
+
+LAYER_MONEY_KEYS = frozenset({"layers", "retention_amount", "advance_offset_amount",
+                              "other_deductions"})
+
+
+def strip_layer_money(view: Dict[str, Any]) -> Dict[str, Any]:
+    return {k: v for k, v in view.items() if k not in LAYER_MONEY_KEYS}
+
+
+def check_layers_fit(act: Dict[str, Any]) -> None:
+    """At confirmation: the deductions never exceed the act value (409)."""
+    layers = act_layers(act)
+    if not layers["valid"]:
+        raise _err(409, "ACT_DEDUCTIONS_EXCEED_VALUE",
+                   "Аванс + задържане + удръжки (%.2f) са повече от стойността на акта (%.2f)"
+                   % (layers["advance_offset"] + layers["retention"] + layers["other_deductions"],
+                      layers["gross"]), layers=layers)
+
+
+async def four_eyes_enabled(tenant: TenantData) -> bool:
+    """Р100 / К1 for client acts: the tenant setting ``client_act_four_eyes`` (feature_flags,
+    default OFF — the plan asks four eyes for the subcontractor act; Krum may extend it)."""
+    flag = await tenant.feature_flags.find_one({"module_code": "client_act_four_eyes"},
+                                               {"_id": 0, "enabled": 1})
+    return bool(flag and flag.get("enabled") is True)
+
+
+def _counterparty(project: Dict[str, Any], company: Optional[Dict[str, Any]],
+                  person: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    det = project.get("invoice_details") or {}
+    if det.get("company_name"):
+        return {"counterparty_name": det.get("company_name"), "counterparty_eik": det.get("eik") or None,
+                "counterparty_vat_no": det.get("vat_number") or None,
+                "counterparty_address": det.get("registered_address") or None,
+                "counterparty_mol": det.get("mol") or None}
+    if company:
+        return {"counterparty_name": company.get("name"), "counterparty_eik": company.get("eik") or None,
+                "counterparty_vat_no": company.get("vat_number") or None,
+                "counterparty_address": company.get("address") or None,
+                "counterparty_mol": company.get("mol") or None}
+    if person:
+        return {"counterparty_name": ("%s %s" % (person.get("first_name", ""),
+                                                 person.get("last_name", ""))).strip() or None}
+    return {"counterparty_name": None}
+
+
+async def invoice_act(database, *, user: Dict[str, Any], act_id: str, key: KeyedWrite,
+                      body: Dict[str, Any], endpoint: str) -> Dict[str, Any]:
+    """„Фактурирай акта“ (FLOW-004 → FLOW-006): one Draft ISSUED invoice whose lines and sums
+    are exactly the accepted act's, linked both ways (``invoices.act_id`` /
+    ``client_acts.invoice_id``), in one transaction with the AuditEvent. One invoice per act;
+    a cancelled invoice frees the act for a new one."""
+    from app.routes.finance import get_next_invoice_no
+    tenant = TenantData.for_user(database, user)
+    invoice_id = key.derived_id("invoice")
+    if key.wf is not None and key.wf.resumed:
+        done = await tenant.invoices.find_one({"id": invoice_id}, {"_id": 0})
+        if done is not None:
+            return done
+    act0 = await tenant.client_acts.find_one({"id": act_id}, {"_id": 0})
+    if not act0:
+        raise HTTPException(status_code=404, detail="Act not found")
+    number = (body.get("invoice_no") or "").strip() if isinstance(body.get("invoice_no"), str) else ""
+    if not number:
+        number = await get_next_invoice_no(tenant, "Issued")
+    if not number:
+        raise _err(422, "INVOICE_NO_REQUIRED",
+                   "Автоматичната номерация на изходящите фактури е изключена — посочете номер")
+    if await tenant.invoices.find_one({"direction": "Issued", "invoice_no": number}, {"_id": 1}):
+        raise _err(409, "INVOICE_NO_TAKEN", "Фактура с номер %s вече има" % number)
+    today = _now()[:10]
+    issue_date = body.get("issue_date") or today
+    due_date = body.get("due_date") or issue_date
+
+    async def txn(session):
+        act = await tenant.client_acts.find_one({"id": act_id}, {"_id": 0}, session=session)
+        if act.get("status") != ACCEPTED:
+            raise _err(409, "ACT_NOT_ACCEPTED", "Фактурира се само приет (потвърден) акт")
+        if act.get("kind") == KIND_REVERSAL or act.get("reversed_by_act_id"):
+            raise _err(409, "ACT_REVERSED", "Сторниран акт не се фактурира")
+        if act.get("invoice_id"):
+            prior = await tenant.invoices.find_one({"id": act["invoice_id"]},
+                                                   {"_id": 0, "status": 1, "invoice_no": 1},
+                                                   session=session)
+            if prior and prior.get("status") not in INVOICE_CLOSED:
+                raise _err(409, "ACT_ALREADY_INVOICED",
+                           "Актът вече е фактуриран (фактура %s)" % prior.get("invoice_no"),
+                           invoice_id=act["invoice_id"])
+        if act.get("vat_percent") is None:
+            raise _err(422, "ACT_MIXED_VAT", "Редовете на акта са с различен ДДС — "
+                       "фактурирайте ги поотделно")
+        project = await tenant.projects.find_one({"id": act["project_id"]}, {"_id": 0},
+                                                 session=session) or {}
+        company = person = None
+        if project.get("owner_type") == "company" and project.get("owner_id"):
+            company = await tenant.companies.find_one({"id": project["owner_id"]}, {"_id": 0},
+                                                      session=session)
+        elif project.get("owner_type") == "person" and project.get("owner_id"):
+            person = await tenant.persons.find_one({"id": project["owner_id"]}, {"_id": 0},
+                                                   session=session)
+        now = _now()
+        lines = [{"id": str(uuid.uuid5(_NS, "%s|%s" % (invoice_id, ln.get("id")))),
+                  "description": ln.get("activity_name") or ln.get("activity_code") or "СМР",
+                  "unit": ln.get("unit"), "qty": ln.get("executed_qty"),
+                  "unit_price": ln.get("unit_price"), "line_total": ln.get("line_total"),
+                  "project_id": act["project_id"], "act_line_id": ln.get("id"), "sort_order": n}
+                 for n, ln in enumerate(act.get("lines") or [])]
+        layers = act_layers(act)
+        notes = "По акт %s" % act.get("act_number")
+        if layers["advance_offset"]:
+            notes += "; аванс за приспадане %.2f (през „Приспадни аванс“)" % layers["advance_offset"]
+        if layers["retention"]:
+            notes += "; задържане %.2f до %s" % (layers["retention"], act.get("retention_due_date") or "—")
+        invoice = {
+            "id": invoice_id, "org_id": user["org_id"], "direction": "Issued", "kind": "Invoice",
+            "invoice_no": number, "status": "Draft", "project_id": act["project_id"],
+            "act_id": act_id, "act_number": act.get("act_number"),
+            **_counterparty(project, company, person),
+            "issue_date": issue_date, "due_date": due_date, "currency": act.get("currency") or "EUR",
+            "vat_percent": act.get("vat_percent"), "lines": lines,
+            "subtotal": act.get("subtotal"), "vat_amount": act.get("vat_amount"),
+            "total": act.get("total"), "paid_amount": 0, "remaining_amount": act.get("total"),
+            "notes": notes, "created_at": now, "updated_at": now, "created_by": user["id"],
+            "source": "client_act",
+        }
+        await tenant.invoices.insert_one(dict(invoice), session=session)
+        res = await tenant.client_acts.find_one_and_update(
+            {"id": act_id, "status": ACCEPTED, "invoice_id": act.get("invoice_id")},
+            {"$set": {"invoice_id": invoice_id, "invoiced_at": now, "invoiced_by": user["id"],
+                      "updated_at": now},
+             "$push": {"invoice_history": {"invoice_id": invoice_id, "at": now, "by": user["id"]}}},
+            projection={"_id": 0}, return_document=ReturnDocument.AFTER, session=session)
+        if res is None:
+            raise _err(409, "ACT_CHANGED", "Актът току-що се промени — опитайте отново")
+        await _audit(database, user=user, action="client_act.invoiced", act=res, key=key,
+                     endpoint=endpoint, session=session,
+                     diff={"invoice_id": invoice_id, "invoice_no": number,
+                           "previous_invoice_id": act.get("invoice_id"),
+                           "subtotal": act.get("subtotal"), "total": act.get("total")})
+        invoice.pop("_id", None)
+        return invoice
+
+    await _ensure_invoices(database)
+    return await _run(database, txn)
+
+
+async def _ensure_invoices(database) -> None:
+    """ACT77-01: the collection a transaction writes exists before it (no implicit create)."""
+    if "invoices" not in set(await database.list_collection_names(filter={"name": "invoices"})):
+        try:
+            await database.create_collection("invoices")
+        except CollectionInvalid:
+            pass
+        except OperationFailure as exc:
+            if exc.code != 48:
+                raise
+
+
+async def reverse_act(database, *, user: Dict[str, Any], act_id: str, key: KeyedWrite,
+                      reason: str, endpoint: str) -> Dict[str, Any]:
+    """Сторно of an ACCEPTED act: a new act (``kind`` "reversal", status Accepted) with the
+    same lines at minus quantity and minus value; the original stays as it was and points to
+    it. Σ over the accepted acts of the line is back to what it was before the act, so the
+    remainder is free again; every report that sums accepted acts nets to zero. An invoiced
+    act is reversed only after its invoice is cancelled (FLOW-006 has its own reversal)."""
+    tenant = TenantData.for_user(database, user)
+    rev_id = key.derived_id("reversal")
+    if key.wf is not None and key.wf.resumed:
+        done = await tenant.client_acts.find_one({"id": rev_id}, {"_id": 0})
+        if done is not None:
+            return with_layers(await act_view(tenant, done))
+
+    async def txn(session):
+        act = await tenant.client_acts.find_one({"id": act_id}, {"_id": 0}, session=session)
+        if not act:
+            raise HTTPException(status_code=404, detail="Act not found")
+        if act.get("kind") == KIND_REVERSAL:
+            raise _err(409, "ACT_IS_REVERSAL", "Сторно-акт не се сторнира")
+        if act.get("status") != ACCEPTED:
+            raise _err(409, "ACT_NOT_ACCEPTED",
+                       "Сторнира се само приет акт; черновата се поправя с редакция")
+        if act.get("reversed_by_act_id"):
+            raise _err(409, "ACT_ALREADY_REVERSED", "Актът вече е сторниран",
+                       reversal_act_id=act["reversed_by_act_id"])
+        if act.get("invoice_id"):
+            inv = await tenant.invoices.find_one({"id": act["invoice_id"]},
+                                                 {"_id": 0, "status": 1, "invoice_no": 1},
+                                                 session=session)
+            if inv and inv.get("status") not in INVOICE_CLOSED:
+                raise _err(409, "ACT_INVOICED",
+                           "Актът е фактуриран (%s) — първо анулирайте/сторнирайте фактурата"
+                           % inv.get("invoice_no"), invoice_id=act["invoice_id"])
+        now = _now()
+        lines = []
+        touched: Dict[str, Dict[str, Any]] = {}
+        for n, ln in enumerate(act.get("lines") or []):
+            olid = ln.get("offer_line_id")
+            units = q(float(ln.get("executed_qty") or 0))
+            lines.append({**ln, "id": str(uuid.uuid5(_NS, "%s|%s" % (rev_id, ln.get("id")))),
+                          "executed_qty": unq(-units),
+                          "executed_percent": -float(ln.get("executed_percent") or 0),
+                          "line_total": -float(ln.get("line_total") or 0),
+                          "reverses_line_id": ln.get("id"), "sort_order": n})
+            if olid and units:
+                offer, ol = await _offer_of_line(tenant, olid, session)
+                await reserve(tenant, offer=offer, offer_line=ol, delta=-units, session=session)
+                if offer.get("id"):
+                    touched[olid] = ol
+        number = await next_act_number(tenant, session)
+        reversal = {
+            "_id": rev_id, "id": rev_id, "org_id": user["org_id"],
+            "project_id": act["project_id"], "source_offer_id": act.get("source_offer_id"),
+            "source_offer_ids": act.get("source_offer_ids") or [], "act_number": number,
+            "number_source": NUMBER_SOURCE, "actuation_mode": act.get("actuation_mode", "fixed_price"),
+            "act_date": now[:10], "period_from": act.get("period_from"),
+            "period_to": act.get("period_to"), "lines": lines,
+            "subtotal": -float(act.get("subtotal") or 0),
+            "vat_percent": act.get("vat_percent"),
+            "vat_amount": -float(act.get("vat_amount") or 0),
+            "total": -float(act.get("total") or 0), "currency": act.get("currency") or "EUR",
+            "notes": "Сторно на %s: %s" % (act.get("act_number"), reason),
+            "status": ACCEPTED, "kind": KIND_REVERSAL, "reversal_of_act_id": act_id,
+            "reversal_reason": reason, "revision": 1, "created_at": now, "updated_at": now,
+            "created_by": user["id"], "accepted_at": now, "accepted_by": user["id"],
+        }
+        await tenant.client_acts.insert_one(dict(reversal), session=session)
+        res = await tenant.client_acts.find_one_and_update(
+            {"id": act_id, "status": ACCEPTED, "reversed_by_act_id": {"$exists": False}},
+            {"$set": {"reversed_by_act_id": rev_id, "reversed_at": now, "reversed_by": user["id"],
+                      "reversal_reason": reason, "updated_at": now}},
+            projection={"_id": 0}, return_document=ReturnDocument.AFTER, session=session)
+        if res is None:
+            raise _err(409, "ACT_ALREADY_REVERSED", "Актът вече е сторниран")
+        moved = await _revalue(tenant, touched, session, rev_id)
+        await _audit(database, user=user, action="client_act.reversed", act=res, key=key,
+                     endpoint=endpoint, session=session,
+                     diff={"reversal_act_id": rev_id, "reversal_act_number": number,
+                           "reason": reason, "lines": _lines_digest(act.get("lines") or []),
+                           "subtotal": act.get("subtotal"), "revalued_drafts": moved})
+        reversal.pop("_id", None)
+        return with_layers(await act_view(tenant, reversal, session=session))
+
+    return await _run(database, txn)
