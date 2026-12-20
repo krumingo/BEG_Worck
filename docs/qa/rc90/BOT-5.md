@@ -11,7 +11,7 @@ Warehousekeeper, **Driver**, Viewer) + Owner, истински JWT, плюс с�
 |---|---|
 | `origin/rc90/int` (WP-00) | `494ea04fe` |
 | `origin/rc90/wp-01` | `769ea593c` (слят в локален run-клон) |
-| FLOW-048 патч от `docs/ops/RC90_WP01_ROLES.md` §6 | приложен само в локалния run-клон `rc90/bot-5-run` (`5b62a1431`, **не е пушнат**) |
+| FLOW-048 патч от `docs/ops/RC90_WP01_ROLES.md` §6 | `docs/qa/rc90/BOT-5-flow048.patch`; приложен само в локален run-клон (не е пушнат, не е в `int`) |
 
 Резултат: **213 минават, 44 са `xfail(strict=True)` (познати грешки, номерата по-долу), 0 неочаквано падат.**
 Файловете: `backend/tests/test_rc90_bot5_roles_api.py`, `test_rc90_bot5_menus.py`, `test_rc90_bot5_flows_data.py`
@@ -21,16 +21,20 @@ Warehousekeeper, **Driver**, Viewer) + Owner, истински JWT, плюс с�
 
 ### Как се пуска
 
+Тестовете са в `rc90/bot-5` (върху `rc90/int`, която още няма WP-01). За пускане се прави локален клон (не се пуша):
+
 ```powershell
 cd C:\BEG\BEG_Worck\.worktrees\bot-5
-git checkout rc90/bot-5-run        # int + origin/rc90/wp-01 + FLOW-048 патча (локален клон)
+git checkout -b bot5-run rc90/bot-5
+git merge --no-edit origin/rc90/wp-01
+git apply docs/qa/rc90/BOT-5-flow048.patch      # патчът от RC90_WP01_ROLES.md §6, 1 ред в routes/projects.py
 cd backend
 $env:PYTHONPATH = "."
 C:\BEG\BEG_Worck\.review-a2c-venv\Scripts\python.exe -m pytest tests/test_rc90_bot5_roles_api.py tests/test_rc90_bot5_menus.py tests/test_rc90_bot5_flows_data.py -q --noconftest -rx
 ```
 
 Нужни са `mongomock-motor`, `httpx`, `pytest` и `node` (за менютата). Без патча §6 падат `test_06*`
-(3 режима) и `test_06z` — виж BOT5-06 (проверено: 4 падат без патча, минават с него).
+(3 режима) и `test_06z` — виж BOT5-06 (проверено: 4 падат без патча, минават с него; без стъпката `git apply` това са единствените неочаквани падания).
 
 ## Минали проверки (канонът е изпълнен)
 
