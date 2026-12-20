@@ -381,6 +381,12 @@ NOT_MONEY: Dict[tuple, str] = {
                                      "every screen; no amount",
     # RC90 anchors (WP-00): a package writes ONLY between its own BEGIN/END lines (docs/ops/RC90_ANCHORS.md)
     # === RC90 WP-01 NOT_MONEY BEGIN ===
+    ("GET", "/api/my-hours-summary"): "RC90 WP-01 (Р182): the caller's OWN hours per day / "
+                                      "project / status — an allow-list without any amount "
+                                      "(app/routes/settings.py HOURS_LINE_FIELDS)",
+    ("GET", "/api/users/{user_id}/permissions"): "RC90 WP-01 (FLOW-002 \"Права\"): role "
+                                      "assignments and project memberships, Owner/Admin "
+                                      "only; max_amount is an approval limit, not a balance",
     # === RC90 WP-01 NOT_MONEY END ===
 
     # === RC90 WP-03 NOT_MONEY BEGIN ===

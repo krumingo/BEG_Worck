@@ -34,14 +34,16 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Plus, Pencil, Trash2, Loader2, UserCircle, MoreHorizontal, KeyRound } from "lucide-react";
+import { Plus, Pencil, Trash2, Loader2, UserCircle, MoreHorizontal, KeyRound, ShieldCheck } from "lucide-react";
 import AdminResetPasswordModal from "@/components/AdminResetPasswordModal";
+import UserPermissionsDialog from "@/components/UserPermissionsDialog";
 
 const ROLE_COLORS = {
   Admin: "bg-primary/20 text-primary border-primary/30",
   Owner: "bg-violet-500/20 text-violet-400 border-violet-500/30",
   SiteManager: "bg-blue-500/20 text-blue-400 border-blue-500/30",
   Technician: "bg-emerald-500/20 text-emerald-400 border-emerald-500/30",
+  Worker: "bg-lime-500/20 text-lime-400 border-lime-500/30",   // RC90 WP-01 (FLOW-002 К6)
   Accountant: "bg-cyan-500/20 text-cyan-400 border-cyan-500/30",
   Warehousekeeper: "bg-orange-500/20 text-orange-400 border-orange-500/30",
   Driver: "bg-rose-500/20 text-rose-400 border-rose-500/30",
@@ -58,6 +60,7 @@ export default function UsersPage() {
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState({ email: "", password: "", first_name: "", last_name: "", role: "Viewer", phone: "" });
   const [resetPasswordUser, setResetPasswordUser] = useState(null);
+  const [permissionsUser, setPermissionsUser] = useState(null);   // RC90 WP-01 "Права"
   const [currentUser, setCurrentUser] = useState(null);
 
   const fetchUsers = useCallback(async () => {
@@ -195,6 +198,12 @@ export default function UsersPage() {
                         <Pencil className="w-3.5 h-3.5 mr-2" />
                         {t("common.edit")}
                       </DropdownMenuItem>
+                      {isAdmin && (
+                        <DropdownMenuItem onClick={() => setPermissionsUser(u)} data-testid={`user-permissions-${u.id}`}>
+                          <ShieldCheck className="w-3.5 h-3.5 mr-2" />
+                          {t("wp01.permissions.menu")}
+                        </DropdownMenuItem>
+                      )}
                       {isAdmin && u.id !== currentUser?.id && (
                         <DropdownMenuItem onClick={() => setResetPasswordUser(u)} data-testid={`reset-password-${u.id}`}>
                           <KeyRound className="w-3.5 h-3.5 mr-2" />
@@ -302,6 +311,13 @@ export default function UsersPage() {
           </div>
         </DialogContent>
       </Dialog>
+
+      {/* RC90 WP-01 — "Права" (FLOW-002), read-only */}
+      <UserPermissionsDialog
+        user={permissionsUser}
+        open={!!permissionsUser}
+        onOpenChange={(open) => !open && setPermissionsUser(null)}
+      />
 
       {/* Admin Reset Password Modal */}
       <AdminResetPasswordModal

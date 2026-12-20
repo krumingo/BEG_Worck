@@ -28,6 +28,7 @@ import BuildIdentity from "@/components/BuildIdentity";
 
 // RC90 anchors (WP-00): a package writes ONLY between its own BEGIN/END lines (docs/ops/RC90_ANCHORS.md)
 // === RC90 WP-01 IMPORTS BEGIN ===
+import { roleTabsFor } from "@/lib/roleTabs";
 // === RC90 WP-01 IMPORTS END ===
 
 // === RC90 WP-02 IMPORTS BEGIN ===
@@ -248,6 +249,14 @@ const DRIVER_TABS = [
 ];
 // RC90 anchors (WP-00): a package writes ONLY between its own BEGIN/END lines (docs/ops/RC90_ANCHORS.md)
 // === RC90 WP-01 TABS BEGIN ===
+// Bottom tabs per role (phone). The sets above (TECHNICIAN_TABS, DRIVER_TABS) and ADMIN_TABS
+// below stay the legacy fallback chosen by getTabsForRole(). The RC90 portal tabs live in ONE
+// registry, frontend/src/lib/roleTabs.js: WP-01 (Worker: Днес / Отчет / Часове / Инструменти,
+// Р182 — no money) and the portal packages WP-02 / WP-06 / WP-08 each have their OWN block
+// there ({ replace | add | remove } per role). To hang a tab: write it in your block of
+// lib/roleTabs.js — not here. A role no block names keeps its legacy set unchanged.
+// screenAccess (navAllowed) still filters the result.
+const tabsForRole = (role) => roleTabsFor(role, getTabsForRole(role));
 // === RC90 WP-01 TABS END ===
 
 const ADMIN_TABS = [
@@ -338,7 +347,7 @@ export default function DashboardLayout({ children }) {
   // PWA-02 (R61-5): unsent records → warn first; they stay encrypted on the phone.
   const logoutGuard = useLogoutGuard(async () => { await logout(); navigate("/login"); });
   const handleLogout = logoutGuard.request;
-  const mobileTabs = getTabsForRole(user?.role);
+  const mobileTabs = tabsForRole(user?.role);   // RC90 WP-01: lib/roleTabs.js (block TABS)
   const isProfileRoute = location.pathname === "/profile";
   const isPlatformAdmin = user?.is_platform_admin === true;
   const isAdmin = ["Admin", "Owner", "SiteManager", "Accountant"].includes(user?.role);

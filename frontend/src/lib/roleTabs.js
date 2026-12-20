@@ -1,0 +1,95 @@
+/**
+ * RC90 WP-01 — the bottom tabs of the phone, per role. ONE registry.
+ *
+ * Canon: FLOW-037 (role portal: Работник / Техник / Шофьор / Управител), Р182 ("пари вижда
+ * само управителят" — a field role has "Часове", never "Пари"), master plan WP-01 (the Worker
+ * sees Днес / Отчет / Часове / Инструменти and no amount in € anywhere).
+ *
+ * How it is used: components/DashboardLayout.js (block "RC90 WP-01 TABS") calls
+ *   roleTabsFor(role, legacyTabs)
+ * where legacyTabs is the old set of getTabsForRole(); a role no layer touches keeps it
+ * byte-for-byte. lib/screenAccess.js (canSeeNavPath) still filters every tab afterwards —
+ * nothing here grants access; the server decides.
+ *
+ * Layers (applied in this order; each is { [role]: rule }):
+ *   WP-01  the Worker (this package)
+ *   WP-02  portal screens: Работник, Техник, Управител (pages/portal/)
+ *   WP-06  portal: Шофьор, заявки, доставки
+ *   WP-08  portal: бонове и подотчетни пари
+ * A rule is { replace?: Tab[], add?: Tab[], remove?: string[] }:
+ *   replace — the role's whole set becomes this list;
+ *   remove  — drop the tabs with these paths;
+ *   add     — append (a tab whose path is already there replaces it in place).
+ * A Tab is { to, icon, labelKey } (the bar sets data-testid="tab-<last part of labelKey>"): `to` must be a route in App.js, `labelKey` an
+ * i18n key in the package's own frontend/src/i18n/parts/wp-NN.{bg,en}.json. Keep at most
+ * 5 tabs — the bar has room for 5.
+ *
+ * Each package writes ONLY inside its own block below (same rule as docs/ops/RC90_ANCHORS.md);
+ * src/lib/__tests__/roleTabs.test.js checks the blocks, the rule shapes and the 5-tab limit.
+ */
+import { Sun, ClipboardPen, Clock, Wrench } from "lucide-react";
+
+// === RC90 WP-01 ROLE_TABS BEGIN ===
+// The Worker (Работник, FLOW-002 К6): own day, own report, own hours, own tools. Today these
+// are the existing screens; WP-02 re-points them to pages/portal/ in its own block.
+//   Днес        /my-day       (MyDayPage)
+//   Отчет       /tech         (the field report screen)
+//   Часове      /tech/my-money (MyMoneyPage → hours only for a field role, Р182)
+//   Инструменти /tech/tools   (MyToolsPage)
+const WP01 = {
+  Worker: {
+    replace: [
+      { to: "/my-day", icon: Sun, labelKey: "nav.portalToday" },
+      { to: "/tech", icon: ClipboardPen, labelKey: "nav.portalReport" },
+      { to: "/tech/my-money", icon: Clock, labelKey: "nav.portalHours" },
+      { to: "/tech/tools", icon: Wrench, labelKey: "nav.portalTools" },
+    ],
+  },
+};
+// === RC90 WP-01 ROLE_TABS END ===
+
+// === RC90 WP-02 ROLE_TABS BEGIN ===
+const WP02 = {};
+// === RC90 WP-02 ROLE_TABS END ===
+
+// === RC90 WP-06 ROLE_TABS BEGIN ===
+const WP06 = {};
+// === RC90 WP-06 ROLE_TABS END ===
+
+// === RC90 WP-08 ROLE_TABS BEGIN ===
+const WP08 = {};
+// === RC90 WP-08 ROLE_TABS END ===
+
+export const ROLE_TAB_LAYERS = Object.freeze([
+  ["WP-01", WP01], ["WP-02", WP02], ["WP-06", WP06], ["WP-08", WP08],
+]);
+export const MAX_TABS = 5;
+
+const own = (obj, key) => obj != null && Object.prototype.hasOwnProperty.call(obj, key);
+
+function applyRule(tabs, rule) {
+  let out = Array.isArray(rule.replace) ? rule.replace.slice() : tabs.slice();
+  if (Array.isArray(rule.remove)) out = out.filter((t) => !rule.remove.includes(t.to));
+  if (Array.isArray(rule.add)) {
+    for (const tab of rule.add) {
+      const i = out.findIndex((t) => t.to === tab.to);
+      if (i >= 0) out[i] = tab; else out.push(tab);
+    }
+  }
+  return out;
+}
+
+/** The tabs of `role`: the legacy set with every layer that names the role applied. */
+export function roleTabsFor(role, legacyTabs = [], layers = ROLE_TAB_LAYERS) {
+  let tabs = Array.isArray(legacyTabs) ? legacyTabs : [];
+  if (typeof role !== "string") return tabs;
+  for (const [, layer] of layers) {
+    if (own(layer, role)) tabs = applyRule(tabs, layer[role]);
+  }
+  return tabs;
+}
+
+/** Roles that some layer changes (for tests and the docs). */
+export function rolesWithPortalTabs(layers = ROLE_TAB_LAYERS) {
+  return [...new Set(layers.flatMap(([, layer]) => Object.keys(layer)))].sort();
+}

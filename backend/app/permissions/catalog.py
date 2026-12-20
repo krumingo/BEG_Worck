@@ -570,6 +570,9 @@ LEGACY_ROLE_MAP: Dict[str, str] = {
     "Accountant": "accountant",
     "Warehousekeeper": "warehouse",
     "Driver": "driver",
+    # RC90 WP-01 (Р169, К6): the legacy "Worker" string maps onto the canonical FLOW-002
+    # role ``worker`` (exact equivalent — no transitional LEGACY_* role is needed).
+    "Worker": "worker",
     # No exact FLOW-002 equivalent -> transitional (Krum decision).
     "Technician": "LEGACY_TECHNICIAN",
     "Viewer": "LEGACY_VIEWER",

@@ -111,17 +111,48 @@ async def require_m5(user: dict = Depends(get_current_user)):
 async def require_m9(user: dict = Depends(get_current_user)):
     return await require_module("M9", user)
 
+# ── RC90 WP-01 (FLOW-050, CLAUDE.md §11): the test firm has no user limit ──────────────
+# FLOW-050 replaces the old free/pro/enterprise limits with fixed-price plans and UNLIMITED
+# users and objects; the Start/Control/Pro packages come after the test. For the test only
+# the subscription document of the test firm carries (new fields on ``subscriptions``):
+#   limits_override  {"users": None, ...}  None = no limit; a non-negative int replaces the
+#                                           plan's number. Unknown keys / bad values ignored.
+#   test_firm        True                  marks the RC90 test firm (display, report).
+# Written only by scripts/create_company.py --test-firm / --test-firm-org-id.
+LIMITS_OVERRIDE_FIELD = "limits_override"
+TEST_FIRM_FIELD = "test_firm"
+
+
+def _valid_override(value) -> bool:
+    return value is None or (isinstance(value, int) and not isinstance(value, bool) and value >= 0)
+
+
+def effective_limits(sub) -> dict:
+    """The plan limits of a subscription document with its ``limits_override`` applied.
+
+    No subscription → the free plan's limits (unchanged legacy behavior). A limit of
+    ``None`` means unlimited; callers must test ``limit is None`` before comparing."""
+    free = SUBSCRIPTION_PLANS["free"]["limits"]
+    if not sub:
+        return dict(free)
+    plan = SUBSCRIPTION_PLANS.get(sub.get("plan_id", "free"), SUBSCRIPTION_PLANS["free"])
+    limits = dict(plan.get("limits", free))
+    override = sub.get(LIMITS_OVERRIDE_FIELD)
+    if isinstance(override, dict):
+        for key, value in override.items():
+            if key in limits and _valid_override(value):
+                limits[key] = value
+    return limits
+
+
 async def get_plan_limits(org_id: str, db_handle=None) -> dict:
-    """Get the limits for an organization's current plan."""
+    """Get the limits for an organization's current plan (``None`` = unlimited)."""
     _db = db if db_handle is None else db_handle
     # W0-03E-A2C + W0-02 PR-04: the tenant view is bound to the handle this
     # caller gave us, so the read and the write stay in the SAME tenant database.
     tenant = TenantData.for_resolved_org(_db, org_id)
     sub = await tenant.subscriptions.find_one({"org_id": org_id}, {"_id": 0})
-    if not sub:
-        return SUBSCRIPTION_PLANS["free"]["limits"]
-    plan = SUBSCRIPTION_PLANS.get(sub.get("plan_id", "free"), SUBSCRIPTION_PLANS["free"])
-    return plan.get("limits", SUBSCRIPTION_PLANS["free"]["limits"])
+    return effective_limits(sub)
 
 async def enforce_limit(org_id: str, resource_type: str, db_handle=None):
     """Enforce usage limits for creating resources.
@@ -139,7 +170,7 @@ async def enforce_limit(org_id: str, resource_type: str, db_handle=None):
     if resource_type == "users":
         count = await tenant.users.count_documents({"org_id": org_id})
         limit = limits.get("users", 3)
-        if count >= limit:
+        if limit is not None and count >= limit:  # RC90 WP-01: None = unlimited
             raise HTTPException(
                 status_code=403,
                 detail={"code": "LIMIT_USERS_EXCEEDED", "message": f"User limit ({limit}) reached. Please upgrade your plan.", "current": count, "limit": limit}
@@ -147,7 +178,7 @@ async def enforce_limit(org_id: str, resource_type: str, db_handle=None):
     elif resource_type == "projects":
         count = await tenant.projects.count_documents({"org_id": org_id})
         limit = limits.get("projects", 2)
-        if count >= limit:
+        if limit is not None and count >= limit:  # RC90 WP-01: None = unlimited
             raise HTTPException(
                 status_code=403,
                 detail={"code": "LIMIT_PROJECTS_EXCEEDED", "message": f"Project limit ({limit}) reached. Please upgrade your plan.", "current": count, "limit": limit}
@@ -157,7 +188,7 @@ async def enforce_limit(org_id: str, resource_type: str, db_handle=None):
         month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0).isoformat()
         count = await tenant.invoices.count_documents({"org_id": org_id, "created_at": {"$gte": month_start}})
         limit = limits.get("monthly_invoices", 5)
-        if count >= limit:
+        if limit is not None and count >= limit:  # RC90 WP-01: None = unlimited
             raise HTTPException(
                 status_code=403,
                 detail={"code": "LIMIT_INVOICES_EXCEEDED", "message": f"Monthly invoice limit ({limit}) reached. Please upgrade your plan.", "current": count, "limit": limit}

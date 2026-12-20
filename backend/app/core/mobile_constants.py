@@ -107,13 +107,54 @@ DEFAULT_MOBILE_CONFIGS = {
             },
         },
     },
+    # RC90 WP-01 (FLOW-002 К6, FLOW-037 §3.4, Р189): the Worker reports for themselves only —
+    # Днес / Отчет / Часове / Инструменти. No attendance module (Р189: no clock-in, hours
+    # come from the report); no money anywhere (Р182). Own records only.
+    "Worker": {
+        "enabledModules": ["workReports", "machines", "media", "profile"],
+        "configs": {
+            "workReports": {
+                "listFields": ["date", "project_name", "status", "hours_total"],
+                "detailFields": ["date", "project_name", "status", "lines", "notes", "photo_urls"],
+                "allowedActions": ["view", "create", "edit", "submit", "addNote", "uploadPhoto"],
+                "defaultFilters": {"assignedToMe": True},
+            },
+            "machines": {
+                "listFields": ["name", "type", "status"],
+                "detailFields": ["name", "type", "status", "serial_number", "project_name", "notes"],
+                "allowedActions": ["view", "reportIssue"],
+                "defaultFilters": {"assignedToMe": True},
+            },
+            "media": {
+                "listFields": ["filename", "context_type", "created_at"],
+                "detailFields": ["filename", "url", "context_type", "created_at"],
+                "allowedActions": ["view", "upload"],
+                "defaultFilters": {"ownOnly": True},
+            },
+            "profile": {
+                "listFields": [],
+                "detailFields": ["first_name", "last_name", "email", "phone", "role"],
+                "allowedActions": ["view"],
+                "defaultFilters": {},
+            },
+        },
+    },
+    # RC90 WP-01 (Р188, FLOW-012): the driver records their own trips — "create" and
+    # "viewHistory" on deliveries; their day report is generated from the trips
+    # (workReports "view" only, WP-03 create_driver_day_report). The delivery API is WP-05.
     "Driver": {
-        "enabledModules": ["deliveries", "machines", "messages", "media", "profile"],
+        "enabledModules": ["deliveries", "workReports", "machines", "messages", "media", "profile"],
         "configs": {
             "deliveries": {
                 "listFields": ["date", "destination", "status", "items_count"],
                 "detailFields": ["date", "origin", "destination", "status", "vehicle", "items", "notes", "photo_urls"],
-                "allowedActions": ["view", "updateStatus", "addNote", "uploadPhoto"],
+                "allowedActions": ["view", "create", "updateStatus", "addNote", "uploadPhoto", "viewHistory"],
+                "defaultFilters": {"assignedToMe": True},
+            },
+            "workReports": {
+                "listFields": ["date", "project_name", "status", "hours_total"],
+                "detailFields": ["date", "project_name", "status", "lines", "notes"],
+                "allowedActions": ["view"],
                 "defaultFilters": {"assignedToMe": True},
             },
             "machines": {

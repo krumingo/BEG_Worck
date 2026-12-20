@@ -287,6 +287,7 @@ export default function EmployeesPage() {
                 <Select value={createForm.role} onValueChange={v => setCreateForm({...createForm, role: v})}>
                   <SelectTrigger className="bg-background"><SelectValue /></SelectTrigger>
                   <SelectContent>
+                    <SelectItem value="Worker">Работник</SelectItem>{/* RC90 WP-01 (FLOW-002 К6) */}
                     <SelectItem value="Technician">Техник</SelectItem>
                     <SelectItem value="SiteManager">Ръководител обект</SelectItem>
                     <SelectItem value="Admin">Администратор</SelectItem>
