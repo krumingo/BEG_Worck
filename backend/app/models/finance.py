@@ -5,6 +5,12 @@ from pydantic import BaseModel, field_validator
 from typing import Optional, List
 
 ACCOUNT_TYPES = ["Cash", "Bank"]
+# RC90 WP-07 (Р194, FLOW-006 „служебен аванс“): a personal accountable cash account —
+# ``type`` stays "Cash", ``kind`` "accountable" and ``holder_user_id`` name the person who
+# holds the company's money. Balance > 0 = the person holds company money (returns it);
+# balance < 0 = the company owes the person (own money spent, Р123). Never ``advances``.
+ACCOUNT_KIND_ACCOUNTABLE = "accountable"
+ACCOUNT_KINDS = [ACCOUNT_KIND_ACCOUNTABLE]
 INVOICE_DIRECTIONS = ["Issued", "Received"]
 INVOICE_STATUSES = ["Draft", "Sent", "PartiallyPaid", "Paid", "Overdue", "Cancelled"]
 PAYMENT_DIRECTIONS = ["Inflow", "Outflow"]
@@ -49,6 +55,9 @@ class FinancialAccountCreate(BaseModel):
     currency: str = "EUR"
     opening_balance: float = 0
     active: bool = True
+    # RC90 WP-07 (Р194): a personal accountable account
+    kind: Optional[str] = None
+    holder_user_id: Optional[str] = None
 
 class FinancialAccountUpdate(BaseModel):
     name: Optional[str] = None

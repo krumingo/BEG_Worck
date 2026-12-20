@@ -329,9 +329,13 @@ async def record_payment(ctx: PaymentContext, *, direction: str, amount: float, 
 # ═══════════════════════════════════════════════════════════════════ transfer
 async def transfer(ctx: PaymentContext, *, source_account: dict, destination_account: dict,
                    amount: float, date: str, note: Any,
-                   idempotency_key: Optional[str] = None) -> dict:
+                   idempotency_key: Optional[str] = None,
+                   extra: Optional[Dict[str, Any]] = None) -> dict:
     """Move money between two own accounts: an Outflow from the source and an Inflow to the
-    destination, linked by ``transfer_id``, written together; one canonical event."""
+    destination, linked by ``transfer_id``, written together; one canonical event.
+
+    RC90 WP-07: ``extra`` (optional) holds origin fields written on BOTH legs (e.g. the
+    accountable-cash kind of the move, Р194) — absent, the rows are exactly as before."""
     org = ctx.org_id
     from_id, to_id = source_account["id"], destination_account["id"]
     transfer_id = str(uuid.uuid4())
@@ -350,6 +354,9 @@ async def transfer(ctx: PaymentContext, *, source_account: dict, destination_acc
         "reference": transfer_id, "note": note, "transfer_id": transfer_id,
         "created_at": now, "updated_at": now,
     }
+    for leg in (out_entry, in_entry):
+        for k, v in (extra or {}).items():
+            leg.setdefault(k, v)
     tenant = ctx.tenant
     await tenant.finance_payments.insert_many([out_entry, in_entry])
     await record_event(ctx, EVENT_TRANSFER_RECORDED, "finance.transfer", transfer_id, None, {

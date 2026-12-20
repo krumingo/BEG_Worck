@@ -198,6 +198,15 @@ async def validate_allocation_refs(tenant: TenantData, allocations: List[dict]):
                 ref = await tenant.companies.get(ref_id)
             if not ref:
                 raise HTTPException(status_code=404, detail=f"Client {ref_id} not found")
+        elif alloc_type == "company_asset":
+            # RC90 WP-07 (Р197(3)): 🏢 Фирма — имущество; ref_id = "company" or the person
+            # the tool is written on (a user of THIS tenant)
+            if ref_id != "company" and not await tenant.users.get(ref_id, {"_id": 0, "id": 1}):
+                raise HTTPException(status_code=404, detail=f"Holder {ref_id} not found")
+        elif alloc_type == "vehicle":
+            # RC90 WP-07 (Р196 🚐): the company car is an asset unit of THIS tenant
+            if not await tenant.asset_units.get(ref_id, {"_id": 0, "id": 1}):
+                raise HTTPException(status_code=404, detail=f"Vehicle {ref_id} not found")
 
 
 async def _apply_header(tenant: TenantData, user: dict, invoice_id: str, session) -> None:

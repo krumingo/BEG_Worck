@@ -412,6 +412,9 @@ api_router.include_router(deliveries_router)
 # === RC90 WP-05 ROUTERS END ===
 
 # === RC90 WP-07 ROUTERS BEGIN ===
+# RC90 WP-07: бонове от снимка + подотчетни пари (Р194, Р196–Р198) — app/routes/receipts.py
+from app.routes.receipts import router as rc90_receipts_router
+api_router.include_router(rc90_receipts_router)
 # === RC90 WP-07 ROUTERS END ===
 
 # === RC90 WP-09 ROUTERS BEGIN ===
