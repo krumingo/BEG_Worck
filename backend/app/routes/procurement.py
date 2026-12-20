@@ -128,6 +128,7 @@ async def create_material_request(data: dict, request: Request,
     number and status "wait" at once — never a draft; Technician / Worker /
     SiteManager of the project, Owner / Admin. Idempotency-Key required."""
     tenant = _tenant(user)
+    await wp05_rq.precheck_create(tenant, user, data)   # 403/404 before 428
     op = wp05.KeyedOp(tenant, user, "material_request.create",
                       request.headers.get("Idempotency-Key"))
 
@@ -245,6 +246,7 @@ async def update_material_request(req_id: str, data: dict, request: Request,
                                   user: dict = Depends(require_m2)):
     """RC90 WP-05 (FLOW-020): PUT no longer changes the status."""
     tenant = _tenant(user)
+    await _visible_request(tenant, user, req_id)
     op = wp05.KeyedOp(tenant, user, "material_request.update",
                       request.headers.get("Idempotency-Key"))
     return await op.run({"id": req_id, "body": data},
@@ -255,14 +257,24 @@ async def update_material_request(req_id: str, data: dict, request: Request,
 async def submit_material_request(req_id: str, request: Request,
                                   user: dict = Depends(require_m2)):
     tenant = _tenant(user)
+    await _visible_request(tenant, user, req_id)
     op = wp05.KeyedOp(tenant, user, "material_request.submit",
                       request.headers.get("Idempotency-Key"))
     return await op.run({"id": req_id},
                         lambda: wp05_rq.submit_request(tenant, user, req_id, op))
 
 
+async def _visible_request(tenant, user: dict, req_id: str) -> dict:
+    """A foreign or unseen request answers 404 BEFORE the Idempotency-Key check,
+    so isolation and refusals look the same with or without a key."""
+    req = await wp05_rq.get_request(tenant, req_id)
+    await _require_request_read(tenant, user, req)
+    return req
+
+
 async def _decision(request: Request, user: dict, action: str, payload: dict, fn):
     tenant = _tenant(user)
+    await _visible_request(tenant, user, payload["id"])
     op = wp05.KeyedOp(tenant, user, action, request.headers.get("Idempotency-Key"))
     return await op.run(payload, lambda: fn(tenant, op))
 

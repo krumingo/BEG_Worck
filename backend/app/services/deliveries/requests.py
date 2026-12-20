@@ -106,8 +106,16 @@ async def save(tenant, req: Dict[str, Any], set_fields: Dict[str, Any]) -> Dict[
 
 
 # ═══════════════════════════════════════════════════════════════════ rights
-async def require_member(tenant, user: Dict[str, Any], project_id: str) -> None:
-    if user.get("role") in DECIDER_ROLES:
+#: Before WP-05 a SiteManager could order for ANY project of the tenant (main,
+#: and the ST-01 staging scenarios rely on it). Kept for creating a request so
+#: no rule changes silently; Technician / Worker order only for their projects.
+LEGACY_ANY_PROJECT_CREATORS = ("SiteManager",)
+
+
+async def require_member(tenant, user: Dict[str, Any], project_id: str, *,
+                         for_create: bool = False) -> None:
+    if user.get("role") in DECIDER_ROLES or (
+            for_create and user.get("role") in LEGACY_ANY_PROJECT_CREATORS):
         if not await tenant.projects.get(project_id, {"_id": 0, "id": 1}):
             raise err(404, "PROJECT_NOT_FOUND", "Обектът не е намерен")
         return
@@ -162,6 +170,16 @@ async def build_lines(tenant, raw_lines: List[Dict[str, Any]]) -> List[Dict[str,
     return out
 
 
+async def precheck_create(tenant, user: Dict[str, Any], data: Dict[str, Any]) -> None:
+    """The refusals that need no key: role, project, membership (403/404/422
+    come before 428 IDEMPOTENCY_KEY_REQUIRED)."""
+    if user.get("role") not in CREATOR_ROLES:
+        raise err(403, "CREATE_FORBIDDEN", "Нямате право да пускате заявки")
+    if not data.get("project_id"):
+        raise err(422, "PROJECT_REQUIRED", "Изберете обект")
+    await require_member(tenant, user, data["project_id"], for_create=True)
+
+
 async def create_request(tenant, user: Dict[str, Any], data: Dict[str, Any],
                          op: KeyedOp, request_number: str) -> Dict[str, Any]:
     """Р181: number + status "wait" at once (never a draft from the phone).
@@ -171,7 +189,7 @@ async def create_request(tenant, user: Dict[str, Any], data: Dict[str, Any],
     project_id = data.get("project_id")
     if not project_id:
         raise err(422, "PROJECT_REQUIRED", "Изберете обект")
-    await require_member(tenant, user, project_id)
+    await require_member(tenant, user, project_id, for_create=True)
     from app.services.project_guards import check_project_writable
     await check_project_writable(project_id, user["org_id"], "заявки за материали")
     needed_when = data.get("needed_when")

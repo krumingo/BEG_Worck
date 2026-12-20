@@ -242,6 +242,10 @@ def test_create_forbidden_paths(monkeypatch):
     async def scenario(c, op):
         assert (await create(c, who="tech2")).status_code == 403       # not a member of P1
         assert (await create(c, who="drv1")).status_code == 403        # driver does not order
+        # a refusal does not depend on the key: 403 before 428
+        r = await c.post("/api/material-requests", headers=tok("drv1"),
+                         json={"project_id": P1, "lines": LINES3})
+        assert r.status_code == 403 and r.json()["detail"]["error_code"] == "CREATE_FORBIDDEN"
         r = await create(c, lines=[{"item_id": "nope", "qty": 1}])
         assert r.status_code == 422 and r.json()["detail"]["error_code"] == "ITEM_NOT_FOUND"
         r = await create(c, lines=[{"material_name": "x", "qty": 0}])
@@ -556,6 +560,14 @@ def test_assign_release_and_isolation(monkeypatch):
         assert r.status_code == 404
         r = await c.get("/api/deliveries/" + trip["id"], headers=tok("admin-o", OTHER, "Admin"))
         assert r.status_code == 404
+        # writes on a foreign request answer 404 with or without a key (not 428)
+        for hdr in (tok("admin-o", OTHER, "Admin"), H("admin-o", org=OTHER)):
+            r = await c.put("/api/material-requests/" + req["id"], headers=hdr,
+                            json={"notes": "OVERWRITTEN"})
+            assert r.status_code == 404, r.text
+            r = await c.post("/api/material-requests/%s/approve" % req["id"], headers=hdr,
+                             json={})
+            assert r.status_code == 404, r.text
         # a technician of another project does not read the request
         assert (await c.get("/api/material-requests/" + req["id"],
                             headers=tok("tech2"))).status_code == 404
