@@ -344,6 +344,13 @@ FINANCE_READS: List[FinanceRead] = [
     # === RC90 WP-05 FINANCE_READS END ===
 
     # === RC90 WP-07 FINANCE_READS BEGIN ===
+    # RC90 WP-07 (Р196(4), Р194): the office's receipt box and the list of accountable
+    # accounts. The buyer's / holder's own routes (/receipts/my, /accountable/my, a report
+    # of one's own account) are own records, cut in the handler (В8) — not here.
+    _E("GET", "/api/receipts/inbox", "finance.receipts_inbox.read", R20_1,
+       CANON_COMPANY + "; Р196(4) office box"),
+    _E("GET", "/api/accountable/accounts", "finance.accountable_accounts.read", R20_1,
+       CANON_COMPANY + "; Р194 accountable money"),
     # === RC90 WP-07 FINANCE_READS END ===
 
     # === RC90 WP-09 FINANCE_READS BEGIN ===
