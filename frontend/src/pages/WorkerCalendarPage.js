@@ -7,6 +7,7 @@ import { useTranslation } from "react-i18next";
 import API from "@/lib/api";
 import { useAuth } from "@/contexts/AuthContext";
 import { canReadFinance } from "@/lib/financeAccess";
+import { PENDING_COLOR, PENDING_LABEL, pendingTitle } from "@/lib/calendarPending"; // Р174
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -47,6 +48,7 @@ export default function WorkerCalendarPage() {
   const [month, setMonth] = useState(`${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`);
   const [employees, setEmployees] = useState([]);
   const [calendar, setCalendar] = useState([]);
+  const [pending, setPending] = useState([]);
   const [overhead, setOverhead] = useState(null);
   const [loading, setLoading] = useState(true);
 
@@ -60,6 +62,7 @@ export default function WorkerCalendarPage() {
       ]);
       setEmployees(empRes.data || []);
       setCalendar(calRes.data.items || []);
+      setPending(calRes.data.pending || []);
       setOverhead(ohRes.data);
     } catch { /* */ }
     finally { setLoading(false); }
@@ -72,6 +75,11 @@ export default function WorkerCalendarPage() {
   for (const e of calendar) {
     if (!calMap[e.worker_id]) calMap[e.worker_id] = {};
     calMap[e.worker_id][e.date] = e;
+  }
+  const pendMap = {};
+  for (const p of pending) {
+    if (!pendMap[p.worker_id]) pendMap[p.worker_id] = {};
+    pendMap[p.worker_id][p.date] = p;
   }
 
   // Generate days in month
@@ -183,18 +191,22 @@ export default function WorkerCalendarPage() {
                     {days.map(d => {
                       const entry = calMap[wid]?.[d.date];
                       const status = entry?.status || (d.isWeekend ? "day_off" : "");
-                      const color = STATUS_COLORS[status] || "bg-zinc-900";
+                      const pend = !entry ? pendMap[wid]?.[d.date] : null;
+                      const color = pend ? PENDING_COLOR : (STATUS_COLORS[status] || "bg-zinc-900");
+                      const title = pend ? pendingTitle(pend) : (STATUS_LABELS[status] || "");
                       if (!seesMoney) {
                         return (
                           <td key={d.day} className="p-0.5 text-center">
-                            <span title={STATUS_LABELS[status] || ""} className={`inline-block w-6 h-5 rounded-sm ${color}`} />
+                            <span title={title} data-testid={pend ? `pending-${wid}-${d.date}` : undefined}
+                              className={`inline-block w-6 h-5 rounded-sm ${color}`} />
                           </td>
                         );
                       }
                       return (
                         <td key={d.day} className="p-0.5 text-center">
                           <Select value={status || "none"} onValueChange={v => { if (v !== "none") handleSetStatus(wid, d.date, v); }}>
-                            <SelectTrigger className={`w-6 h-5 p-0 border-0 rounded-sm ${color}`}>
+                            <SelectTrigger title={title} data-testid={pend ? `pending-${wid}-${d.date}` : undefined}
+                              className={`w-6 h-5 p-0 ${pend ? "" : "border-0"} rounded-sm ${color}`}>
                               <span />
                             </SelectTrigger>
                             <SelectContent>
@@ -222,6 +234,10 @@ export default function WorkerCalendarPage() {
             <span>{v}</span>
           </div>
         ))}
+        <div className="flex items-center gap-1" data-testid="legend-pending">
+          <span className={`w-3 h-3 rounded-sm ${PENDING_COLOR}`} />
+          <span>{PENDING_LABEL} (не влиза в режийните)</span>
+        </div>
       </div>
     </div>
   );

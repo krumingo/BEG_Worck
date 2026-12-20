@@ -57,7 +57,53 @@ async def get_worker_calendar(
     if month:
         query["date"] = {"$gte": f"{month}-01", "$lte": f"{month}-31"}
     items = await tenant.worker_calendar.find(query, {"_id": 0}).sort("date", 1).to_list(2000)
-    return {"items": items, "total": len(items)}
+    pending = await _pending_days(tenant, user["org_id"], month, worker_id) if month else []
+    return {"items": items, "total": len(items), "pending": pending}
+
+
+# Р174 (07.12.2026): a reported but not yet approved day is shown in the calendar in its own
+# colour („чака одобрение“). It is NOT a calendar entry and is never counted: the day, its hours
+# and the overhead still come only from approved lines (Р100). No money is read or returned.
+PENDING_REPORT_STATUSES = ("DRAFT", "SUBMITTED")
+
+
+async def _pending_days(tenant: TenantData, org_id: str, month: str,
+                        worker_id: Optional[str] = None) -> list:
+    import calendar as _cal
+    from app.services.report_normalizer import fetch_normalized_report_lines
+    try:
+        y, m = int(month[:4]), int(month[5:7])
+        last = _cal.monthrange(y, m)[1]
+    except (ValueError, IndexError):
+        return []
+    lines = await fetch_normalized_report_lines(
+        org_id=org_id, date_from=f"{y}-{m:02d}-01", date_to=f"{y}-{m:02d}-{last:02d}",
+        worker_id=worker_id)
+    days = {}
+    for ln in lines:
+        if (ln.get("status") or "").upper() not in PENDING_REPORT_STATUSES:
+            continue
+        wid, day = ln.get("worker_id"), ln.get("date")
+        if not wid or not day:
+            continue
+        d = days.setdefault((wid, day), {"worker_id": wid, "date": day, "hours": 0.0,
+                                         "project_ids": [], "lines": 0})
+        d["hours"] += float(ln.get("hours") or 0)
+        d["lines"] += 1
+        if ln.get("project_id") and ln["project_id"] not in d["project_ids"]:
+            d["project_ids"].append(ln["project_id"])
+    pids = sorted({p for d in days.values() for p in d["project_ids"]})
+    codes = {}
+    if pids:
+        for p in await tenant.projects.find({"org_id": org_id, "id": {"$in": pids}},
+                                            {"_id": 0, "id": 1, "code": 1}).to_list(500):
+            codes[p["id"]] = p.get("code") or ""
+    out = []
+    for _key, d in sorted(days.items()):
+        d["hours"] = round(d["hours"], 2)
+        d["project_codes"] = [codes.get(p, "") for p in d["project_ids"]]
+        out.append(d)
+    return out
 
 
 @router.post("/worker-calendar", status_code=201)
