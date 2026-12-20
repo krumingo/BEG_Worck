@@ -63,6 +63,14 @@ class InvoiceLineInput(BaseModel):
     unit_price: float = 0
     project_id: Optional[str] = None
     cost_category: Optional[str] = None
+    # Р168 (Р167(2)): an optional line discount — % OR amount, never both (422)
+    discount_percent: Optional[float] = None
+    discount_amount: Optional[float] = None
+
+    @field_validator("discount_percent", "discount_amount", mode="before")
+    @classmethod
+    def _discount_is_number(cls, v):
+        return None if v is None else _strict_number(v)
 
 class InvoiceCreate(BaseModel):
     direction: str
@@ -78,12 +86,23 @@ class InvoiceCreate(BaseModel):
     counterparty_phone: Optional[str] = None  # Phone
     supplier_counterparty_id: Optional[str] = None  # Reference to counterparties collection
     scan_doc_id: Optional[str] = None  # Reference to scanned document
+    # Р168 (Р167(1)): a supplier's advance invoice („фактура за аванс“) — deducted later by
+    # the final invoice of the same supplier (advance_offsets); Received Invoice only
+    is_advance: Optional[bool] = None
     issue_date: str
     due_date: str
     currency: str = "EUR"
     vat_percent: float = 20.0
     notes: Optional[str] = None
     lines: List[InvoiceLineInput] = []
+    # Р168 (Р167(2)): an optional discount on the subtotal after the line discounts
+    discount_percent: Optional[float] = None
+    discount_amount: Optional[float] = None
+
+    @field_validator("discount_percent", "discount_amount", mode="before")
+    @classmethod
+    def _discount_is_number(cls, v):
+        return None if v is None else _strict_number(v)
 
 class InvoiceUpdate(BaseModel):
     invoice_no: Optional[str] = None
@@ -97,6 +116,7 @@ class InvoiceUpdate(BaseModel):
     counterparty_phone: Optional[str] = None
     supplier_counterparty_id: Optional[str] = None
     scan_doc_id: Optional[str] = None
+    is_advance: Optional[bool] = None   # Р168
     project_id: Optional[str] = None
     issue_date: Optional[str] = None
     due_date: Optional[str] = None
@@ -108,6 +128,14 @@ class InvoiceLinesUpdate(BaseModel):
     # WHFIX81-06: a destination change on an invoice with money paid on it is a
     # correction — the reason is required (versioned, AuditEvent).
     correction_reason: Optional[str] = None
+    # Р168: the invoice discount (left out → the stored one stays; 0 / null → removed)
+    discount_percent: Optional[float] = None
+    discount_amount: Optional[float] = None
+
+    @field_validator("discount_percent", "discount_amount", mode="before")
+    @classmethod
+    def _discount_is_number(cls, v):
+        return None if v is None else _strict_number(v)
 
 class PaymentCreate(BaseModel):
     direction: str
@@ -144,7 +172,9 @@ class AllocatePaymentRequest(BaseModel):
 
 class AdvanceOffsetCreate(BaseModel):
     """FIX-INV-01 (FLOW-008 „прихванат аванс“): the proforma whose PAID advance this final
-    invoice offsets, and how much of it (с ДДС). Not a payment (FLOW-006 untouched)."""
+    invoice offsets, and how much of it (с ДДС). Not a payment (FLOW-006 untouched).
+    Р168: for a supplier's final invoice ``proforma_id`` names the supplier's advance
+    document (an advance invoice or a proforma) — the same record, both directions."""
     proforma_id: str
     amount: float
     note: Optional[str] = None

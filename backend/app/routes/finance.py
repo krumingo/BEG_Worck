@@ -167,7 +167,15 @@ def compute_invoice_line(line: dict) -> dict:
 
 
 def compute_invoice_totals(invoice: dict) -> dict:
-    """Compute invoice subtotal, vat, total"""
+    """Compute invoice subtotal, vat, total.
+
+    Р168 (Р167(2)): a document with a line or invoice discount is computed by
+    ``invoice_discount.compute_discounted`` (line discounts, the invoice discount spread
+    over the lines, VAT after both); a document without one by the old formula below,
+    unchanged (422 on an invalid discount)."""
+    from app.services.invoice_discount import compute_discounted, has_discount
+    if has_discount(invoice):
+        return compute_discounted(invoice)
     lines = invoice.get("lines", [])
     subtotal = sum(l.get("line_total", 0) for l in lines)
     vat_percent = invoice.get("vat_percent", 0) or 0
@@ -890,6 +898,36 @@ async def list_subcontractor_documents(
     return docs
 
 
+def _check_is_advance(direction: Optional[str], kind: Optional[str], is_advance) -> None:
+    """Р168: only a supplier's (Received) Invoice is marked as an advance invoice (422)."""
+    if is_advance and not (direction == "Received" and (kind or "Invoice") == "Invoice"):
+        raise HTTPException(status_code=422, detail={
+            "error_code": "ADVANCE_INVOICE_INVALID",
+            "message": "Авансова фактура се отбелязва само при входяща фактура"})
+
+
+def _line_doc(line, i: int, *, keep_cost_fields: bool) -> dict:
+    """One embedded line from the request (Р168: with its optional discount input)."""
+    l = {
+        "id": str(uuid.uuid4()),
+        "description": line.description,
+        "unit": line.unit,
+        "qty": line.qty,
+        "unit_price": line.unit_price,
+        "project_id": getattr(line, "project_id", None),
+        "sort_order": i,
+    }
+    if keep_cost_fields:
+        l["cost_category"] = line.cost_category
+    elif not l["project_id"]:
+        l.pop("project_id")
+    for f in ("discount_percent", "discount_amount"):
+        v = getattr(line, f, None)
+        if v is not None and v != 0:
+            l[f] = v
+    return compute_invoice_line(l)
+
+
 @router.post("/finance/invoices", status_code=201)
 async def create_invoice(data: InvoiceCreate, user: dict = Depends(require_m5)):
     if not finance_permission(user):
@@ -924,23 +962,11 @@ async def create_invoice(data: InvoiceCreate, user: dict = Depends(require_m5)):
             "counterparty_eik": counterparty_eik, "counterparty_name": data.counterparty_name})
 
     now = datetime.now(timezone.utc).isoformat()
+    _check_is_advance(data.direction, data.kind, data.is_advance)
     
-    # Process lines
-    lines = []
-    for i, line in enumerate(data.lines):
-        l = {
-            "id": str(uuid.uuid4()),
-            "description": line.description,
-            "unit": line.unit,
-            "qty": line.qty,
-            "unit_price": line.unit_price,
-            # FG-200: the line's own destination is kept (it was dropped).
-            "project_id": getattr(line, "project_id", None),
-            "sort_order": i,
-        }
-        if not l["project_id"]:
-            l.pop("project_id")
-        lines.append(compute_invoice_line(l))
+    # Process lines — FG-200: the line's own destination is kept (it was dropped);
+    # Р168: with its optional discount
+    lines = [_line_doc(line, i, keep_cost_fields=False) for i, line in enumerate(data.lines)]
     
     invoice = {
         "id": str(uuid.uuid4()),
@@ -968,6 +994,16 @@ async def create_invoice(data: InvoiceCreate, user: dict = Depends(require_m5)):
         "created_at": now,
         "updated_at": now,
     }
+    # Р168: the supplier's identity of the advance deduction (the model accepted it, the
+    # create dropped it — Р166 finding) and the advance-invoice mark
+    if data.supplier_counterparty_id:
+        invoice["supplier_counterparty_id"] = data.supplier_counterparty_id
+    if data.is_advance:
+        invoice["is_advance"] = True
+    for f in ("discount_percent", "discount_amount"):
+        v = getattr(data, f)
+        if v is not None and v != 0:
+            invoice[f] = v
     invoice = compute_invoice_totals(invoice)
     invoice["remaining_amount"] = invoice["total"]
     
@@ -1079,6 +1115,9 @@ async def update_invoice(invoice_id: str, data: InvoiceUpdate, user: dict = Depe
         raise HTTPException(status_code=400, detail=vat_check["message"])
 
     update = {k: v for k, v in data.model_dump().items() if v is not None}
+    if "is_advance" in update or "kind" in update:
+        _check_is_advance(invoice.get("direction"), update.get("kind", invoice.get("kind")),
+                          update.get("is_advance", invoice.get("is_advance")))
     if isinstance(update.get("counterparty_eik"), str):
         update["counterparty_eik"] = update["counterparty_eik"].strip()   # Р166: as on create
     # Р166 (1): the SAME rule as create, on the invoice as it will be after this edit — checked
@@ -1175,19 +1214,19 @@ async def update_invoice_lines(invoice_id: str, data: InvoiceLinesUpdate, user: 
         raise HTTPException(status_code=400, detail="Платени фактури не могат да се редактират")
     # Draft, Sent, PartiallyPaid, Overdue → allowed
     
-    lines = []
-    for i, line in enumerate(data.lines):
-        l = {
-            "id": str(uuid.uuid4()),
-            "description": line.description,
-            "unit": line.unit,
-            "qty": line.qty,
-            "unit_price": line.unit_price,
-            "project_id": line.project_id,
-            "cost_category": line.cost_category,
-            "sort_order": i,
-        }
-        lines.append(compute_invoice_line(l))
+    lines = [_line_doc(line, i, keep_cost_fields=True) for i, line in enumerate(data.lines)]
+    # Р168: the invoice discount — left out of the request → the stored one stays;
+    # sent as 0 / null → removed
+    inv_disc = {f: invoice.get(f) for f in ("discount_percent", "discount_amount")
+                if invoice.get(f) is not None}
+    sent = {f for f in ("discount_percent", "discount_amount") if f in data.model_fields_set}
+    if sent:
+        inv_disc = {f: getattr(data, f) for f in sent
+                    if getattr(data, f) is not None and getattr(data, f) != 0}
+    # validated before anything is written (422)
+    compute_invoice_totals({**{k: v for k, v in invoice.items() if k != "_id"},
+                            "lines": [dict(l) for l in lines],
+                            "discount_percent": None, "discount_amount": None, **inv_disc})
     
     now = datetime.now(timezone.utc).isoformat()
 
@@ -1198,6 +1237,16 @@ async def update_invoice_lines(invoice_id: str, data: InvoiceLinesUpdate, user: 
                                       forbidden=("Cancelled", "Paid"), code=STATUS_CHANGED)
         if current is None:
             raise HTTPException(status_code=404, detail="Invoice not found")
+        from app.services.invoice_discount import INVOICE_DERIVED_FIELDS, INVOICE_INPUT_FIELDS
+        base = {k: v for k, v in current.items() if k != "_id" and k not in INVOICE_INPUT_FIELDS
+                and k not in INVOICE_DERIVED_FIELDS}
+        computed = compute_invoice_totals({**base, "lines": lines, **inv_disc})
+        # Р168: the total an advance deduction relies on (the final invoice's amount due,
+        # the advance invoice's cost share) does not change while an active deduction names
+        # this invoice — the deduction is reversed first (409, nothing written); a re-save
+        # with the same total passes
+        if abs(float(computed["total"]) - float(current.get("total") or 0)) > 0.005:
+            await _refuse_if_offset(tenant, invoice_id, session=session)
         # WHFIX81-06: on an invoice with money paid, changing a line's
         # destination is a correction: reason required, the previous document
         # kept as a version (invoice_versions), AuditEvent — else 409.
@@ -1246,18 +1295,26 @@ async def update_invoice_lines(invoice_id: str, data: InvoiceLinesUpdate, user: 
                                           [{"embedded_lines": before_d}],
                                           [{"embedded_lines": after_d}],
                                           session=session, reason=reason)
-        computed = compute_invoice_totals({**{k: v for k, v in current.items() if k != "_id"},
-                                           "lines": lines})
         paid = computed.get("paid_amount", 0) or 0
         new_remaining = max(0, computed["total"] - paid)
-        await tenant.invoices.update_one({"id": invoice_id}, {"$set": {
-            "lines": lines,
+        fields = {
+            "lines": computed["lines"],
             "subtotal": computed["subtotal"],
             "vat_amount": computed["vat_amount"],
             "total": computed["total"],
             "remaining_amount": new_remaining,
             "updated_at": now,
-        }}, session=session)
+        }
+        # Р168: the discount input and its derived totals are stored with the lines; a
+        # document whose discount is taken away goes back to the old shape
+        gone = [f for f in INVOICE_INPUT_FIELDS + INVOICE_DERIVED_FIELDS
+                if f not in computed and f in current]
+        fields.update({f: computed[f] for f in INVOICE_INPUT_FIELDS + INVOICE_DERIVED_FIELDS
+                       if f in computed})
+        change = {"$set": fields}
+        if gone:
+            change["$unset"] = {f: "" for f in gone}
+        await tenant.invoices.update_one({"id": invoice_id}, change, session=session)
         # Recalculate status after total changes
         await update_invoice_status(tenant, invoice_id, session=session)
         await _stamp_and_refresh(tenant, user, invoice_id, session)
@@ -1722,11 +1779,14 @@ async def remove_invoice_payment(invoice_id: str, allocation_id: str,
                 raise refusal
         # FIX-INV-01: the money of a proforma that is offset against a final invoice stays
         # until the offset is reversed — the advance offset can never exceed what was paid
-        if (invoice.get("kind") == "Proforma" and alloc.get("status") != ALLOCATION_CANCELLED):
-            from app.services.advance_offset import offset_total, proforma_paid
+        # Р168: the same for a supplier's advance document (the money paid to the supplier)
+        from app.services.advance_offset import is_advance_document
+        if is_advance_document(invoice) and alloc.get("status") != ALLOCATION_CANCELLED:
+            from app.services.advance_offset import offset_total, payment_direction, proforma_paid
             offset = await offset_total(tenant, proforma_id=invoice_id)
             if offset > 0 and await proforma_paid(
-                    tenant, invoice_id, exclude_allocation_ids=[allocation_id]) < offset - 0.005:
+                    tenant, invoice_id, exclude_allocation_ids=[allocation_id],
+                    direction=payment_direction(invoice)) < offset - 0.005:
                 raise _offset_exists(invoice_id)
         return _approval_answer(await _cancel_allocation(tenant, user, invoice_id, allocation_id,
                                                          alloc, req))
@@ -1868,10 +1928,12 @@ async def list_advance_offsets(invoice_id: str, user: dict = Depends(require_m5)
         {"_id": 0}).sort("created_at", 1).to_list(500)
     out = {"invoice": _invoice_view(invoice), "offsets": rows,
            "is_final_invoice": ao.is_final_invoice(invoice),
-           "is_proforma": invoice.get("kind") == "Proforma", "candidates": []}
+           "is_proforma": invoice.get("kind") == "Proforma",
+           "is_advance_document": ao.is_advance_document(invoice),
+           "direction": invoice.get("direction"), "candidates": []}
     if ao.is_final_invoice(invoice) and invoice.get("status") not in ("Draft", "Cancelled", "Paid"):
         out["candidates"] = await ao.candidates(tenant, invoice)
-    if invoice.get("kind") == "Proforma":
+    if ao.is_advance_document(invoice):
         out["advance"] = await ao.proforma_advance(tenant, invoice)
     return out
 
@@ -1911,9 +1973,12 @@ async def _create_offset_locked(tenant: TenantData, user: dict, invoice_id: str,
                                 data: AdvanceOffsetCreate, amount: float, key: str) -> dict:
     from app.services import advance_offset as ao
     final = await tenant.invoices.get(invoice_id, {"_id": 0})
+    if final is None:
+        raise HTTPException(status_code=404, detail="Invoice not found")
+    received = final.get("direction") == "Received"     # Р168: a supplier's final invoice
     if not ao.is_final_invoice(final):
         raise _offset_error(422, ao.NOT_A_FINAL_INVOICE,
-                            "Аванс се прихваща само в издадена окончателна фактура")
+                            "Аванс се приспада само в окончателна фактура (не в авансова)")
     if final.get("status") in ("Draft", "Cancelled", "Paid"):
         raise _offset_error(409, ao.FINAL_NOT_OPEN,
                             "Фактурата не е издадена или няма остатък за плащане",
@@ -1921,14 +1986,22 @@ async def _create_offset_locked(tenant: TenantData, user: dict, invoice_id: str,
     if not final.get("project_id"):
         raise _offset_error(422, ao.NEEDS_PROJECT, "Фактурата трябва да е към обект")
     pf = await tenant.invoices.get(data.proforma_id, {"_id": 0})
-    if not ao.is_issued_proforma(pf) or (pf.get("currency") or "EUR") != (final.get("currency") or "EUR"):
+    if pf is None:
+        raise HTTPException(status_code=404, detail="Invoice not found")
+    if pf.get("id") == invoice_id or not ao.advance_fits(final, pf) \
+            or (pf.get("currency") or "EUR") != (final.get("currency") or "EUR"):
         raise _offset_error(422, ao.PROFORMA_INVALID,
+                            "Посоченият документ не е авансова фактура / проформа на доставчика "
+                            "(в същата валута)" if received else
                             "Посочената проформа не е издадена проформа (в същата валута)",
                             proforma_id=data.proforma_id)
     if pf.get("project_id") != final["project_id"]:
-        raise _offset_error(422, ao.OTHER_PROJECT, "Проформата е към друг обект",
+        raise _offset_error(422, ao.OTHER_PROJECT, "Авансът е към друг обект",
                             proforma_id=data.proforma_id)
-    if ao.client_key(pf) != ao.client_key(final) or not ao.client_key(final)[1]:
+    if not ao.same_party(final, pf):
+        if received:
+            raise _offset_error(422, ao.OTHER_SUPPLIER, "Авансът е от друг доставчик",
+                                proforma_id=data.proforma_id)
         raise _offset_error(422, ao.OTHER_CLIENT, "Проформата е към друг клиент",
                             proforma_id=data.proforma_id)
 
@@ -1950,12 +2023,14 @@ async def _create_offset_locked(tenant: TenantData, user: dict, invoice_id: str,
             "final_invoice_id": invoice_id, "final_invoice_no": final.get("invoice_no"),
             "proforma_id": pf["id"], "proforma_no": pf.get("invoice_no"),
             "amount": round(amount, 2), "currency": final.get("currency") or "EUR",
+            "direction": final.get("direction") or "Issued",
             "status": ao.OFFSET_ACTIVE, "note": (data.note or "").strip() or None,
             "created_by": user["id"], "created_at": now, "idempotency_key": key,
         }
         await tenant.advance_offsets.update_one({"id": offset_id}, {"$setOnInsert": dict(row)}, upsert=True)
     await _offset_audit(user, ao.ACTION_CREATED, row, row.get("note") or "", {
         "status": {"before": None, "after": ao.OFFSET_ACTIVE},
+        "direction": row.get("direction") or "Issued",
         "final_invoice_id": invoice_id, "proforma_id": row["proforma_id"],
         "amount": row["amount"], "currency": row.get("currency")}, key)
     await update_invoice_status(tenant, invoice_id)
@@ -2007,6 +2082,7 @@ async def reverse_advance_offset(invoice_id: str, offset_id: str,
         won.pop("_id", None)
         reversal = {
             "id": rev_id, "org_id": won["org_id"], "project_id": won.get("project_id"),
+            "direction": won.get("direction") or "Issued",
             "final_invoice_id": won["final_invoice_id"], "proforma_id": won["proforma_id"],
             "final_invoice_no": won.get("final_invoice_no"), "proforma_no": won.get("proforma_no"),
             "amount": won.get("amount"), "currency": won.get("currency"),
@@ -2576,15 +2652,27 @@ async def export_invoice_pdf(invoice_id: str, user: dict = Depends(require_m5)):
     
     # Lines table
     elements.append(Paragraph("Редове:", style_h2))
-    line_data = [["№", "Описание", "Мярка", "К-во", "Ед. цена", "Общо"]]
     lines = invoice.get("lines", [])
+    # Р168: a discounted document shows each line's discount and its net (qty × price −
+    # discount); the invoice discount is a totals row. An old document prints as before.
+    discounted = "invoice_discount" in invoice
+    if discounted:
+        line_data = [["№", "Описание", "Мярка", "К-во", "Ед. цена", "Отстъпка", "Общо"]]
+    else:
+        line_data = [["№", "Описание", "Мярка", "К-во", "Ед. цена", "Общо"]]
     for i, line in enumerate(lines):
         qty = line.get("qty", 0)
         up = line.get("unit_price", 0)
+        if discounted:
+            disc = float(line.get("line_discount") or 0)
+            net = float(line.get("line_net_amount", line.get("line_total", qty * up)) or 0)
+            line_data.append([str(i+1), line.get("description", ""), line.get("unit", ""), f"{qty:.2f}",
+                              f"{up:.2f}", f"{disc:.2f}" if disc else "", f"{net:.2f}"])
+            continue
         lt = line.get("line_total", qty * up)
         line_data.append([str(i+1), line.get("description", ""), line.get("unit", ""), f"{qty:.2f}", f"{up:.2f}", f"{lt:.2f}"])
     
-    col_widths = [25, 220, 50, 55, 65, 65]
+    col_widths = [25, 165, 45, 50, 60, 55, 65] if discounted else [25, 220, 50, 55, 65, 65]
     lines_table = RLTable(line_data, colWidths=col_widths, repeatRows=1)
     lines_table.setStyle(TableStyle([
         ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#f0f0f0')),
@@ -2614,20 +2702,35 @@ async def export_invoice_pdf(invoice_id: str, user: dict = Depends(require_m5)):
         ["", "", "", "", f"ДДС ({vat_pct}%):", f"{vat_amt:.2f} {curr}"],
         ["", "", "", "", "ОБЩО:", f"{total:.2f} {curr}"],
     ]
+    if discounted:
+        # Р168: before / after the discounts, above the subtotal they lead to
+        pre = [["", "", "", "", "Сума преди отстъпка:",
+                f"{float(invoice.get('subtotal_before_discount') or 0):.2f} {curr}"]]
+        if float(invoice.get("lines_discount_total") or 0):
+            pre.append(["", "", "", "", "Отстъпка по редове:",
+                        f"-{float(invoice['lines_discount_total']):.2f} {curr}"])
+        if float(invoice.get("invoice_discount") or 0):
+            pre.append(["", "", "", "", "Отстъпка:", f"-{float(invoice['invoice_discount']):.2f} {curr}"])
+        totals_data = pre + totals_data
+    total_row = len(totals_data) - 1
     if invoice.get("status") not in ["Draft"]:
         totals_data.append(["", "", "", "", "Платено:", f"{paid:.2f} {curr}"])
+        if float(invoice.get("advance_offset_amount") or 0):
+            totals_data.append(["", "", "", "", "Приспаднат аванс:" if invoice.get("direction") == "Received"
+                                else "Прихванат аванс:",
+                                f"{float(invoice['advance_offset_amount']):.2f} {curr}"])
         totals_data.append(["", "", "", "", "Остатък:", f"{remaining:.2f} {curr}"])
     
-    totals_table = RLTable(totals_data, colWidths=col_widths)
+    totals_table = RLTable(totals_data, colWidths=[25, 220, 50, 55, 65, 65])
     totals_table.setStyle(TableStyle([
         ('FONTNAME', (0, 0), (-1, -1), font_name),
-        ('FONTNAME', (4, 2), (4, 2), font_bold),
+        ('FONTNAME', (4, total_row), (4, total_row), font_bold),
         ('FONTSIZE', (0, 0), (-1, -1), 10),
-        ('FONTSIZE', (4, 2), (5, 2), 12),
+        ('FONTSIZE', (4, total_row), (5, total_row), 12),
         ('ALIGN', (4, 0), (-1, -1), 'RIGHT'),
         ('TOPPADDING', (0, 0), (-1, -1), 3),
         ('BOTTOMPADDING', (0, 0), (-1, -1), 3),
-        ('LINEABOVE', (4, 2), (-1, 2), 1, colors.black),
+        ('LINEABOVE', (4, total_row), (-1, total_row), 1, colors.black),
     ]))
     elements.append(totals_table)
     

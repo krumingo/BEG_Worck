@@ -49,6 +49,7 @@ import {
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import SmartAutocomplete from "@/components/common/SmartAutocomplete";
 import AdvanceOffsetPanel from "@/components/AdvanceOffsetPanel";
+import { computeInvoice, lineDiscountPayload, lineDiscountState } from "@/lib/invoiceDiscount";
 
 const STATUS_COLORS = {
   Draft: "bg-gray-500/20 text-gray-400 border-gray-500/30",
@@ -119,6 +120,10 @@ export default function InvoiceEditorPage() {
   const [vatPercent, setVatPercent] = useState(20);
   const [notes, setNotes] = useState("");
   const [lines, setLines] = useState([]);
+  // Р168: invoice discount (% or amount) and the supplier's advance-invoice mark
+  const [invDiscType, setInvDiscType] = useState("percent");
+  const [invDiscValue, setInvDiscValue] = useState("");
+  const [isAdvance, setIsAdvance] = useState(false);
   
   // Auto-fill state
   const [clientAutoFilled, setClientAutoFilled] = useState(false);
@@ -203,7 +208,10 @@ export default function InvoiceEditorPage() {
         setCurrency(inv.currency);
         setVatPercent(inv.vat_percent);
         setNotes(inv.notes || "");
-        setLines(inv.lines || []);
+        setLines((inv.lines || []).map((l) => ({ ...l, ...lineDiscountState(l) })));
+        setInvDiscType(inv.discount_amount ? "amount" : "percent");
+        setInvDiscValue(inv.discount_amount || inv.discount_percent || "");
+        setIsAdvance(!!inv.is_advance);
         
         // Load invoice payments
         try {
@@ -264,19 +272,24 @@ export default function InvoiceEditorPage() {
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
-  const computeLineTotals = (line) => {
-    const qty = parseFloat(line.qty) || 0;
-    const unitPrice = parseFloat(line.unit_price) || 0;
-    return { ...line, line_total: qty * unitPrice };
+  // Р168: line discounts, the invoice discount spread over the lines, VAT after both
+  const calc = computeInvoice(lines, { type: invDiscType, value: invDiscValue }, vatPercent);
+  const computedLines = calc.lines;
+  const subtotal = calc.subtotal;
+  const vatAmount = calc.vat;
+  const total = calc.total;
+  const invoiceDiscountPayload = () => {
+    const v = parseFloat(invDiscValue) || 0;
+    return {
+      discount_percent: v && invDiscType === "percent" ? v : null,
+      discount_amount: v && invDiscType === "amount" ? v : null,
+    };
   };
-
-  const computedLines = lines.map(computeLineTotals);
-  const subtotal = computedLines.reduce((sum, l) => sum + (l.line_total || 0), 0);
-  const vatAmount = subtotal * (vatPercent / 100);
-  const total = subtotal + vatAmount;
+  const canBeAdvance = direction === "Received" && kind === "Invoice";
 
   const addLine = () => {
-    setLines([...lines, { id: Date.now().toString(), description: "", unit: "pcs", qty: 1, unit_price: 0 }]);
+    setLines([...lines, { id: Date.now().toString(), description: "", unit: "pcs", qty: 1, unit_price: 0,
+                          discount_type: "percent", discount_value: "" }]);
   };
   const removeLine = (idx) => { setLines(lines.filter((_, i) => i !== idx)); };
   const updateLine = (idx, field, value) => {
@@ -289,6 +302,7 @@ export default function InvoiceEditorPage() {
     if (!invoiceNo.trim()) { alert(t("validation.required")); return; }
     if (!issueDate || !dueDate) { alert(t("validation.required")); return; }
     if (dueDate < issueDate) { alert("Падежът не може да бъде преди датата на издаване"); return; }
+    if (calc.errors.length) { alert(calc.errors.join("\n")); return; }
     setSaving(true);
     try {
       const payload = {
@@ -301,7 +315,10 @@ export default function InvoiceEditorPage() {
         lines: lines.map((l) => ({
           description: l.description || "", unit: l.unit || "pcs",
           qty: parseFloat(l.qty) || 0, unit_price: parseFloat(l.unit_price) || 0,
+          ...lineDiscountPayload(l),
         })),
+        ...invoiceDiscountPayload(),
+        is_advance: canBeAdvance ? isAdvance : null,
       };
       if (isNew) {
         const res = await API.post("/finance/invoices", payload);
@@ -314,12 +331,15 @@ export default function InvoiceEditorPage() {
           counterparty_email: counterpartyEmail || null, counterparty_phone: counterpartyPhone || null,
           project_id: projectId || null, issue_date: issueDate, due_date: dueDate,
           vat_percent: vatPercent, notes: notes || null,
+          ...(canBeAdvance && isAdvance !== !!invoice?.is_advance ? { is_advance: isAdvance } : {}),
         });
         await API.put(`/finance/invoices/${invoiceId}/lines`, {
           lines: lines.map((l) => ({
             description: l.description || "", unit: l.unit || "pcs",
             qty: parseFloat(l.qty) || 0, unit_price: parseFloat(l.unit_price) || 0,
+            ...lineDiscountPayload(l),
           })),
+          ...invoiceDiscountPayload(),
         });
         await fetchData();
         setEditing(false);
@@ -699,6 +719,16 @@ export default function InvoiceEditorPage() {
                 <Input type="number" value={vatPercent} onChange={(e) => setVatPercent(parseFloat(e.target.value) || 0)}
                   disabled={locked} className="bg-background" data-testid="vat-input" />
               </div>
+              {canBeAdvance && (
+                <div className="space-y-2">
+                  <Label htmlFor="is-advance-checkbox">Авансова фактура</Label>
+                  <label className="flex items-center gap-2 text-sm text-muted-foreground h-10">
+                    <input id="is-advance-checkbox" type="checkbox" checked={isAdvance} disabled={locked}
+                      onChange={(e) => setIsAdvance(e.target.checked)} data-testid="is-advance-checkbox" />
+                    приспада се по-късно в окончателната фактура на доставчика
+                  </label>
+                </div>
+              )}
             </div>
           </div>
 
@@ -722,13 +752,14 @@ export default function InvoiceEditorPage() {
                     <th className="text-left p-3 text-xs uppercase text-muted-foreground font-medium w-[100px]">{t("offers.unit")}</th>
                     <th className="text-right p-3 text-xs uppercase text-muted-foreground font-medium w-[100px]">{t("offers.qty")}</th>
                     <th className="text-right p-3 text-xs uppercase text-muted-foreground font-medium w-[120px]">{t("finance.unitPrice")}</th>
+                    <th className="text-right p-3 text-xs uppercase text-muted-foreground font-medium w-[150px]">Отстъпка</th>
                     <th className="text-right p-3 text-xs uppercase text-muted-foreground font-medium w-[120px]">{t("common.total")}</th>
                     {!locked && <th className="w-[50px]"></th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
                   {computedLines.length === 0 ? (
-                    <tr><td colSpan={canEdit ? 6 : 5} className="text-center py-8 text-muted-foreground">{t("finance.noLines")}</td></tr>
+                    <tr><td colSpan={canEdit ? 7 : 6} className="text-center py-8 text-muted-foreground">{t("finance.noLines")}</td></tr>
                   ) : (
                     computedLines.map((line, idx) => (
                       <tr key={line.id || idx} className="hover:bg-muted/30" data-testid={`line-row-${idx}`}>
@@ -754,8 +785,30 @@ export default function InvoiceEditorPage() {
                             onChange={(e) => updateLine(idx, "unit_price", e.target.value)}
                             disabled={locked} className="bg-background h-9 text-sm text-right font-mono" />
                         </td>
-                        <td className="p-2 text-right font-mono font-medium text-foreground">
-                          {formatCurrency(line.line_total, currency)}
+                        <td className="p-2">
+                          <div className="flex gap-1">
+                            <Input type="number" min="0" step="0.01" value={line.discount_value ?? ""}
+                              onChange={(e) => updateLine(idx, "discount_value", e.target.value)}
+                              disabled={locked} placeholder="0"
+                              className="bg-background h-9 text-sm text-right font-mono"
+                              data-testid={`line-discount-input-${idx}`} />
+                            <select value={line.discount_type || "percent"} disabled={locked}
+                              onChange={(e) => updateLine(idx, "discount_type", e.target.value)}
+                              className="rounded-md border border-border bg-background px-1 text-xs"
+                              data-testid={`line-discount-type-${idx}`}>
+                              <option value="percent">%</option>
+                              <option value="amount">{currency}</option>
+                            </select>
+                          </div>
+                        </td>
+                        <td className="p-2 text-right font-mono font-medium text-foreground"
+                          data-testid={`line-total-${idx}`}>
+                          {formatCurrency(line.line_net_amount, currency)}
+                          {line.line_discount > 0 && (
+                            <div className="text-[10px] text-muted-foreground line-through">
+                              {formatCurrency(line.line_gross_amount, currency)}
+                            </div>
+                          )}
                         </td>
                         {!locked && (
                           <td className="p-2">
@@ -780,8 +833,9 @@ export default function InvoiceEditorPage() {
           </div>
 
           {/* FIX-INV-01: „прихвани аванс“ — a paid proforma advance offset against this final invoice */}
-          {!isNew && invoice && invoice.status !== "Draft" && invoice.direction === "Issued"
-            && (invoice.kind || "Invoice") === "Invoice" && (
+          {/* Р168: the same panel on a supplier's final invoice („приспаднат аванс“) */}
+          {!isNew && invoice && invoice.status !== "Draft"
+            && (invoice.kind || "Invoice") === "Invoice" && !invoice.is_advance && (
             <AdvanceOffsetPanel invoiceId={invoiceId} currency={currency} canManage={canManage}
               onChanged={fetchData} />
           )}
@@ -873,9 +927,48 @@ export default function InvoiceEditorPage() {
           <div className="rounded-xl border border-border bg-card p-5 sticky top-6" data-testid="totals-card">
             <h3 className="text-sm font-semibold text-foreground mb-4">{t("offers.summary")}</h3>
             <div className="space-y-3">
+              {calc.hasDiscount && (
+                <>
+                  <div className="flex justify-between text-sm" data-testid="totals-before-discount">
+                    <span className="text-muted-foreground">Сума преди отстъпка</span>
+                    <span className="font-mono text-foreground">{formatCurrency(calc.gross, currency)}</span>
+                  </div>
+                  {calc.linesDiscount > 0 && (
+                    <div className="flex justify-between text-sm" data-testid="totals-lines-discount">
+                      <span className="text-muted-foreground">Отстъпка по редове</span>
+                      <span className="font-mono text-foreground">−{formatCurrency(calc.linesDiscount, currency)}</span>
+                    </div>
+                  )}
+                  {calc.invoiceDiscount > 0 && (
+                    <div className="flex justify-between text-sm" data-testid="totals-invoice-discount">
+                      <span className="text-muted-foreground">Отстъпка за фактурата</span>
+                      <span className="font-mono text-foreground">−{formatCurrency(calc.invoiceDiscount, currency)}</span>
+                    </div>
+                  )}
+                </>
+              )}
+              <div className="space-y-1" data-testid="invoice-discount-field">
+                <span className="text-xs text-muted-foreground">Отстъпка за цялата фактура</span>
+                <div className="flex gap-1">
+                  <Input type="number" min="0" step="0.01" value={invDiscValue} placeholder="0"
+                    onChange={(e) => setInvDiscValue(e.target.value)} disabled={locked}
+                    className="bg-background h-8 text-sm text-right font-mono" data-testid="invoice-discount-input" />
+                  <select value={invDiscType} onChange={(e) => setInvDiscType(e.target.value)} disabled={locked}
+                    className="rounded-md border border-border bg-background px-1 text-xs"
+                    data-testid="invoice-discount-type">
+                    <option value="percent">%</option>
+                    <option value="amount">{currency}</option>
+                  </select>
+                </div>
+              </div>
+              {calc.errors.length > 0 && (
+                <p className="text-xs text-destructive" data-testid="discount-error">{calc.errors.join("; ")}</p>
+              )}
               <div className="flex justify-between text-sm">
-                <span className="text-muted-foreground">{t("offers.subtotal")}</span>
-                <span className="font-mono text-foreground">{formatCurrency(subtotal, currency)}</span>
+                <span className="text-muted-foreground">
+                  {calc.hasDiscount ? "Сума след отстъпка" : t("offers.subtotal")}
+                </span>
+                <span className="font-mono text-foreground" data-testid="totals-subtotal">{formatCurrency(subtotal, currency)}</span>
               </div>
               <div className="flex justify-between text-sm">
                 <span className="text-muted-foreground">{t("offers.vat")} ({vatPercent}%)</span>
