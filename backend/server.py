@@ -404,6 +404,9 @@ api_router.include_router(project_schedule_router)
 # === RC90 WP-04 ROUTERS END ===
 
 # === RC90 WP-05 ROUTERS BEGIN ===
+# WP-05 (FLOW-012, Р186–Р188): driver trips on `deliveries`
+from app.routes.deliveries import router as deliveries_router
+api_router.include_router(deliveries_router)
 # === RC90 WP-05 ROUTERS END ===
 
 # === RC90 WP-07 ROUTERS BEGIN ===

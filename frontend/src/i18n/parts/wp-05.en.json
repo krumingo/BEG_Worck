@@ -1,1 +1,43 @@
-{}
+{
+  "wp05": {
+    "status": {
+      "draft": "Draft",
+      "submitted": "Waiting for approval",
+      "wait": "Waiting for approval",
+      "approved": "Approved",
+      "in_progress": "In progress",
+      "part": "Waiting for a decision",
+      "done": "Delivered",
+      "rejected": "Rejected",
+      "partially_fulfilled": "Partial",
+      "fulfilled": "Fulfilled",
+      "cancelled": "Cancelled"
+    },
+    "col": { "decision": "Decision" },
+    "warn": {
+      "untaken": "Nobody took it ({{n}})",
+      "rests": "Rest waits for a decision ({{n}})",
+      "claims": "Damaged wait for a decision ({{n}})"
+    },
+    "decide": {
+      "open": "Approve / Reject",
+      "title": "Request {{number}}",
+      "item_id": "Master item",
+      "source": "Where from",
+      "source_warehouse": "Warehouse",
+      "source_supplier": "Supplier",
+      "warehouse": "Choose a warehouse",
+      "supplier": "Choose a supplier",
+      "who": "Who brings it",
+      "mode_pool": "Drivers share it",
+      "mode_driver": "Driver",
+      "mode_self": "The technician himself",
+      "driver": "Choose a driver",
+      "reason": "Reason (on rejection)",
+      "reason_hint": "The author sees it",
+      "approve": "Approve",
+      "reject": "Reject",
+      "error": "Saving failed"
+    }
+  }
+}
