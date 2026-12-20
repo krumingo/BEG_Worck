@@ -2,6 +2,8 @@ import { useEffect, useState, useCallback } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
 import API from "@/lib/api";
+import { useTranslation } from "react-i18next";
+import { createIdempotencyHolder, idempotencyHeaders, apiErrorText } from "@/lib/idempotency";
 import { formatDate, formatCurrency } from "@/lib/i18nUtils";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -25,14 +27,25 @@ import {
   ClipboardList, Warehouse, ArrowRight, Check, ExternalLink,
 } from "lucide-react";
 
-const REQ_STATUS = { draft: "Чернова", submitted: "Подадена", partially_fulfilled: "Частично", fulfilled: "Изпълнена", cancelled: "Отменена" };
-const REQ_COLORS = { draft: "bg-gray-500/20 text-gray-400", submitted: "bg-blue-500/20 text-blue-400", partially_fulfilled: "bg-amber-500/20 text-amber-400", fulfilled: "bg-emerald-500/20 text-emerald-400", cancelled: "bg-red-500/20 text-red-400" };
+// RC90 WP-05 (Р181, Р186): the request statuses; labels from i18n/parts/wp-05.*.json
+const REQ_STATUS_KEYS = ["draft", "submitted", "wait", "approved", "in_progress", "part", "done", "rejected", "partially_fulfilled", "fulfilled", "cancelled"];
+const REQ_COLORS = { draft: "bg-gray-500/20 text-gray-400", submitted: "bg-blue-500/20 text-blue-400", wait: "bg-blue-500/20 text-blue-400", approved: "bg-violet-500/20 text-violet-400", in_progress: "bg-amber-500/20 text-amber-400", part: "bg-orange-500/20 text-orange-400", done: "bg-emerald-500/20 text-emerald-400", rejected: "bg-red-500/20 text-red-400", partially_fulfilled: "bg-amber-500/20 text-amber-400", fulfilled: "bg-emerald-500/20 text-emerald-400", cancelled: "bg-red-500/20 text-red-400" };
+const decisionKeys = createIdempotencyHolder();
 const INV_STATUS = { uploaded: "Качена", reviewed: "Прегледана", posted_to_warehouse: "В склада" };
 const INV_COLORS = { uploaded: "bg-blue-500/20 text-blue-400", reviewed: "bg-amber-500/20 text-amber-400", posted_to_warehouse: "bg-emerald-500/20 text-emerald-400" };
 
 export default function ProcurementPage() {
   const navigate = useNavigate();
   const { user } = useAuth();
+  const { t } = useTranslation();
+  const reqStatus = (st) => (REQ_STATUS_KEYS.includes(st) ? t(`wp05.status.${st}`) : st);
+  const isDecider = ["Owner", "Admin"].includes(user?.role);
+  const [warehouses, setWarehouses] = useState([]);
+  const [drivers, setDrivers] = useState([]);
+  const [decideReq, setDecideReq] = useState(null);
+  const [decideForm, setDecideForm] = useState({ source: "warehouse", warehouse_id: "", supplier_id: "", supplier_name: "", delivery_mode: "pool", driver_id: "", items: {}, reason: "" });
+  const [deciding, setDeciding] = useState(false);
+  const [decideError, setDecideError] = useState("");
   const [searchParams, setSearchParams] = useSearchParams();
   const tab = searchParams.get("tab") || "requests";
   const [requests, setRequests] = useState([]);
@@ -71,6 +84,48 @@ export default function ProcurementPage() {
   }, []);
 
   useEffect(() => { fetchData(); }, [fetchData]);
+
+  // RC90 WP-05 (Р186): Owner/Admin approve (where from, who brings it) or reject with a reason
+  const openDecide = async (r) => {
+    setDecideError("");
+    setDecideReq(r);
+    const items = {};
+    (r.lines || []).forEach((ln) => { items[ln.id] = ln.item_id || ""; });
+    setDecideForm({ source: "warehouse", warehouse_id: "", supplier_id: "", supplier_name: "", delivery_mode: "pool", driver_id: "", items, reason: "" });
+    if (!warehouses.length) {
+      const [wh, us] = await Promise.all([
+        API.get("/warehouses").catch(() => ({ data: [] })),
+        API.get("/users").catch(() => ({ data: [] })),
+      ]);
+      setWarehouses(wh.data?.items || wh.data || []);
+      const list = us.data?.items || us.data || [];
+      setDrivers(list.filter((u) => u.role === "Driver"));
+    }
+  };
+
+  const sendDecision = async (kind) => {
+    if (!decideReq) return;
+    const f = decideForm;
+    const body = kind === "reject" ? { reason: f.reason } : {
+      source: f.source === "warehouse" ? { type: "warehouse", warehouse_id: f.warehouse_id }
+        : { type: "supplier", supplier_id: f.supplier_id || null, supplier_name: f.supplier_name },
+      delivery_mode: f.delivery_mode,
+      driver_id: f.delivery_mode === "driver" ? f.driver_id : null,
+      items: f.items,
+    };
+    const url = `/material-requests/${decideReq.id}/${kind}`;
+    setDeciding(true);
+    setDecideError("");
+    try {
+      await API.post(url, body, idempotencyHeaders(decisionKeys.keyFor(url, body)));
+      decisionKeys.done();
+      setDecideReq(null);
+      fetchData();
+    } catch (err) {
+      if (err.response) decisionKeys.done();
+      setDecideError(apiErrorText(err, t("wp05.decide.error")));
+    } finally { setDeciding(false); }
+  };
 
   // Create supplier invoice
   const handleCreateInvoice = async () => {
@@ -183,10 +238,11 @@ export default function ProcurementPage() {
                 <TableHead className="text-xs uppercase text-muted-foreground">Нужна дата</TableHead>
                 <TableHead className="text-xs uppercase text-muted-foreground">Статус</TableHead>
                 <TableHead className="text-xs uppercase text-muted-foreground">Дата</TableHead>
+                <TableHead className="text-xs uppercase text-muted-foreground">{t("wp05.col.decision")}</TableHead>
               </TableRow></TableHeader>
               <TableBody>
                 {filteredReqs.length === 0 ? (
-                  <TableRow><TableCell colSpan={7} className="text-center py-12 text-muted-foreground"><ClipboardList className="w-10 h-10 mx-auto mb-3 opacity-30" /><p>Няма заявки</p></TableCell></TableRow>
+                  <TableRow><TableCell colSpan={8} className="text-center py-12 text-muted-foreground"><ClipboardList className="w-10 h-10 mx-auto mb-3 opacity-30" /><p>Няма заявки</p></TableCell></TableRow>
                 ) : filteredReqs.map(r => (
                   <TableRow key={r.id} className="cursor-pointer hover:bg-muted/30" data-testid={`req-row-${r.id}`}>
                     <TableCell className="font-mono text-sm text-primary">{r.request_number}</TableCell>
@@ -194,8 +250,21 @@ export default function ProcurementPage() {
                     <TableCell className="text-sm text-muted-foreground">{r.stage_name || "—"}</TableCell>
                     <TableCell className="text-sm font-mono">{r.lines?.length || 0}</TableCell>
                     <TableCell className="text-sm text-muted-foreground">{r.needed_date ? formatDate(r.needed_date) : "—"}</TableCell>
-                    <TableCell><Badge variant="outline" className={`text-[10px] ${REQ_COLORS[r.status] || ""}`}>{REQ_STATUS[r.status] || r.status}</Badge></TableCell>
+                    <TableCell>
+                      <Badge variant="outline" className={`text-[10px] ${REQ_COLORS[r.status] || ""}`}>{reqStatus(r.status)}</Badge>
+                      {r.summary?.untaken > 0 && <div className="text-[10px] text-amber-400 mt-1">⚠ {t("wp05.warn.untaken", { n: r.summary.untaken })}</div>}
+                      {r.summary?.open_rests > 0 && <div className="text-[10px] text-orange-400 mt-1">↻ {t("wp05.warn.rests", { n: r.summary.open_rests })}</div>}
+                      {r.summary?.open_claims > 0 && <div className="text-[10px] text-red-400 mt-1">💥 {t("wp05.warn.claims", { n: r.summary.open_claims })}</div>}
+                      {r.status === "rejected" && r.rejected_reason && <div className="text-[10px] text-muted-foreground mt-1">{r.rejected_reason}</div>}
+                    </TableCell>
                     <TableCell className="text-sm text-muted-foreground">{formatDate(r.created_at)}</TableCell>
+                    <TableCell>
+                      {isDecider && ["wait", "submitted"].includes(r.status) && (
+                        <Button size="sm" variant="outline" onClick={(e) => { e.stopPropagation(); openDecide(r); }} data-testid={`req-decide-${r.id}`}>
+                          {t("wp05.decide.open")}
+                        </Button>
+                      )}
+                    </TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -338,6 +407,75 @@ export default function ProcurementPage() {
                 {posting ? <Loader2 className="w-4 h-4 animate-spin mr-1" /> : <Warehouse className="w-4 h-4 mr-1" />} Приеми в склад
               </Button>
             )}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* RC90 WP-05 (Р186): approve / reject a request */}
+      <Dialog open={!!decideReq} onOpenChange={(o) => { if (!o) setDecideReq(null); }}>
+        <DialogContent className="max-w-lg" data-testid="req-decide-dialog">
+          <DialogHeader><DialogTitle>{t("wp05.decide.title", { number: decideReq?.request_number || "" })}</DialogTitle></DialogHeader>
+          {decideReq && (
+            <div className="space-y-3 text-sm">
+              <div className="space-y-1">
+                {(decideReq.lines || []).map((ln) => (
+                  <div key={ln.id} className="flex items-center gap-2">
+                    <span className="flex-1">{ln.material_name} — {ln.qty_requested} {ln.unit}</span>
+                    <Input className="w-40 h-8 text-xs" placeholder={t("wp05.decide.item_id")} value={decideForm.items[ln.id] || ""}
+                      onChange={(e) => setDecideForm((f) => ({ ...f, items: { ...f.items, [ln.id]: e.target.value } }))} />
+                  </div>
+                ))}
+              </div>
+              <div>
+                <Label>{t("wp05.decide.source")}</Label>
+                <Select value={decideForm.source} onValueChange={(v) => setDecideForm((f) => ({ ...f, source: v }))}>
+                  <SelectTrigger className="h-8"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="warehouse">{t("wp05.decide.source_warehouse")}</SelectItem>
+                    <SelectItem value="supplier">{t("wp05.decide.source_supplier")}</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              {decideForm.source === "warehouse" ? (
+                <Select value={decideForm.warehouse_id} onValueChange={(v) => setDecideForm((f) => ({ ...f, warehouse_id: v }))}>
+                  <SelectTrigger className="h-8"><SelectValue placeholder={t("wp05.decide.warehouse")} /></SelectTrigger>
+                  <SelectContent>{warehouses.map((w) => <SelectItem key={w.id} value={w.id}>{w.name || w.id}</SelectItem>)}</SelectContent>
+                </Select>
+              ) : (
+                <Select value={decideForm.supplier_id} onValueChange={(v) => setDecideForm((f) => ({ ...f, supplier_id: v }))}>
+                  <SelectTrigger className="h-8"><SelectValue placeholder={t("wp05.decide.supplier")} /></SelectTrigger>
+                  <SelectContent>{counterparties.map((c) => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}</SelectContent>
+                </Select>
+              )}
+              <div>
+                <Label>{t("wp05.decide.who")}</Label>
+                <Select value={decideForm.delivery_mode} onValueChange={(v) => setDecideForm((f) => ({ ...f, delivery_mode: v }))}>
+                  <SelectTrigger className="h-8"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="pool">{t("wp05.decide.mode_pool")}</SelectItem>
+                    <SelectItem value="driver">{t("wp05.decide.mode_driver")}</SelectItem>
+                    <SelectItem value="technician_self">{t("wp05.decide.mode_self")}</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              {decideForm.delivery_mode === "driver" && (
+                <Select value={decideForm.driver_id} onValueChange={(v) => setDecideForm((f) => ({ ...f, driver_id: v }))}>
+                  <SelectTrigger className="h-8"><SelectValue placeholder={t("wp05.decide.driver")} /></SelectTrigger>
+                  <SelectContent>{drivers.map((d) => <SelectItem key={d.id} value={d.id}>{[d.first_name, d.last_name].filter(Boolean).join(" ") || d.email}</SelectItem>)}</SelectContent>
+                </Select>
+              )}
+              <div>
+                <Label>{t("wp05.decide.reason")}</Label>
+                <Textarea rows={2} value={decideForm.reason} onChange={(e) => setDecideForm((f) => ({ ...f, reason: e.target.value }))} placeholder={t("wp05.decide.reason_hint")} />
+              </div>
+              {decideError && <p className="text-xs text-red-400" data-testid="req-decide-error">{decideError}</p>}
+            </div>
+          )}
+          <DialogFooter className="gap-2">
+            <Button variant="outline" disabled={deciding || !decideForm.reason.trim()} onClick={() => sendDecision("reject")} data-testid="req-reject-btn">{t("wp05.decide.reject")}</Button>
+            <Button disabled={deciding} onClick={() => sendDecision("approve")} data-testid="req-approve-btn">
+              {deciding ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4 mr-1" />}{t("wp05.decide.approve")}
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
