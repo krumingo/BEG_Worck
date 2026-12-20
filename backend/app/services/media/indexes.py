@@ -24,7 +24,7 @@ PROJECT_INDEX = ([("org_id", 1), ("relations.project_id", 1)],
 
 
 async def ensure_media_indexes(db, name: str = "") -> Dict[str, Any]:
-    out: Dict[str, Any] = {"database": name or getattr(db, "name", ""), "created": [], "failed": []}
+    out: Dict[str, Any] = {"database": name, "created": [], "failed": []}
     for keys, opts in (SHA_INDEX, PROJECT_INDEX):
         try:
             await db.media_files.create_index(keys, **opts)

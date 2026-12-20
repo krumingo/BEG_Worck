@@ -49,6 +49,7 @@ import BuildIdentity from "@/components/BuildIdentity";
 // === RC90 WP-08 IMPORTS END ===
 
 // === RC90 WP-10 IMPORTS BEGIN ===
+import { Images } from "lucide-react";
 // === RC90 WP-10 IMPORTS END ===
 
 // === RC90 WP-11 IMPORTS BEGIN ===
@@ -189,6 +190,7 @@ const NAV_GROUPS = [
   // === RC90 WP-08 NAV END ===
 
   // === RC90 WP-10 NAV BEGIN ===
+  { id: "photos", to: "/photos", icon: Images, labelKey: "nav.photos", standalone: true },
   // === RC90 WP-10 NAV END ===
 
   // === RC90 WP-11 NAV BEGIN ===
