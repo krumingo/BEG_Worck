@@ -18,7 +18,16 @@ Context-based rules:
   profile     -> user owns the profile (same user_id)
   machine     -> user has project access (machines are project-scoped)
   message     -> user is sender or recipient (future: check message record)
+  dailyReport, materialRequest, extraWork
+              -> user is the author OR has project access        (RC90 WP-10)
+  ocrIntake, supplierInvoice (money records: a receipt / an invoice)
+              -> user is the author OR Accountant (Admin/Owner always) - never through
+                 project membership (R20, V8: a non-finance role sees only its own receipts)
   [unknown]   -> DENY (safe default)
+
+RC90 WP-10: a file may have several links (``relations[]`` on ``media_files``); a
+non-admin reads it when ANY active link allows it, or when they uploaded it (also as a
+duplicate). An archived file is for Admin/Owner only.
 
 Actions:
   "meta"     -> view metadata only
@@ -39,7 +48,12 @@ def _tenant(user: dict) -> TenantData:
     return TenantData.for_user(db, user)
 
 # Media context types
-MEDIA_CONTEXT_TYPES = ["workReport", "delivery", "machine", "attendance", "profile", "message", "project", "site", "missingSMR"]
+MEDIA_CONTEXT_TYPES = ["workReport", "delivery", "machine", "attendance", "profile", "message", "project", "site", "missingSMR",
+                       # RC90 WP-10: the records a photo / file is linked to in the field flows
+                       "dailyReport", "materialRequest", "extraWork", "ocrIntake", "supplierInvoice"]
+# RC90 WP-10: records that carry money - reached only by their author or a finance role
+MEDIA_MONEY_CONTEXTS = ("ocrIntake", "supplierInvoice")
+MEDIA_FINANCE_ROLES = ("Admin", "Owner", "Accountant")
 
 # Security logger
 security_logger = logging.getLogger("security")
@@ -175,6 +189,23 @@ async def check_context_access(user: dict, context_type: str, context_id: str) -
             return True, None
         return False, "No access to this missing SMR item"
     
+    elif context_type in ("dailyReport", "materialRequest", "extraWork") + MEDIA_MONEY_CONTEXTS:
+        # RC90 WP-10
+        from app.services.media.registry import CONTEXT_SOURCES, context_record
+        rec = await context_record(tenant, context_type, context_id)
+        if not rec:
+            return False, f"{context_type} not found"
+        if any(rec.get(f) == user_id for f in CONTEXT_SOURCES[context_type][1]):
+            return True, None
+        if context_type in MEDIA_MONEY_CONTEXTS:
+            if user_role in MEDIA_FINANCE_ROLES:
+                return True, None
+            return False, "Only the author or a finance role sees this record's files"
+        project_id = rec.get("project_id")
+        if project_id and await can_access_project(user, project_id):
+            return True, None
+        return False, f"No access to this {context_type}"
+
     else:
         return False, f"Unknown context type: {context_type}"
 
@@ -207,28 +238,35 @@ async def check_media_access(user: dict, media: dict, action: str = "meta") -> t
     
     user_id = user.get("id")
     owner_user_id = media.get("owner_user_id")
-    context_type = media.get("context_type")
-    context_id = media.get("context_id")
-    
+
     # Rule 3: Legacy safety - missing owner_user_id
     if not owner_user_id:
         return False, "Media record is corrupted (missing owner)"
-    
-    # Rule 4a: Owner always has access to their own media
-    if owner_user_id == user_id:
+
+    # RC90 WP-10 (FG-558, R88): an archived file is for Admin/Owner only
+    from app.services.media import registry as media_registry
+    if media_registry.is_archived(media):
+        return False, "Media is archived"
+
+    # Rule 4a: Owner always has access to their own media (RC90 WP-10: also whoever
+    # uploaded the same bytes - they hold the file already)
+    if user_id in media_registry.uploaders(media):
         return True, None
-    
+
     # Rule 4b: Delete action requires ownership or admin
     if action == "delete":
         return False, "Only owner or admin can delete media"
-    
-    # Rule 4c: No context = only owner can access
-    if not context_type or not context_id:
+
+    # Rule 4c/4d (RC90 WP-10): any active link the user can reach
+    relations = media_registry.active_relations(media)
+    if not relations:
         return False, "Media has no context; only owner can access"
-    
-    # Rule 4d: Context-based access check
-    allowed, reason = await check_context_access(user, context_type, context_id)
-    return allowed, reason
+    reason = None
+    for rel in relations:
+        allowed, reason = await check_context_access(user, rel.get("type"), rel.get("id"))
+        if allowed:
+            return True, None
+    return False, reason
 
 
 async def enforce_media_access(user: dict, media: dict, action: str = "meta"):
