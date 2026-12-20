@@ -579,26 +579,39 @@ LEGACY_ROLE_MAP: Dict[str, str] = {
 }
 
 
-# RC90 WP-01 — deliveries in the field (canon reader 20.12 for WP-05 (2), CLAUDE §14/§16:
-# the field roles act with THEIR OWN rights, never with the approver's):
+# RC90 WP-01 — deliveries in the field (canon reader 20.12 for WP-05 (2); orchestrator
+# decision 20.12 on Р186 / Р128; CLAUDE §14/§16: the field roles act with THEIR OWN rights,
+# never with the approver's). The list WP-05 waits for is
+# services/deliveries/constants.py::WP01_REQUIRED_GRANTS (rc90/wp-05):
 #   Шофьор  (driver)            dispatches warehouse → project ("Натоварено — тръгвам");
-#                               may NOT accept a delivery;
-#   Техник  (LEGACY_TECHNICIAN) accepts a delivery, ONLY on their own projects — the
-#                               project relation is not decided here: LEGACY_TECHNICIAN is
-#                               a project-bound role, so the canonical warehouse gate
-#                               (services/warehouse_movements/legacy_gate.py,
-#                               ensure_project_relation) requires an active, in-date
-#                               project_team row on the project, in off / shadow / enforce.
-# "warehouse.write_command" is the coarse route gate of /warehouse/canonical/commands; the
+#                               may NOT accept a delivery (Р186);
+#   Техник  (LEGACY_TECHNICIAN) accepts on the site — from the warehouse
+#                               (accept_delivery) and from a supplier, which IS the site
+#                               acceptance (receive_from_supplier_to_project, Р128) — and
+#                               brings the material himself (dispatch_to_project, Р186);
+#   Техн. ръководител (site_manager) — the supplier delivery on the site (Р128).
+# "Only on their own projects" (Р28) is not decided here: LEGACY_TECHNICIAN and
+# site_manager are project-bound roles, so the canonical warehouse gate
+# (services/warehouse_movements/legacy_gate.py, ensure_project_relation) requires an
+# active, in-date project_team row on every project the command touches — the
+# destination of a receive/accept, the project_id of a dispatch (PROJECT_BY_INTENT) —
+# in off / shadow / enforce. The driver is not project-bound: that he is the driver of
+# the trip is WP-05's business check.
+# "warehouse.write_command" is the coarse route gate of POST /warehouse/canonical/movements; the
 # per-action gate inside the service still refuses every other command.
 # Behind RC90_FIELD_WAREHOUSE_RIGHTS (off by default): off, the catalog is byte-for-byte
 # what it was (the W0-02 invariant "LEGACY_TECHNICIAN == {asset_intake.submit}" and the
 # Р28 matrix hold); on (the RC90 test stack), role_actions() adds the grants below.
-# PERMISSION_MATRIX stays the static, flag-off matrix.
+# PERMISSION_MATRIX stays the static, flag-off matrix. The frontend copy is the
+# "field_warehouse_grants" block of frontend/src/lib/warehouseCanonicalAccess.json, and
+# GET /auth/me says whether the flag is on (field_warehouse_rights).
 FIELD_WAREHOUSE_FLAG = "RC90_FIELD_WAREHOUSE_RIGHTS"
 FIELD_WAREHOUSE_GRANTS: Dict[str, frozenset] = {
     "driver": frozenset({"warehouse.write_command", "warehouse.dispatch_to_project"}),
-    "LEGACY_TECHNICIAN": frozenset({"warehouse.write_command", "warehouse.accept_delivery"}),
+    "LEGACY_TECHNICIAN": frozenset({"warehouse.write_command", "warehouse.accept_delivery",
+                                    "warehouse.receive_from_supplier_to_project",
+                                    "warehouse.dispatch_to_project"}),
+    "site_manager": frozenset({"warehouse.receive_from_supplier_to_project"}),
 }
 
 

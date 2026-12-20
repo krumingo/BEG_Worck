@@ -99,16 +99,21 @@ python scripts/create_company.py --name "…" --admin-email … --admin-password
 
 ## 6а. Доставки на терена (флаг `RC90_FIELD_WAREHOUSE_RIGHTS`)
 
-Канон-четецът, 20.12, за WP-05 (2): теренните роли действат със своите права, не с тези на одобрилия (CLAUDE §14, §16).
+Канон-четецът, 20.12, за WP-05 (2): теренните роли действат със своите права, не с тези на одобрилия (CLAUDE §14, §16). Решение на оркестратора, 20.12, по Р186 и Р128 (WP-01b): техникът сам докарва, техникът приема на обекта, а приемането от доставчик е приемане на обекта. Списъкът, който чака WP-05, е `WP01_REQUIRED_GRANTS` в `services/deliveries/constants.py` (клон `rc90/wp-05`).
 
-| Роля | Право при включен флаг | Обхват |
+| Роля | Права при включен флаг | Обхват |
 |---|---|---|
-| Шофьор (`driver`) | `warehouse.dispatch_to_project` („Натоварено — тръгвам“) | цялата фирма; **без** `accept_delivery` |
-| Техник (`LEGACY_TECHNICIAN`) | `warehouse.accept_delivery` | само обект, на който е в екипа с валидни дати |
+| Шофьор (`driver`) | `warehouse.dispatch_to_project` („Натоварено — тръгвам“) | без `accept_delivery` и без приемане от доставчик (Р186); че е шофьорът на курса, проверява WP-05 |
+| Техник (`LEGACY_TECHNICIAN`) | `warehouse.accept_delivery`, `warehouse.receive_from_supplier_to_project`, `warehouse.dispatch_to_project` | само обект, на който е в екипа с валидни дати (Р28) |
+| Техн. ръководител (`site_manager`) | `warehouse.receive_from_supplier_to_project` | само свой обект, като всяко негово складово действие |
 
-И двете роли получават и `warehouse.write_command` (грубата проверка на адреса `/warehouse/canonical/commands`); проверката вътре в услугата отказва всяка друга команда. „Само на своя обект“ идва от съществуващото правило за роли, вързани с обект (`legacy_gate.ensure_project_relation`), и важи в off, shadow и enforce.
+Шофьорът и техникът получават и `warehouse.write_command` (грубата проверка на адреса `/warehouse/canonical/movements`); проверката вътре в услугата отказва всяка друга команда. „Само на своя обект“ идва от съществуващото правило за роли, вързани с обект (`legacy_gate.ensure_project_relation`). То важи в off, shadow и enforce: за приемане и доставка от доставчик гледа обекта на получаване, а за `dispatch_to_project` гледа `project_id`.
 
-Флагът е изключен по подразбиране. Тогава каталогът е точно какъвто беше (инвариантът на W0-02 и матрицата по Р28 се пазят). Включва се с `RC90_FIELD_WAREHOUSE_RIGHTS=1` в `.env` на теста. Решението дали да стане постоянно (и да се обновят тестовете на W0-02 и c26a/b/e) е при сливането. Тест: `tests/test_wp01_02_field_warehouse_rights.py`.
+Флагът е изключен по подразбиране. Тогава каталогът е точно какъвто беше (инвариантът на W0-02 и матрицата по Р28 се пазят), а шофьорът и техникът получават 403 за новите действия. Включва се с `RC90_FIELD_WAREHOUSE_RIGHTS=1` в `.env` на теста. Решението дали да стане постоянно (и да се обновят тестовете на W0-02 и c26a/b/e) е при сливането.
+
+**Екранът (BOT5-08).** `GET /auth/me` връща `field_warehouse_rights: true/false`. Огледалото `frontend/src/lib/warehouseCanonicalAccess.json` има отделен блок `field_warehouse_grants` (копие на `FIELD_WAREHOUSE_GRANTS`); основният `role_actions` е непроменен. Помощниците в `warehouseCanonicalAccess.js` приемат ролята или `warehouseSubject(user)`; при изключен флаг това е пак самата роля. Подава се от `CanonicalWarehouseRoute`, `DashboardLayout` и `CanonicalWarehousePage`. Шофьорът няма права за четене и не отваря каноничния склад — неговите екрани са на WP-05/WP-06.
+
+Тестове: `tests/test_wp01_02_field_warehouse_rights.py` (каталог + складовата матрица с флаг изключен/включен × off/shadow/enforce), `tests/test_wp01_03_field_warehouse_mirror.py` (огледалото, `/auth/me`, 403), `frontend/src/lib/__tests__/warehouseCanonicalAccess.wp01.test.js`.
 
 ## 7. `PERMISSION_SERVICE_MODE=shadow` на :8091 и отчет за отказите
 

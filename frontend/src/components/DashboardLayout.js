@@ -5,7 +5,7 @@ import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { canReadMasterData } from "@/lib/masterDataAccess";
 import { canReadFinance } from "@/lib/financeAccess";
-import { canOpenCanonicalWarehouse } from "@/lib/warehouseCanonicalAccess";
+import { canOpenCanonicalWarehouse, warehouseSubject } from "@/lib/warehouseCanonicalAccess";
 import { canSeeNavPath } from "@/lib/screenAccess";
 import useAssetIntakeRoles from "@/hooks/useAssetIntakeRoles";
 import {
@@ -363,7 +363,7 @@ export default function DashboardLayout({ children }) {
   const workerNav = [
     ...WORKER_NAV.filter(navAllowed),
     ...(canReadMasterData(user?.role) ? [MASTER_DATA_NAV_ITEM] : []),
-    ...(canOpenCanonicalWarehouse(user?.role) ? [CANONICAL_WAREHOUSE_NAV_ITEM] : []),
+    ...(canOpenCanonicalWarehouse(warehouseSubject(user)) ? [CANONICAL_WAREHOUSE_NAV_ITEM] : []),
     ...(user?.role === "Technician" ? [MATERIAL_MATCHING_NAV_ITEM] : []),
   ];
 

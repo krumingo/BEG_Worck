@@ -1,7 +1,7 @@
 import { Navigate } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
 import DashboardLayout from "@/components/DashboardLayout";
-import { canOpenCanonicalWarehouse } from "@/lib/warehouseCanonicalAccess";
+import { canOpenCanonicalWarehouse, warehouseSubject } from "@/lib/warehouseCanonicalAccess";
 
 /**
  * Route guard for the canonical warehouse screen only (5C-C19 F-6).
@@ -22,6 +22,6 @@ export default function CanonicalWarehouseRoute({ children }) {
     );
   }
   if (!user) return <Navigate to="/login" replace />;
-  if (!canOpenCanonicalWarehouse(user.role)) return <Navigate to="/tech" replace />;
+  if (!canOpenCanonicalWarehouse(warehouseSubject(user))) return <Navigate to="/tech" replace />;
   return <DashboardLayout>{children}</DashboardLayout>;
 }

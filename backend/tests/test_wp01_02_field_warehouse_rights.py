@@ -1,11 +1,15 @@
 """
 RC90 WP-01 — deliveries in the field, behind RC90_FIELD_WAREHOUSE_RIGHTS
-(canon reader 20.12 for WP-05 (2); CLAUDE §14/§16: a field role acts with its own
-rights, never with the approver's):
+(canon reader 20.12 for WP-05 (2); orchestrator decision 20.12 on Р186 / Р128 — the list
+is rc90/wp-05 services/deliveries/constants.py::WP01_REQUIRED_GRANTS; CLAUDE §14/§16: a
+field role acts with its own rights, never with the approver's):
 
-  * Шофьор (Driver → driver) dispatches warehouse → project; may NOT accept;
-  * Техник (Technician → LEGACY_TECHNICIAN) accepts a delivery ONLY on a project where
-    they have an active, in-date project_team row; nothing else new;
+  * Шофьор (Driver → driver) dispatches warehouse → project; may NOT accept (Р186);
+  * Техник (Technician → LEGACY_TECHNICIAN) accepts from the warehouse, receives from a
+    supplier on the site (Р128) and brings it himself (dispatch, Р186) — ONLY on a project
+    where they have an active, in-date project_team row (Р28);
+  * Техн. ръководител (SiteManager → site_manager) receives from a supplier on the site —
+    own projects only, like every write of the role;
   * flag off: the catalog is exactly what it was (W0-02 invariant, Р28 matrix).
 
 1. catalog (DB-free): flag off / on, nobody else changes, route gate.
@@ -31,6 +35,14 @@ pytest_plugins = ["tests.warehouse_canonical_conftest"]
 WRITE = "warehouse.write_command"
 DISPATCH = "warehouse.dispatch_to_project"
 ACCEPT = "warehouse.accept_delivery"
+RECEIVE_TP = "warehouse.receive_from_supplier_to_project"
+
+# WP01_REQUIRED_GRANTS of rc90/wp-05 (legacy role → actions), by hand.
+WP05_REQUIRED = {
+    "Driver": {DISPATCH},
+    "Technician": {ACCEPT, RECEIVE_TP, DISPATCH},
+    "SiteManager": {RECEIVE_TP},
+}
 
 
 # ===========================================================================
@@ -45,16 +57,35 @@ def test_flag_off_keeps_the_catalog_exact(monkeypatch, value):
         monkeypatch.setenv(FIELD_WAREHOUSE_FLAG, value)
     assert role_actions("LEGACY_TECHNICIAN") == {"asset_intake.submit"}   # W0-02 invariant
     assert role_actions("driver") == set()
+    assert role_actions("site_manager") == CANONICAL_ROLES["site_manager"]["actions"]
+    assert RECEIVE_TP not in role_actions("site_manager")
     assert not catalog.field_warehouse_rights_on()
 
 
 @pytest.mark.parametrize("value", ["1", "true", "ON", " yes "])
-def test_flag_on_gives_the_driver_dispatch_and_the_technician_accept(monkeypatch, value):
+def test_flag_on_gives_the_field_delivery_rights(monkeypatch, value):
     monkeypatch.setenv(FIELD_WAREHOUSE_FLAG, value)
     assert role_actions("driver") == {WRITE, DISPATCH}
     assert ACCEPT not in role_actions("driver")                          # the driver never accepts
-    assert role_actions("LEGACY_TECHNICIAN") == {"asset_intake.submit", WRITE, ACCEPT}
-    assert DISPATCH not in role_actions("LEGACY_TECHNICIAN")
+    assert RECEIVE_TP not in role_actions("driver")                      # nor receives on the site
+    assert role_actions("LEGACY_TECHNICIAN") == {"asset_intake.submit", WRITE, ACCEPT,
+                                                 RECEIVE_TP, DISPATCH}
+    assert role_actions("site_manager") == CANONICAL_ROLES["site_manager"]["actions"] | {RECEIVE_TP}
+
+
+def test_flag_on_covers_what_wp05_waits_for(monkeypatch):
+    monkeypatch.setenv(FIELD_WAREHOUSE_FLAG, "1")
+    for legacy, needed in WP05_REQUIRED.items():
+        held = role_actions(catalog.LEGACY_ROLE_MAP[legacy])
+        assert needed <= held, legacy
+        assert WRITE in held, legacy                    # the route gate of the commands
+
+
+def test_flag_off_wp05_roles_lack_the_new_actions(monkeypatch):
+    monkeypatch.delenv(FIELD_WAREHOUSE_FLAG, raising=False)
+    assert not WP05_REQUIRED["Driver"] & role_actions("driver")
+    assert not WP05_REQUIRED["Technician"] & role_actions("LEGACY_TECHNICIAN")
+    assert not WP05_REQUIRED["SiteManager"] & role_actions("site_manager")
 
 
 def test_flag_on_changes_no_other_role_and_never_mutates_the_catalog(monkeypatch):
@@ -75,9 +106,13 @@ def test_the_grants_are_warehouse_actions_of_the_catalog_and_hold_no_money():
         assert role_id in CANONICAL_ROLES or role_id in LEGACY_ROLES
         assert grants <= set(catalog.ACTIONS)
         assert all(a.startswith("warehouse.") for a in grants)
-    assert not (FIELD_WAREHOUSE_GRANTS["driver"] & {ACCEPT})
-    assert "LEGACY_TECHNICIAN" in __import__(
+    assert not (FIELD_WAREHOUSE_GRANTS["driver"] & {ACCEPT, RECEIVE_TP})
+    bound = __import__(
         "app.services.warehouse_movements.legacy_gate", fromlist=["x"]).PROJECT_BOUND_ROLES
+    # every role that may accept / receive on a site is project-bound (own projects only)
+    for role_id, grants in FIELD_WAREHOUSE_GRANTS.items():
+        if grants & {ACCEPT, RECEIVE_TP}:
+            assert role_id in bound, role_id
 
 
 @pytest.mark.parametrize("flag,role,allowed", [
@@ -99,23 +134,31 @@ async def test_the_route_gate_follows_the_flag(monkeypatch, flag, role, allowed)
 # 2. the canonical warehouse, all three modes (real Mongo)
 # ===========================================================================
 
-# legacy role, enforce role_id, member of P1?, allowed commands (by hand)
+SM_MEMBER = {"accept", "consume", "write_off_project", "return_to_warehouse"}   # c26e, flag off
+
+# legacy role, enforce role_id, team row on P1 (role_in_project) or None,
+# allowed commands with the flag OFF, allowed with the flag ON (by hand)
 FIELD_ROLES = {
-    "Driver": ("Driver", "driver", False, {"dispatch"}),
-    "Driver-member": ("Driver", "driver", True, {"dispatch"}),
-    # Р27 (write-off from the project, member) is unchanged; accept is new — own project only
-    "Technician-member": ("Technician", "LEGACY_TECHNICIAN", True, {"write_off_project", "accept"}),
-    "Technician-non-member": ("Technician", "LEGACY_TECHNICIAN", False, set()),
+    "Driver": ("Driver", "driver", None, set(), {"dispatch"}),
+    "Driver-member": ("Driver", "driver", "Driver", set(), {"dispatch"}),
+    # Р27 (write-off from the project, member) is unchanged; the three new ones — own project only
+    "Technician-member": ("Technician", "LEGACY_TECHNICIAN", "Technician", {"write_off_project"},
+                          {"write_off_project", "accept", "receive_to_project", "dispatch"}),
+    "Technician-non-member": ("Technician", "LEGACY_TECHNICIAN", None, set(), set()),
+    "SiteManager-member": ("SiteManager", "site_manager", "SiteManager", SM_MEMBER,
+                           SM_MEMBER | {"receive_to_project"}),
+    "SiteManager-non-member": ("SiteManager", "site_manager", None, set(), set()),
 }
 
 
+@pytest.mark.parametrize("flag", ["off", "on"])
 @pytest.mark.parametrize("mode", ["off", "shadow", "enforce"])
 @pytest.mark.parametrize("role", list(FIELD_ROLES))
 @pytest.mark.parametrize("command", [
     "receive", "receive_to_project", "dispatch", "accept", "consume",
     "write_off_warehouse", "write_off_project", "return_to_warehouse", "transfer_w2w"])
 async def test_field_roles_in_the_canonical_warehouse(canonical_mongo_db, allow_always_gate,
-                                                      monkeypatch, mode, role, command):
+                                                      monkeypatch, flag, mode, role, command):
     from app.permissions import service as perm
     from app.services.warehouse_movements.errors import PermissionDeniedError
     from app.services.warehouse_movements.service import CommandService
@@ -126,15 +169,19 @@ async def test_field_roles_in_the_canonical_warehouse(canonical_mongo_db, allow_
         _command, _count, _ctx, _prepare, _real,
     )
 
-    monkeypatch.setenv(FIELD_WAREHOUSE_FLAG, "1")
+    if flag == "on":
+        monkeypatch.setenv(FIELD_WAREHOUSE_FLAG, "1")
+    else:
+        monkeypatch.delenv(FIELD_WAREHOUSE_FLAG, raising=False)
     client, db = canonical_mongo_db
     _patch_dbs(monkeypatch, db)
     await _seed(db)
     run = _Run(client, allow_always_gate, db)
     pending = await _prepare(run)
-    legacy_role, role_id, member, allowed = FIELD_ROLES[role]
-    if member:
-        await _member(db)
+    legacy_role, role_id, team_role, allowed_off, allowed_on = FIELD_ROLES[role]
+    allowed = allowed_on if flag == "on" else allowed_off
+    if team_role:
+        await _member(db, role_in_project=team_role)
     monkeypatch.setattr(perm, "_load_assignments", _loader(_real(role_id)))
     monkeypatch.setenv("PERMISSION_SERVICE_MODE", mode)
     svc = CommandService(client)
