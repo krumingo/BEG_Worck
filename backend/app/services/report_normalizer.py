@@ -98,6 +98,15 @@ async def fetch_normalized_report_lines(
             "overtime_reason": d.get("overtime_reason"),   # Р108: the approver's override
             "report_version": int(d.get("report_version") or 0),   # FIX-PAY-03: approval binding
             "rate_snapshot": d.get("rate_snapshot"),   # Р158: the rates at approval
+            # RC90 WP-03: who filed it, how, and the late / backdated / moved marks (display)
+            "source": d.get("source"),
+            "filed_by": d.get("filed_by"),
+            "filed_by_name": d.get("filed_by_name"),
+            "filed_by_role": d.get("filed_by_role"),
+            "over_8_confirmed": bool(d.get("over_8_confirmed")),
+            "late_request": bool(d.get("late_request")),
+            "backdated": bool(d.get("backdated")),
+            "moved_from_project_id": d.get("moved_from_project_id"),
         })
 
     # ── B) Old-style (structured with employee_id + day_entries) ───

@@ -33,7 +33,19 @@ const STATUS_BADGE = {
   SUBMITTED: { label: "Подаден",  cls: "bg-blue-500/15 text-blue-400 border-blue-500/30" },
   APPROVED:  { label: "Одобрен",  cls: "bg-green-700/30 text-green-300 border-green-600/40", icon: Check },
   REJECTED:  { label: "Отхвърлен", cls: "bg-red-500/15 text-red-400 border-red-500/30" },
+  // RC90 WP-03 (Р61(3)): a technician's / worker's past day waits for the office
+  LATEPENDING: { label: "Закъснял — чака офиса", cls: "bg-amber-500/15 text-amber-400 border-amber-500/30" },
 };
+
+// RC90 WP-03: who filed the line for whom (Р183 „отчетен от техник <име>", Р190 ⚡)
+function filedStamp(r, t) {
+  if (!r || !r.filed_by || r.filed_by === r.worker_id) {
+    return r && r.source === "quick_mgmt" ? t("wp03.stamp.quickMgmt") : null;
+  }
+  if (r.source === "technician" || r.source === "technician_bulk") return t("wp03.stamp.technician", { name: r.filed_by_name || "" });
+  if (r.source === "auto_driver_trips") return t("wp03.stamp.driver");
+  return t("wp03.stamp.office", { name: r.filed_by_name || "" });
+}
 
 const PAYROLL_BADGE = {
   none:           { label: "—",          cls: "text-muted-foreground" },
@@ -207,6 +219,7 @@ export default function AllReportsPage() {
                 <SelectItem value="SUBMITTED">{t("allReports.submitted")}</SelectItem>
                 <SelectItem value="APPROVED">{t("allReports.approved")}</SelectItem>
                 <SelectItem value="REJECTED">{t("allReports.rejected")}</SelectItem>
+                <SelectItem value="LatePending">{t("wp03.latePending")}</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -376,6 +389,16 @@ export default function AllReportsPage() {
                         )}
                         <span className="text-xs truncate max-w-[120px] hover:text-primary transition-colors">{r.worker_name}</span>
                       </div>
+                      {filedStamp(r, t) && (
+                        <div className="text-[9px] text-muted-foreground mt-0.5 truncate max-w-[160px]" data-testid={`filed-stamp-${r.id}`}>{filedStamp(r, t)}</div>
+                      )}
+                      {(r.backdated || r.over_8_confirmed || r.moved_from_project_id) && (
+                        <div className="flex gap-1 mt-0.5">
+                          {r.backdated && <Badge variant="outline" className="text-[8px] px-1 py-0 bg-amber-500/10 text-amber-400 border-amber-500/30">{t("wp03.badge.backdated")}</Badge>}
+                          {r.over_8_confirmed && <Badge variant="outline" className="text-[8px] px-1 py-0">{t("wp03.badge.over8")}</Badge>}
+                          {r.moved_from_project_id && <Badge variant="outline" className="text-[8px] px-1 py-0">{t("wp03.badge.moved")}</Badge>}
+                        </div>
+                      )}
                     </TableCell>
                     <TableCell>
                       {r.site_name ? (
@@ -523,6 +546,29 @@ export default function AllReportsPage() {
                   </div>
                 )}
               </div>
+
+              {/* RC90 WP-03 (Р61(3), В4): the office confirms or refuses a late request, with a reason */}
+              {detail.status === "LATEPENDING" && (
+                <div className="flex items-center gap-2 border-t border-border pt-3" data-testid="late-actions">
+                  <span className="text-xs text-amber-400 flex-1">{t("wp03.lateHint")}</span>
+                  <Button size="sm" className="h-7 text-xs" data-testid="late-confirm-btn" onClick={async () => {
+                    const reason = window.prompt(t("wp03.lateConfirmReason"));
+                    if (!reason) return;
+                    try {
+                      await API.post(`/labor/lines/${detail.id}/confirm-late`, { reason });
+                      toast.success(t("wp03.lateConfirmed")); setDetail(null); fetchData();
+                    } catch (err) { toast.error(err.response?.data?.detail?.message || err.response?.data?.detail || "Грешка"); }
+                  }}>{t("wp03.lateConfirm")}</Button>
+                  <Button size="sm" variant="outline" className="h-7 text-xs text-red-400 border-red-500/30" data-testid="late-reject-btn" onClick={async () => {
+                    const reason = window.prompt(t("wp03.lateRejectReason"));
+                    if (!reason) return;
+                    try {
+                      await API.post(`/labor/lines/${detail.id}/reject-late`, { reason });
+                      toast.success(t("wp03.lateRejected")); setDetail(null); fetchData();
+                    } catch (err) { toast.error(err.response?.data?.detail?.message || err.response?.data?.detail || "Грешка"); }
+                  }}>{t("wp03.lateReject")}</Button>
+                </div>
+              )}
 
               {/* Audit */}
               <div className="grid grid-cols-2 gap-3 text-sm border-t border-border pt-3">
