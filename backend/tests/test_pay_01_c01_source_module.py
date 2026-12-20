@@ -143,11 +143,14 @@ ROUTES = Path(__file__).resolve().parent.parent / "app" / "routes"
 def test_markers_written_by_source_modules():
     sub = (ROUTES / "subcontractors.py").read_text(encoding="utf-8")
     assert '"subcontractor_payment_id": payment["id"]' in sub
-    pr = (ROUTES / "pay_runs.py").read_text(encoding="utf-8")
-    assert '"category": "Заплата"' in pr
+    # RC90 WP-04: the salary row is written by services/salary_payout.py through the Payment
+    # Core and carries pay_run_id (source_module → "pay_run") + the category „Заплата"
+    sp = (ROUTES.parent / "services" / "salary_payout.py").read_text(encoding="utf-8")
+    assert 'CATEGORY = "Заплата"' in sp and '"category": CATEGORY' in sp and '"pay_run_id": run_id' in sp
     hr = (ROUTES / "hr.py").read_text(encoding="utf-8")
     assert '"category": type_label' in hr and 'type_label = "Заем" if is_loan else "Аванс"' in hr
     assert '"category": "Връщане заем"' in hr
+    assert '"advance_id": advance_id' in hr                # RC90 WP-04: source_module → hr_advance
 
 
 # ═══════════════════════════════════════════════════════════ C01A-1: concurrency

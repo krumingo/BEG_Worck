@@ -163,6 +163,9 @@ export default function AdvancesPage() {
     if (!repayDialog) return;
     const amt = parseFloat(repayAmount);
     if (!amt || amt <= 0) { alert("Въведи сума"); return; }
+    // RC90 WP-04 (Р122): more than the remainder is refused (the server says so too) — no silent cap
+    const rem = Number(repayDialog.remaining_amount || 0);
+    if (amt > rem + 0.005) { alert(t("wp04.advance.repayAboveRemaining", { amount: rem.toFixed(2) })); return; }
     const acc = repayAccount || repayDialog.account_id || "";
     try {
       await API.post(`/advances/${repayDialog.id}/repay?amount=${amt}${acc ? `&account_id=${acc}` : ""}`,

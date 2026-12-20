@@ -27,6 +27,10 @@ class EmployeeProfileCreate(BaseModel):
     pay_schedule: str = "Monthly"
     active: bool = True
     start_date: Optional[str] = None
+    # RC90 WP-04: Р120 salary account; FLOW-002 rate change reason / date (rate history)
+    pay_account_id: Optional[str] = None
+    rate_change_reason: Optional[str] = None
+    rate_effective_from: Optional[str] = None
 
 class EmployeeProfileUpdate(BaseModel):
     pay_type: Optional[str] = None
@@ -42,6 +46,10 @@ class EmployeeProfileUpdate(BaseModel):
     pay_schedule: Optional[str] = None
     active: Optional[bool] = None
     start_date: Optional[str] = None
+    # RC90 WP-04: Р120 salary account ("" clears it); FLOW-002 rate change reason / date
+    pay_account_id: Optional[str] = None
+    rate_change_reason: Optional[str] = None
+    rate_effective_from: Optional[str] = None
 
 class AdvanceLoanCreate(BaseModel):
     user_id: Optional[str] = None

@@ -75,7 +75,8 @@ async def create(c, k, wid, amount, status="confirmed"):
 
 async def mark_paid(c, run_id):
     return await c.post("/api/pay-runs/%s/mark-paid" % run_id, headers=headers("admin"),
-                        json={"payment_method": "cash", "payment_reference": "", "payment_note": ""})
+                        json={"payment_method": "cash", "payment_reference": "", "payment_note": "",
+                              "account_id": "acc-lab-cash"})   # RC90 WP-04 / Р120
 
 
 async def pay_week(c, op, k, wid):

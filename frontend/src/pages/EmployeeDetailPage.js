@@ -1,6 +1,7 @@
 import { useEffect, useState, useCallback } from "react";
 import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
+import { useTranslation } from "react-i18next";
 import API from "@/lib/api";
 import { canReadFinance } from "@/lib/financeAccess";
 import { canManageProjects, canReadAllProjects } from "@/lib/screenAccess";
@@ -28,6 +29,7 @@ import {
 } from "lucide-react";
 import ImageCropDialog from "@/components/ImageCropDialog";
 import PayslipDialog from "@/components/PayslipDialog";
+import RateHistoryPanel from "@/components/RateHistoryPanel";   // RC90 WP-04 (FLOW-002)
 import AdminResetPasswordModal from "@/components/AdminResetPasswordModal";
 import { toast } from "sonner";
 import { PENDING_LABEL, dayApproval, hoursByApproval } from "@/lib/calendarPending"; // Р174
@@ -79,6 +81,7 @@ export default function EmployeeDetailPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const { user } = useAuth();
+  const { t } = useTranslation();
   const canEdit = ["Admin", "Owner"].includes(user?.role);
   const defaultTab = searchParams.get("tab") || "calendar";
 
@@ -96,7 +99,9 @@ export default function EmployeeDetailPage() {
 
   // Dossier data (reports, payroll batches, advances, dossier calendar)
   const [dossier, setDossier] = useState(null);
-  const [payslipOpen, setPayslipOpen] = useState(null); // {batchId, workerId}
+  const [payslipOpen, setPayslipOpen] = useState(null); // {slipId} — RC90 WP-04
+  const [payAccounts, setPayAccounts] = useState([]);   // RC90 WP-04 (Р120): salary account choices
+  const [rateRefresh, setRateRefresh] = useState(0);    // RC90 WP-04: reload the rate history
 
   // Edit mode
   const [editMode, setEditMode] = useState(false);
@@ -132,6 +137,8 @@ export default function EmployeeDetailPage() {
         working_days_per_month: p.working_days_per_month || 22,
         standard_hours_per_day: p.standard_hours_per_day || 8,
         active: p.active !== false,
+        pay_account_id: p.pay_account_id || "",      // RC90 WP-04 (Р120)
+        rate_change_reason: "",                       // RC90 WP-04 (FLOW-002)
       });
     } catch (err) { console.error(err); }
     finally { setLoading(false); }
@@ -213,6 +220,13 @@ export default function EmployeeDetailPage() {
   // advances); the Technical Manager gets the file WITHOUT money, own projects only
   // (the backend sends money_hidden); every other role is refused, so the UI does not ask.
   const seesFinance = canReadFinance(user?.role);
+  // RC90 WP-04 (Р120): the salary account choices, loaded when the profile is edited
+  useEffect(() => {
+    if (!editMode || !seesFinance) return;
+    API.get("/finance/accounts")
+      .then(r => setPayAccounts((Array.isArray(r.data) ? r.data : (r.data?.items || [])).filter(a => a.active !== false)))
+      .catch(() => setPayAccounts([]));
+  }, [editMode, seesFinance]);
   const canOpenFile = seesFinance || user?.role === "SiteManager";
   const moneyHidden = !seesFinance || !!dossier?.money_hidden;
   useEffect(() => {
@@ -246,7 +260,7 @@ export default function EmployeeDetailPage() {
       await API.put(`/employees/${userId}/basic`, {
         first_name: editBasic.first_name, last_name: editBasic.last_name, phone: editBasic.phone });
       // Update profile via PUT
-      await API.put(`/employees/${userId}`, {
+      const profRes = await API.put(`/employees/${userId}`, {
         pay_type: editProfile.pay_type,
         position: editProfile.position || null,
         monthly_salary: parseFloat(editProfile.monthly_salary) || null,
@@ -258,7 +272,12 @@ export default function EmployeeDetailPage() {
         working_days_per_month: parseFloat(editProfile.working_days_per_month) || 22,
         standard_hours_per_day: parseFloat(editProfile.standard_hours_per_day) || 8,
         active: editProfile.active,
+        pay_account_id: editProfile.pay_account_id || "",          // RC90 WP-04: "" clears it
+        rate_change_reason: editProfile.rate_change_reason || null,
       });
+      // RC90 WP-04 (FLOW-002): a rate change waits for a second person
+      if (profRes?.data?.rate_change_pending) toast.info(t("wp04.rate.sentForApproval"));
+      setRateRefresh(n => n + 1);
       setEditMode(false);
       setLoading(true);
       fetchData();
@@ -470,6 +489,20 @@ export default function EmployeeDetailPage() {
                 </div>
               )}
 
+              {/* RC90 WP-04: the reason of a rate change (FLOW-002) and the salary account (Р120) */}
+              <div className="space-y-1">
+                <Label className="text-xs">{t("wp04.rate.reasonLabel")}</Label>
+                <Input value={editProfile.rate_change_reason || ""} onChange={e => setEditProfile({...editProfile, rate_change_reason: e.target.value})}
+                  className="bg-background h-8 text-sm" data-testid="rate-change-reason-input" />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">{t("wp04.payAccount.label")}</Label>
+                <select value={editProfile.pay_account_id || ""} onChange={e => setEditProfile({...editProfile, pay_account_id: e.target.value})}
+                  className="bg-background h-8 text-sm w-full rounded-md border border-input px-2" data-testid="pay-account-input">
+                  <option value="">{t("wp04.payAccount.none")}</option>
+                  {payAccounts.map(a => <option key={a.id} value={a.id}>{a.name}{a.type ? ` (${a.type})` : ""}</option>)}
+                </select>
+              </div>
               <div className="space-y-1">
                 <Label className="text-xs">Осигуровки % (работодател)</Label>
                 <Input type="number" step="0.1" value={editProfile.insurance_pct} onChange={e => setEditProfile({...editProfile, insurance_pct: e.target.value})}
@@ -596,6 +629,9 @@ export default function EmployeeDetailPage() {
         </>
         );
       })()}
+
+      {/* RC90 WP-04 (FLOW-002): rate history + the pending change (another person decides) */}
+      {seesFinance && <RateHistoryPanel userId={userId} currentUserId={user?.id} refreshKey={rateRefresh} onChanged={fetchData} />}
 
       {/* Unified Period Controller */}
       <div className="flex items-center gap-3 mb-3 flex-wrap" data-testid="period-controller">
@@ -879,7 +915,7 @@ export default function EmployeeDetailPage() {
         {/* FIX-PERM-01 (Р98): the money tabs are not even mounted for the Technical Manager */}
         {seesFinance && <TabsContent value="payroll-weeks">
           <EmployeePayrollWeeks userId={userId} periodFrom={periodFrom} periodTo={periodTo} onViewSlip={(slipId) => {
-            API.get(`/payment-slips/${slipId}`).then(r => setPayslipOpen({ slip: r.data })).catch(() => {});
+            setPayslipOpen({ slipId });   // RC90 WP-04: the dialog reads /payment-slips/{id} itself
           }} />
         </TabsContent>}
 
@@ -970,8 +1006,7 @@ export default function EmployeeDetailPage() {
       <PayslipDialog
         open={!!payslipOpen}
         onClose={() => setPayslipOpen(null)}
-        batchId={payslipOpen?.batchId}
-        workerId={payslipOpen?.workerId}
+        slipId={payslipOpen?.slipId}
       />
 
       <AdminResetPasswordModal

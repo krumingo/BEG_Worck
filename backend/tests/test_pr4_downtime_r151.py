@@ -221,7 +221,8 @@ def test_batched_or_paid_line_is_locked(monkeypatch, backend):
         assert (await void(c, rec["id"])).status_code == 409
         assert (await classify(c)).status_code == 409
         mp = await c.post("/api/pay-runs/%s/mark-paid" % r.json()["id"], headers=ADMIN,
-                          json={"payment_method": "cash", "payment_reference": "", "payment_note": ""})
+                          json={"payment_method": "cash", "payment_reference": "", "payment_note": "",
+                                "account_id": "acc-lab-cash"})   # RC90 WP-04 / Р120
         assert mp.status_code == 200, mp.text
         assert (await void(c, rec["id"])).status_code == 409
         ln = await line_view()

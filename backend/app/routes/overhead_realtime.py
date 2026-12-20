@@ -13,6 +13,7 @@ from app.deps.modules import require_m4
 from app.services.overhead_realtime import compute_realtime_overhead
 from app.tenancy.data_access import TenantData
 from app.permissions.money_write import require_money_write, require_finance_read
+from app.services import leave_vocabulary                    # RC90 WP-04: one leave/sick dictionary
 
 
 def _tenant(user: dict) -> TenantData:
@@ -21,7 +22,7 @@ def _tenant(user: dict) -> TenantData:
 
 router = APIRouter(tags=["Overhead Realtime"])
 
-VALID_STATUSES = ["working", "sick_paid", "sick_unpaid", "vacation_paid", "vacation_unpaid", "absent_unauthorized", "day_off", "holiday"]
+VALID_STATUSES = list(leave_vocabulary.CODES)   # RC90 WP-04: the codes come from the one dictionary
 
 
 class CalendarEntry(BaseModel):
@@ -43,6 +44,13 @@ class FixedExpensesUpdate(BaseModel):
 
 
 # ── Worker Calendar ────────────────────────────────────────────────
+
+@router.get("/leave-types")
+async def get_leave_types(user: dict = Depends(get_current_user)):
+    """RC90 WP-04: the one leave / sick / absence dictionary (codes, bg/en labels, aliases).
+    Reference data only — no worker or money data, so any signed-in user may read it."""
+    return leave_vocabulary.dictionary()
+
 
 @router.get("/worker-calendar")
 async def get_worker_calendar(
@@ -115,6 +123,7 @@ async def create_calendar_entry(
     user: dict = Depends(get_current_user),
 ):
     tenant = _tenant(user)
+    data.status = leave_vocabulary.canonical(data.status) or data.status   # aliases → code
     if data.status not in VALID_STATUSES:
         raise HTTPException(status_code=400, detail=f"Invalid status. Valid: {VALID_STATUSES}")
 
@@ -160,6 +169,7 @@ async def update_calendar_entry(
     entry = await tenant.worker_calendar.find_one({"id": entry_id, "org_id": user["org_id"]})
     if not entry:
         raise HTTPException(status_code=404, detail="Entry not found")
+    data.status = leave_vocabulary.canonical(data.status) or data.status   # aliases → code
     if data.status not in VALID_STATUSES:
         raise HTTPException(status_code=400, detail="Invalid status")
 
@@ -184,6 +194,7 @@ async def bulk_calendar(
     created = 0
     updated = 0
     for e in data.entries:
+        e.status = leave_vocabulary.canonical(e.status) or e.status
         if e.status not in VALID_STATUSES:
             continue
         existing = await tenant.worker_calendar.find_one(
