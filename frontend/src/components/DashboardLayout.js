@@ -26,6 +26,49 @@ import { Separator } from "@/components/ui/separator";
 import { Sheet, SheetContent, SheetTrigger, SheetClose } from "@/components/ui/sheet";
 import BuildIdentity from "@/components/BuildIdentity";
 
+// RC90 anchors (WP-00): a package writes ONLY between its own BEGIN/END lines (docs/ops/RC90_ANCHORS.md)
+// === RC90 WP-01 IMPORTS BEGIN ===
+// === RC90 WP-01 IMPORTS END ===
+
+// === RC90 WP-02 IMPORTS BEGIN ===
+// === RC90 WP-02 IMPORTS END ===
+
+// === RC90 WP-03 IMPORTS BEGIN ===
+// === RC90 WP-03 IMPORTS END ===
+
+// === RC90 WP-04 IMPORTS BEGIN ===
+// === RC90 WP-04 IMPORTS END ===
+
+// === RC90 WP-05 IMPORTS BEGIN ===
+// === RC90 WP-05 IMPORTS END ===
+
+// === RC90 WP-06 IMPORTS BEGIN ===
+// === RC90 WP-06 IMPORTS END ===
+
+// === RC90 WP-08 IMPORTS BEGIN ===
+// === RC90 WP-08 IMPORTS END ===
+
+// === RC90 WP-10 IMPORTS BEGIN ===
+// === RC90 WP-10 IMPORTS END ===
+
+// === RC90 WP-11 IMPORTS BEGIN ===
+// === RC90 WP-11 IMPORTS END ===
+
+// === RC90 WP-12 IMPORTS BEGIN ===
+// === RC90 WP-12 IMPORTS END ===
+
+// === RC90 WP-13 IMPORTS BEGIN ===
+// === RC90 WP-13 IMPORTS END ===
+
+// === RC90 WP-14 IMPORTS BEGIN ===
+// === RC90 WP-14 IMPORTS END ===
+
+// === RC90 WP-15 IMPORTS BEGIN ===
+// === RC90 WP-15 IMPORTS END ===
+
+// === RC90 WP-16 IMPORTS BEGIN ===
+// === RC90 WP-16 IMPORTS END ===
+
 // ══════════════════════════════════════════════════════════════════
 // GROUPED NAVIGATION STRUCTURE
 // ══════════════════════════════════════════════════════════════════
@@ -123,6 +166,48 @@ const NAV_GROUPS = [
       { to: "/sync-console", icon: Smartphone, labelKey: "nav.syncConsole", ownerAdminOnly: true },
     ],
   },
+  // RC90 anchors (WP-00): a package writes ONLY between its own BEGIN/END lines (docs/ops/RC90_ANCHORS.md)
+  // === RC90 WP-01 NAV BEGIN ===
+  // === RC90 WP-01 NAV END ===
+
+  // === RC90 WP-02 NAV BEGIN ===
+  // === RC90 WP-02 NAV END ===
+
+  // === RC90 WP-03 NAV BEGIN ===
+  // === RC90 WP-03 NAV END ===
+
+  // === RC90 WP-04 NAV BEGIN ===
+  // === RC90 WP-04 NAV END ===
+
+  // === RC90 WP-05 NAV BEGIN ===
+  // === RC90 WP-05 NAV END ===
+
+  // === RC90 WP-06 NAV BEGIN ===
+  // === RC90 WP-06 NAV END ===
+
+  // === RC90 WP-08 NAV BEGIN ===
+  // === RC90 WP-08 NAV END ===
+
+  // === RC90 WP-10 NAV BEGIN ===
+  // === RC90 WP-10 NAV END ===
+
+  // === RC90 WP-11 NAV BEGIN ===
+  // === RC90 WP-11 NAV END ===
+
+  // === RC90 WP-12 NAV BEGIN ===
+  // === RC90 WP-12 NAV END ===
+
+  // === RC90 WP-13 NAV BEGIN ===
+  // === RC90 WP-13 NAV END ===
+
+  // === RC90 WP-14 NAV BEGIN ===
+  // === RC90 WP-14 NAV END ===
+
+  // === RC90 WP-15 NAV BEGIN ===
+  // === RC90 WP-15 NAV END ===
+
+  // === RC90 WP-16 NAV BEGIN ===
+  // === RC90 WP-16 NAV END ===
 ];
 
 const PLATFORM_ADMIN_CHILDREN = [
@@ -161,6 +246,10 @@ const DRIVER_TABS = [
   { to: "/attendance-history", icon: RotateCcw, labelKey: "nav.returns" },
   { to: "/profile", icon: User, labelKey: "nav.profile" },
 ];
+// RC90 anchors (WP-00): a package writes ONLY between its own BEGIN/END lines (docs/ops/RC90_ANCHORS.md)
+// === RC90 WP-01 TABS BEGIN ===
+// === RC90 WP-01 TABS END ===
+
 const ADMIN_TABS = [
   { to: "/", icon: LayoutDashboard, labelKey: "nav.dashboard" },
   { to: "/review-reports", icon: ClipboardList, labelKey: "nav.requests" },

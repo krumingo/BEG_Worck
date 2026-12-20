@@ -393,6 +393,46 @@ api_router.include_router(assets_repairs_router)
 from app.routes.project_schedule import router as project_schedule_router
 api_router.include_router(project_schedule_router)
 
+# RC90 anchors (WP-00): a package writes ONLY between its own BEGIN/END lines (docs/ops/RC90_ANCHORS.md)
+# === RC90 WP-01 ROUTERS BEGIN ===
+# === RC90 WP-01 ROUTERS END ===
+
+# === RC90 WP-03 ROUTERS BEGIN ===
+# === RC90 WP-03 ROUTERS END ===
+
+# === RC90 WP-04 ROUTERS BEGIN ===
+# === RC90 WP-04 ROUTERS END ===
+
+# === RC90 WP-05 ROUTERS BEGIN ===
+# === RC90 WP-05 ROUTERS END ===
+
+# === RC90 WP-07 ROUTERS BEGIN ===
+# === RC90 WP-07 ROUTERS END ===
+
+# === RC90 WP-09 ROUTERS BEGIN ===
+# === RC90 WP-09 ROUTERS END ===
+
+# === RC90 WP-10 ROUTERS BEGIN ===
+# === RC90 WP-10 ROUTERS END ===
+
+# === RC90 WP-11 ROUTERS BEGIN ===
+# === RC90 WP-11 ROUTERS END ===
+
+# === RC90 WP-12 ROUTERS BEGIN ===
+# === RC90 WP-12 ROUTERS END ===
+
+# === RC90 WP-13 ROUTERS BEGIN ===
+# === RC90 WP-13 ROUTERS END ===
+
+# === RC90 WP-14 ROUTERS BEGIN ===
+# === RC90 WP-14 ROUTERS END ===
+
+# === RC90 WP-15 ROUTERS BEGIN ===
+# === RC90 WP-15 ROUTERS END ===
+
+# === RC90 WP-16 ROUTERS BEGIN ===
+# === RC90 WP-16 ROUTERS END ===
+
 # ── App Setup ────────────────────────────────────────────────────
 
 app.include_router(api_router)
@@ -611,6 +651,46 @@ async def startup():
     # exact name and keys); a failure is an ALARM in the log, never a failed start.
     from app.services.invoice_number_uniqueness import ensure_invoice_number_indexes_for_installation
     await ensure_invoice_number_indexes_for_installation(db, _oh01_registry.system_db)
+
+    # RC90 anchors (WP-00): a package writes ONLY between its own BEGIN/END lines (docs/ops/RC90_ANCHORS.md)
+    # === RC90 WP-01 STARTUP BEGIN ===
+    # === RC90 WP-01 STARTUP END ===
+
+    # === RC90 WP-03 STARTUP BEGIN ===
+    # === RC90 WP-03 STARTUP END ===
+
+    # === RC90 WP-04 STARTUP BEGIN ===
+    # === RC90 WP-04 STARTUP END ===
+
+    # === RC90 WP-05 STARTUP BEGIN ===
+    # === RC90 WP-05 STARTUP END ===
+
+    # === RC90 WP-07 STARTUP BEGIN ===
+    # === RC90 WP-07 STARTUP END ===
+
+    # === RC90 WP-09 STARTUP BEGIN ===
+    # === RC90 WP-09 STARTUP END ===
+
+    # === RC90 WP-10 STARTUP BEGIN ===
+    # === RC90 WP-10 STARTUP END ===
+
+    # === RC90 WP-11 STARTUP BEGIN ===
+    # === RC90 WP-11 STARTUP END ===
+
+    # === RC90 WP-12 STARTUP BEGIN ===
+    # === RC90 WP-12 STARTUP END ===
+
+    # === RC90 WP-13 STARTUP BEGIN ===
+    # === RC90 WP-13 STARTUP END ===
+
+    # === RC90 WP-14 STARTUP BEGIN ===
+    # === RC90 WP-14 STARTUP END ===
+
+    # === RC90 WP-15 STARTUP BEGIN ===
+    # === RC90 WP-15 STARTUP END ===
+
+    # === RC90 WP-16 STARTUP BEGIN ===
+    # === RC90 WP-16 STARTUP END ===
 
     # Start background reminder scheduler
     async def reminder_loop():

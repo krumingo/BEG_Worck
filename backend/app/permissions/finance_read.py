@@ -330,6 +330,45 @@ FINANCE_READS: List[FinanceRead] = [
     _E("GET", "/api/warehouse/batches/{batch_id}", MONEY_VALUES_READ, R20_5M, CANON_WAREHOUSE + "; addendum B"),
     _E("GET", "/api/warehouse/items/{item_id}/batches", MONEY_VALUES_READ, R20_5M, CANON_WAREHOUSE + "; addendum B"),
     _E("GET", "/api/warehouse/items/{item_id}/stock-summary", MONEY_VALUES_READ, R20_5M, CANON_WAREHOUSE + "; addendum B"),
+    # RC90 anchors (WP-00): a package writes ONLY between its own BEGIN/END lines (docs/ops/RC90_ANCHORS.md)
+    # === RC90 WP-01 FINANCE_READS BEGIN ===
+    # === RC90 WP-01 FINANCE_READS END ===
+
+    # === RC90 WP-03 FINANCE_READS BEGIN ===
+    # === RC90 WP-03 FINANCE_READS END ===
+
+    # === RC90 WP-04 FINANCE_READS BEGIN ===
+    # === RC90 WP-04 FINANCE_READS END ===
+
+    # === RC90 WP-05 FINANCE_READS BEGIN ===
+    # === RC90 WP-05 FINANCE_READS END ===
+
+    # === RC90 WP-07 FINANCE_READS BEGIN ===
+    # === RC90 WP-07 FINANCE_READS END ===
+
+    # === RC90 WP-09 FINANCE_READS BEGIN ===
+    # === RC90 WP-09 FINANCE_READS END ===
+
+    # === RC90 WP-10 FINANCE_READS BEGIN ===
+    # === RC90 WP-10 FINANCE_READS END ===
+
+    # === RC90 WP-11 FINANCE_READS BEGIN ===
+    # === RC90 WP-11 FINANCE_READS END ===
+
+    # === RC90 WP-12 FINANCE_READS BEGIN ===
+    # === RC90 WP-12 FINANCE_READS END ===
+
+    # === RC90 WP-13 FINANCE_READS BEGIN ===
+    # === RC90 WP-13 FINANCE_READS END ===
+
+    # === RC90 WP-14 FINANCE_READS BEGIN ===
+    # === RC90 WP-14 FINANCE_READS END ===
+
+    # === RC90 WP-15 FINANCE_READS BEGIN ===
+    # === RC90 WP-15 FINANCE_READS END ===
+
+    # === RC90 WP-16 FINANCE_READS BEGIN ===
+    # === RC90 WP-16 FINANCE_READS END ===
 ]
 
 # §5.2 endpoints that carry NO money and stay as they are (rule 3), with the reason.
@@ -340,6 +379,45 @@ NOT_MONEY: Dict[tuple, str] = {
                                      "(app/routes/overhead_realtime.py get_worker_calendar)",
     ("GET", "/api/billing/check-module/{module_code}"): "module entitlement yes/no, used by "
                                      "every screen; no amount",
+    # RC90 anchors (WP-00): a package writes ONLY between its own BEGIN/END lines (docs/ops/RC90_ANCHORS.md)
+    # === RC90 WP-01 NOT_MONEY BEGIN ===
+    # === RC90 WP-01 NOT_MONEY END ===
+
+    # === RC90 WP-03 NOT_MONEY BEGIN ===
+    # === RC90 WP-03 NOT_MONEY END ===
+
+    # === RC90 WP-04 NOT_MONEY BEGIN ===
+    # === RC90 WP-04 NOT_MONEY END ===
+
+    # === RC90 WP-05 NOT_MONEY BEGIN ===
+    # === RC90 WP-05 NOT_MONEY END ===
+
+    # === RC90 WP-07 NOT_MONEY BEGIN ===
+    # === RC90 WP-07 NOT_MONEY END ===
+
+    # === RC90 WP-09 NOT_MONEY BEGIN ===
+    # === RC90 WP-09 NOT_MONEY END ===
+
+    # === RC90 WP-10 NOT_MONEY BEGIN ===
+    # === RC90 WP-10 NOT_MONEY END ===
+
+    # === RC90 WP-11 NOT_MONEY BEGIN ===
+    # === RC90 WP-11 NOT_MONEY END ===
+
+    # === RC90 WP-12 NOT_MONEY BEGIN ===
+    # === RC90 WP-12 NOT_MONEY END ===
+
+    # === RC90 WP-13 NOT_MONEY BEGIN ===
+    # === RC90 WP-13 NOT_MONEY END ===
+
+    # === RC90 WP-14 NOT_MONEY BEGIN ===
+    # === RC90 WP-14 NOT_MONEY END ===
+
+    # === RC90 WP-15 NOT_MONEY BEGIN ===
+    # === RC90 WP-15 NOT_MONEY END ===
+
+    # === RC90 WP-16 NOT_MONEY BEGIN ===
+    # === RC90 WP-16 NOT_MONEY END ===
 }
 
 # SEC-02-B: hits of the audit scanner judged NOT company money (kept, with the reason).

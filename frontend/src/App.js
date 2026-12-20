@@ -109,6 +109,49 @@ import PlatformModulesPage from "@/pages/PlatformModulesPage";
 import PlatformAuditLogPage from "@/pages/PlatformAuditLogPage";
 import PlatformMobileSettingsPage from "@/pages/PlatformMobileSettingsPage";
 
+// RC90 anchors (WP-00): a package writes ONLY between its own BEGIN/END lines (docs/ops/RC90_ANCHORS.md)
+// === RC90 WP-01 IMPORTS BEGIN ===
+// === RC90 WP-01 IMPORTS END ===
+
+// === RC90 WP-02 IMPORTS BEGIN ===
+// === RC90 WP-02 IMPORTS END ===
+
+// === RC90 WP-03 IMPORTS BEGIN ===
+// === RC90 WP-03 IMPORTS END ===
+
+// === RC90 WP-04 IMPORTS BEGIN ===
+// === RC90 WP-04 IMPORTS END ===
+
+// === RC90 WP-05 IMPORTS BEGIN ===
+// === RC90 WP-05 IMPORTS END ===
+
+// === RC90 WP-06 IMPORTS BEGIN ===
+// === RC90 WP-06 IMPORTS END ===
+
+// === RC90 WP-08 IMPORTS BEGIN ===
+// === RC90 WP-08 IMPORTS END ===
+
+// === RC90 WP-10 IMPORTS BEGIN ===
+// === RC90 WP-10 IMPORTS END ===
+
+// === RC90 WP-11 IMPORTS BEGIN ===
+// === RC90 WP-11 IMPORTS END ===
+
+// === RC90 WP-12 IMPORTS BEGIN ===
+// === RC90 WP-12 IMPORTS END ===
+
+// === RC90 WP-13 IMPORTS BEGIN ===
+// === RC90 WP-13 IMPORTS END ===
+
+// === RC90 WP-14 IMPORTS BEGIN ===
+// === RC90 WP-14 IMPORTS END ===
+
+// === RC90 WP-15 IMPORTS BEGIN ===
+// === RC90 WP-15 IMPORTS END ===
+
+// === RC90 WP-16 IMPORTS BEGIN ===
+// === RC90 WP-16 IMPORTS END ===
+
 // ═══════════════════════════════════════════════════════════════════════════
 // COMPANY Routes - Protected by bw_token
 // ═══════════════════════════════════════════════════════════════════════════
@@ -351,6 +394,49 @@ function AppRoutes() {
       <Route path="/ocr-invoices" element={<FinanceRoute><OCRInvoicePage /></FinanceRoute>} />
       <Route path="/users" element={<AdminRoute><UsersPage /></AdminRoute>} />
       <Route path="/settings" element={<AdminRoute><CompanySettingsPage /></AdminRoute>} />
+
+      {/* RC90 anchors (WP-00): a package writes ONLY between its own BEGIN/END lines (docs/ops/RC90_ANCHORS.md) */}
+      {/* === RC90 WP-01 ROUTES BEGIN === */}
+      {/* === RC90 WP-01 ROUTES END === */}
+
+      {/* === RC90 WP-02 ROUTES BEGIN === */}
+      {/* === RC90 WP-02 ROUTES END === */}
+
+      {/* === RC90 WP-03 ROUTES BEGIN === */}
+      {/* === RC90 WP-03 ROUTES END === */}
+
+      {/* === RC90 WP-04 ROUTES BEGIN === */}
+      {/* === RC90 WP-04 ROUTES END === */}
+
+      {/* === RC90 WP-05 ROUTES BEGIN === */}
+      {/* === RC90 WP-05 ROUTES END === */}
+
+      {/* === RC90 WP-06 ROUTES BEGIN === */}
+      {/* === RC90 WP-06 ROUTES END === */}
+
+      {/* === RC90 WP-08 ROUTES BEGIN === */}
+      {/* === RC90 WP-08 ROUTES END === */}
+
+      {/* === RC90 WP-10 ROUTES BEGIN === */}
+      {/* === RC90 WP-10 ROUTES END === */}
+
+      {/* === RC90 WP-11 ROUTES BEGIN === */}
+      {/* === RC90 WP-11 ROUTES END === */}
+
+      {/* === RC90 WP-12 ROUTES BEGIN === */}
+      {/* === RC90 WP-12 ROUTES END === */}
+
+      {/* === RC90 WP-13 ROUTES BEGIN === */}
+      {/* === RC90 WP-13 ROUTES END === */}
+
+      {/* === RC90 WP-14 ROUTES BEGIN === */}
+      {/* === RC90 WP-14 ROUTES END === */}
+
+      {/* === RC90 WP-15 ROUTES BEGIN === */}
+      {/* === RC90 WP-15 ROUTES END === */}
+
+      {/* === RC90 WP-16 ROUTES BEGIN === */}
+      {/* === RC90 WP-16 ROUTES END === */}
       
       {/* Company routes that also require platform admin (hybrid) */}
       <Route path="/plans" element={<CompanyProtectedRoute><PlatformAdminGuard><PlanSelectionPage /></PlatformAdminGuard></CompanyProtectedRoute>} />

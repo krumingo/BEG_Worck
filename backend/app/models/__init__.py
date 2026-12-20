@@ -63,3 +63,43 @@ from app.models.mobile import (
     MOBILE_MODULES, MOBILE_ACTIONS, MOBILE_FIELDS, DEFAULT_MOBILE_CONFIGS,
     MobileSettingsUpdate, MobileViewConfigUpdate, MediaUploadContext, MediaLinkRequest
 )
+
+# RC90 anchors (WP-00): a package writes ONLY between its own BEGIN/END lines (docs/ops/RC90_ANCHORS.md)
+# === RC90 WP-01 BEGIN ===
+# === RC90 WP-01 END ===
+
+# === RC90 WP-03 BEGIN ===
+# === RC90 WP-03 END ===
+
+# === RC90 WP-04 BEGIN ===
+# === RC90 WP-04 END ===
+
+# === RC90 WP-05 BEGIN ===
+# === RC90 WP-05 END ===
+
+# === RC90 WP-07 BEGIN ===
+# === RC90 WP-07 END ===
+
+# === RC90 WP-09 BEGIN ===
+# === RC90 WP-09 END ===
+
+# === RC90 WP-10 BEGIN ===
+# === RC90 WP-10 END ===
+
+# === RC90 WP-11 BEGIN ===
+# === RC90 WP-11 END ===
+
+# === RC90 WP-12 BEGIN ===
+# === RC90 WP-12 END ===
+
+# === RC90 WP-13 BEGIN ===
+# === RC90 WP-13 END ===
+
+# === RC90 WP-14 BEGIN ===
+# === RC90 WP-14 END ===
+
+# === RC90 WP-15 BEGIN ===
+# === RC90 WP-15 END ===
+
+# === RC90 WP-16 BEGIN ===
+# === RC90 WP-16 END ===

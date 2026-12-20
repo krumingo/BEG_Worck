@@ -49,6 +49,48 @@ export const ROUTE_TEMPLATES = [
   "/mobile-settings", "/audit-log", "/my-unsent", "/device-blocked", "/sync-console", "/platform", "/platform/login", "/platform/logout", "/platform/billing",
   "/platform/modules", "/platform/audit-log", "/platform/mobile-settings",
   "/projects/:projectId/schedule", // Е1 „График“ (Р170)
+  // RC90 anchors (WP-00): a package writes ONLY between its own BEGIN/END lines (docs/ops/RC90_ANCHORS.md)
+  // === RC90 WP-01 BEGIN ===
+  // === RC90 WP-01 END ===
+
+  // === RC90 WP-02 BEGIN ===
+  // === RC90 WP-02 END ===
+
+  // === RC90 WP-03 BEGIN ===
+  // === RC90 WP-03 END ===
+
+  // === RC90 WP-04 BEGIN ===
+  // === RC90 WP-04 END ===
+
+  // === RC90 WP-05 BEGIN ===
+  // === RC90 WP-05 END ===
+
+  // === RC90 WP-06 BEGIN ===
+  // === RC90 WP-06 END ===
+
+  // === RC90 WP-08 BEGIN ===
+  // === RC90 WP-08 END ===
+
+  // === RC90 WP-10 BEGIN ===
+  // === RC90 WP-10 END ===
+
+  // === RC90 WP-11 BEGIN ===
+  // === RC90 WP-11 END ===
+
+  // === RC90 WP-12 BEGIN ===
+  // === RC90 WP-12 END ===
+
+  // === RC90 WP-13 BEGIN ===
+  // === RC90 WP-13 END ===
+
+  // === RC90 WP-14 BEGIN ===
+  // === RC90 WP-14 END ===
+
+  // === RC90 WP-15 BEGIN ===
+  // === RC90 WP-15 END ===
+
+  // === RC90 WP-16 BEGIN ===
+  // === RC90 WP-16 END ===
 ];
 const TEMPLATE_SEGMENTS = ROUTE_TEMPLATES.map((t) => t.split("/").filter(Boolean));
 

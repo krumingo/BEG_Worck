@@ -53,6 +53,45 @@ TASKS = [
     r"^test_pr[0-9]+_",                                     # test_pr2_*, test_pr3_*
     r"^test_audit[0-9]*_pr[0-9]+_",                         # test_audit2_pr1_*
     r"^test_lab_r96_",                                      # LAB-R96 (Р100): no _NN_ id
+    # RC90 anchors (WP-00): a package writes ONLY between its own BEGIN/END lines (docs/ops/RC90_ANCHORS.md)
+    # === RC90 WP-01 BEGIN ===
+    # === RC90 WP-01 END ===
+
+    # === RC90 WP-03 BEGIN ===
+    # === RC90 WP-03 END ===
+
+    # === RC90 WP-04 BEGIN ===
+    # === RC90 WP-04 END ===
+
+    # === RC90 WP-05 BEGIN ===
+    # === RC90 WP-05 END ===
+
+    # === RC90 WP-07 BEGIN ===
+    # === RC90 WP-07 END ===
+
+    # === RC90 WP-09 BEGIN ===
+    # === RC90 WP-09 END ===
+
+    # === RC90 WP-10 BEGIN ===
+    # === RC90 WP-10 END ===
+
+    # === RC90 WP-11 BEGIN ===
+    # === RC90 WP-11 END ===
+
+    # === RC90 WP-12 BEGIN ===
+    # === RC90 WP-12 END ===
+
+    # === RC90 WP-13 BEGIN ===
+    # === RC90 WP-13 END ===
+
+    # === RC90 WP-14 BEGIN ===
+    # === RC90 WP-14 END ===
+
+    # === RC90 WP-15 BEGIN ===
+    # === RC90 WP-15 END ===
+
+    # === RC90 WP-16 BEGIN ===
+    # === RC90 WP-16 END ===
 ]
 GATES = list(SPECIFIC) + ["tasks"]
 
