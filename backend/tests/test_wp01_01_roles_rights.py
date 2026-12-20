@@ -152,6 +152,9 @@ def _app(monkeypatch, op, sysdb, mode):
     monkeypatch.setenv(ENV_MODE, "off")
     monkeypatch.setenv("PERMISSION_SERVICE_MODE", mode)
     monkeypatch.setenv("AUTH_EVENT_HMAC_KEY", "wp01-test-only-hmac-key")
+    # test_w0_02_permission_core replaces routes.auth.enforce_limit with a no-op for good
+    # (no restore); the limit is what this file tests, so bind the real one back.
+    monkeypatch.setattr(r_auth, "enforce_limit", deps_modules.enforce_limit)
     for module in (appdb, deps_auth, deps_modules, r_auth, r_settings, r_billing, u_audit):
         monkeypatch.setattr(module, "db", op)
     monkeypatch.setattr(registry, "system_db", sysdb)
