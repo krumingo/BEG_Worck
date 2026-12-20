@@ -398,6 +398,8 @@ api_router.include_router(project_schedule_router)
 # === RC90 WP-01 ROUTERS END ===
 
 # === RC90 WP-03 ROUTERS BEGIN ===
+from app.routes.labor_reports import router as labor_reports_router
+api_router.include_router(labor_reports_router)
 # === RC90 WP-03 ROUTERS END ===
 
 # === RC90 WP-04 ROUTERS BEGIN ===

@@ -638,12 +638,16 @@ def run_harness(mongo_url: str, out_json: Path) -> Dict[str, Any]:
                           for k in ("source", "note", "auto_from_report")}
         fg["auto_events"] = count("audit_events", {"action": "attendance.auto_from_report"})
         fg["setting_events"] = count("audit_events", {"action": "attendance.report_auto_presence_set"})
-        # no presence anywhere → refused even with the setting ON
+        # RC90 WP-03 — В1 (D21 = „да", 20.12.2026): no presence anywhere → with the setting ON
+        # the report creates it on THIS object (was: refused even with the setting ON)
         rq = call("POST", "/api/technician/daily-report", role="requester", json={
             "project_id": P, "entries": [{"smr_type": "Без присъствие", "hours": 1}]})
         fg["no_presence_anywhere_on"] = {"status": rq["status"], "code": rq["error_code"]}
+        fg["no_presence_anywhere_on_rows"] = [(r["project_id"] == P, r.get("source")) for r in att_rows(
+            A["users"]["requester"]["id"], today)]
         call("PUT", "/api/feature-flags", role="owner", json={"module_code": "report_auto_presence", "enabled": False})
-        rq2 = call("POST", "/api/technician/daily-report", role="requester", json={
+        # another person with no presence anywhere (the requester has one now) → refused with OFF
+        rq2 = call("POST", "/api/technician/daily-report", role="accountant", json={
             "project_id": P, "entries": [{"smr_type": "Без присъствие", "hours": 1}]})
         fg["no_presence_anywhere_off"] = {"status": rq2["status"], "code": rq2["error_code"]}
         fg["setting_events_after_off"] = count("audit_events", {"action": "attendance.report_auto_presence_set"})
@@ -732,6 +736,11 @@ def run_harness(mongo_url: str, out_json: Path) -> Dict[str, Any]:
         q(lambda: op_db.projects.insert_one({"id": P4, "org_id": A["tenant_id"], "name": "ST01 A — четвърти",
                                              "code": "ST01-A-004", "status": "Active"}))
         site4 = "/api/technician/site/%s/attendance" % P4
+        # RC90 WP-03: the site list is guarded (role + member of the object + today) — the
+        # technician who removes the worker below works on P4
+        q(lambda: op_db.project_team.insert_one({
+            "id": str(uuid.uuid4()), "org_id": A["tenant_id"], "project_id": P4,
+            "user_id": A["users"]["technician"]["id"], "role_in_project": "Technician", "active": True}))
         w650 = str(uuid.uuid4())
         call("POST", site4, role="owner", json={"date": today, "workers": [{"worker_id": w650, "status": "Present"}]})
         fg["void_save"] = call("POST", site4, role="owner", json={"date": today, "workers": []})["status"]
@@ -1259,7 +1268,8 @@ def test_a_daily_report_crash_or_takeover_never_writes_it_twice(obs):
     assert a["backstop"] == "DuplicateKeyError"
     assert a["online_status"] == 200 and a["online_row_untagged"] is True
     assert a["online_keys"] == ["attendance_warnings", "draft_report_ids", "hours_warnings",
-                                "missing_smr_created", "report_id", "roster_id", "total_hours"]
+                                "late_request", "missing_smr_created", "report_id", "roster_id",
+                                "total_hours"]                    # RC90 WP-03: + late_request
 
 
 @real
@@ -1319,11 +1329,14 @@ def test_a_person_on_two_objects_gets_one_entry_per_object_and_the_hours_are_sum
     assert f["setting_on"] == 200 and f["setting_events"] == 1
     assert f["setting_events_after_off"] == 2                           # on, then off again
     assert f["canon_report_B"] == 200
-    assert f["canon_entries"] == [[False, "offline_sync"], [True, "DailyReportAuto"]]
-    assert f["auto_row"] == {"source": "DailyReportAuto", "note": "Автоматично от отчет", "auto_from_report": True}
+    # RC90 WP-03 — В1 / MASTER_PLAN_90: the presence the report creates is ``source=report``
+    assert f["canon_entries"] == [[False, "offline_sync"], [True, "report"]]
+    assert f["auto_row"] == {"source": "report", "note": "Автоматично от отчет", "auto_from_report": True}
     assert f["auto_events"] == 1
     assert f["canon_total_hours"] == 8 and f["canon_by_project"] == [4, 4]
-    assert f["no_presence_anywhere_on"] == {"status": 400, "code": "PRESENCE_REQUIRED_ON_OBJECT"}
+    # RC90 WP-03 — В1: with the setting ON the report creates the presence on THIS object
+    assert f["no_presence_anywhere_on"] == {"status": 200, "code": None}
+    assert f["no_presence_anywhere_on_rows"] == [[True, "report"]]
     assert f["no_presence_anywhere_off"] == {"status": 400, "code": "PRESENCE_REQUIRED_ON_OBJECT"}
 
 
