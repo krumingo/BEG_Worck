@@ -20,7 +20,7 @@ from app.services.paid_labor import paid_labor_for_projects_v3
 from app.services.payment_state import active_allocations
 from app.deps.auth import (
     get_current_user, require_admin,
-    can_access_project, can_read_project, can_manage_project, get_user_project_ids,
+    can_access_project, can_read_project, can_manage_project, get_user_project_ids, require_team_role_assignable,
 )
 from app.deps.modules import enforce_limit
 from app.permissions.money_write import (check_money_write, require_finance_read, strip_money_for_non_finance)
@@ -862,6 +862,7 @@ async def add_team_member(project_id: str, data: TeamMemberAdd, user: dict = Dep
         raise HTTPException(status_code=403, detail="Insufficient permissions")
     if data.role_in_project not in PROJECT_TEAM_ROLES:
         raise HTTPException(status_code=400, detail=f"Invalid role. Must be: {', '.join(PROJECT_TEAM_ROLES)}")
+    require_team_role_assignable(user, data.role_in_project)  # FLOW-048: only Owner/Admin appoint a SiteManager
     target_user = await tenant.users.find_one({"id": data.user_id, "org_id": user["org_id"]})
     if not target_user:
         raise HTTPException(status_code=404, detail="User not found in organization")
