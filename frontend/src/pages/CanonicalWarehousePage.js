@@ -22,7 +22,7 @@ import { stateLabel } from "@/lib/warehouseLabels";
 import { useAuth } from "@/contexts/AuthContext";
 import {
   allowedCommandActions, canReadWarehouseHistory, canReadWarehouseStock,
-  canReadCentralStock, canReadPriceHistory,
+  canReadCentralStock, canReadPriceHistory, warehouseSubject,
 } from "@/lib/warehouseCanonicalAccess";
 
 // 5C-C19 F-6: each panel names the right it needs; the page shows only the
@@ -637,7 +637,7 @@ export function PriceHistoryPanel({ load = readPriceHistory }) {
 
 export default function CanonicalWarehousePage() {
   const { user } = useAuth();
-  const role = user?.role;
+  const role = warehouseSubject(user);   // RC90 WP-01 (BOT5-08): role, + field rights when on
   const panels = useMemo(() => visiblePanels(role), [role]);
   const allowedActions = useMemo(() => allowedCommandActions(role), [role]);
   const [tab, setTab] = useState(panels[0]?.id ?? "stock");

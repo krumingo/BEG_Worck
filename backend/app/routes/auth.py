@@ -151,6 +151,10 @@ async def get_me(user: dict = Depends(get_current_user)):
     # Include is_platform_admin for frontend tab visibility
     response = {k: v for k, v in user.items() if k != "password_hash"}
     response["is_platform_admin"] = user.get("is_platform_admin", False)
+    # RC90 WP-01 (BOT5-08): whether the field delivery rights are on, so the canonical
+    # warehouse screen shows what the server allows (permissions/catalog.py).
+    from app.permissions.catalog import field_warehouse_rights_on
+    response["field_warehouse_rights"] = field_warehouse_rights_on()
     return response
 
 

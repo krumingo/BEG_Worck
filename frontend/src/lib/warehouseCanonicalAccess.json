@@ -148,5 +148,24 @@
     "admin",
     "owner",
     "site_manager"
-  ]
+  ],
+  "field_warehouse_grants": {
+    "_note": "RC90 WP-01 (BOT5-08): added to role_actions ONLY when the server's RC90_FIELD_WAREHOUSE_RIGHTS is on — GET /auth/me field_warehouse_rights. Copy of catalog.FIELD_WAREHOUSE_GRANTS (screen actions), pinned by backend/tests/test_wp01_03_field_warehouse_mirror.py. Own projects only (Р28) is the server's check.",
+    "flag": "RC90_FIELD_WAREHOUSE_RIGHTS",
+    "role_actions": {
+      "driver": [
+        "warehouse.dispatch_to_project",
+        "warehouse.write_command"
+      ],
+      "LEGACY_TECHNICIAN": [
+        "warehouse.accept_delivery",
+        "warehouse.dispatch_to_project",
+        "warehouse.receive_from_supplier_to_project",
+        "warehouse.write_command"
+      ],
+      "site_manager": [
+        "warehouse.receive_from_supplier_to_project"
+      ]
+    }
+  }
 }
