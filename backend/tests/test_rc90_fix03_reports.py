@@ -230,3 +230,15 @@ def test_08_owner_quick_management_yesterday_with_a_reason_is_checked_at_once(mo
         assert (ln["status"], ln["date"], ln["backdated"], ln["over_8_confirmed"]) == ("APPROVED", YESTERDAY, True, True)
         assert await op.audit_events.count_documents({"action": "labor_line.backdated"}) == 1
     run(monkeypatch, backend, scenario, auto_presence=True)
+
+
+# ═══════════════════════════════════════════════ BOT1-09 — странична дейност без вид
+def test_09_blank_side_activity_type_is_refused_and_a_real_one_is_kept(monkeypatch, backend):
+    async def scenario(c, op):
+        for kind in ("", "   ", None):
+            r = await day_report(c, W0, [e(P, 2, side_activity=True, side_activity_type=kind)])
+            assert r.status_code == 400 and detail(r)["error_code"] == "SIDE_ACTIVITY_TYPE_REQUIRED", r.text
+        assert await lines(op) == []
+        r = await day_report(c, W0, [e(P, 2, side_activity=True, side_activity_type=" помощ  на друг екип ")])
+        assert r.status_code == 201 and r.json()["lines"][0]["side_activity_type"] == "помощ на друг екип", r.text
+    run(monkeypatch, backend, scenario)

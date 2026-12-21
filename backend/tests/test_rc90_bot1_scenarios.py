@@ -158,7 +158,6 @@ def test_s1_side_activity_6_plus_2_equals_8_with_no_double_count(monkeypatch, ba
     run(monkeypatch, backend, scenario)
 
 
-@pytest.mark.xfail(strict=True, reason="BOT1-09 FLOW-014: странична дейност без вид/класификация се приема")
 def test_s1_side_activity_needs_a_classification(monkeypatch, backend):
     """FLOW-014 §Странична работа: „Всяка странична дейност получава собствено време, място,
     причина и класификация“ — без вид (класификация) редът не се приема."""

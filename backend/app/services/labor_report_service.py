@@ -928,6 +928,7 @@ SYSTEM_ACTIVITIES = ({"code": "RC90-MGMT", "name": ACTIVITY_MANAGEMENT},
 OVER_8 = 8.0
 ERR_OVER_8 = "OVER_8_CONFIRM_REQUIRED"
 ERR_DAY_LIMIT = "DAY_HOURS_LIMIT"
+ERR_SIDE_TYPE = "SIDE_ACTIVITY_TYPE_REQUIRED"
 ERR_LATE = "LATE_PENDING_OFFICE"
 R190_REASON = "Р190: ⚡ „Управление“ на собственика — записва се направо като проверен"
 LATE_CONFIRM_ROLES = BACKDATE_ROLES
@@ -1117,7 +1118,11 @@ def _clean_entry(e: dict) -> dict:
         raise HTTPException(status_code=400, detail="Часовете трябва да са между 0 и 24.")
     extra = {}
     if e.get("side_activity"):                                   # FLOW-014 странична дейност
-        extra.update({"side_activity": True, "side_activity_type": e.get("side_activity_type") or ""})
+        kind = re.sub(r"\s+", " ", str(e.get("side_activity_type") or "").strip())
+        if not kind:                                             # „време, място, причина и класификация"
+            raise HTTPException(status_code=400, detail={
+                "error_code": ERR_SIDE_TYPE, "message": "Страничната дейност иска вид (класификация)."})
+        extra.update({"side_activity": True, "side_activity_type": kind})
     if e.get("file_ids"):                                        # снимки към реда (File Registry)
         extra["file_ids"] = [str(f) for f in e["file_ids"] if f]
     for k in ("delivery_ids", "driver_split"):
