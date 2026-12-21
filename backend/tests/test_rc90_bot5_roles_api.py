@@ -102,8 +102,6 @@ KNOWN_MONEY = {
 }
 KNOWN_MONEY.update({("/api/projects/prj-a", r): "BOT5-01" for r in FIELD})
 KNOWN_MONEY.update({("/api/work-sessions/my-today", r): "BOT5-02" for r in FIELD})
-KNOWN_MONEY.update({("/api/employees/{me}", r): "BOT5-03" for r in FIELD})
-KNOWN_MONEY.update({("/api/employees/{me}/dashboard", r): "BOT5-03" for r in FIELD})
 KNOWN_MONEY.update({(p, "Technician"): "BOT5-04" for p in ("/api/advances", "/api/payslips", "/api/payment-slips")})
 
 

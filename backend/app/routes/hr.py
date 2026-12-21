@@ -14,7 +14,8 @@ from app.services.legacy_payslips import legacy_payslips, legacy_payslip_one
 from app.deps.auth import get_current_user
 from app.permissions.money_write import require_finance_read
 from app.permissions.people_read import (
-    people_view, VIEW_NO_MONEY, employee_row_no_money, dashboard_no_money, calendar_no_money,
+    people_view, VIEW_FULL, VIEW_NO_MONEY, employee_no_money, employee_row_no_money, dashboard_no_money,
+    calendar_no_money,
 )
 from app.permissions.money_input import MoneyWrite, money_value  # FIX-ADV-01, FIX-PAY-01
 from app.deps.modules import require_m4
@@ -76,8 +77,8 @@ async def list_employees(request: Request, user: dict = Depends(require_m4)):
 
 
 @router.get("/employees/{user_id}")
-async def get_employee(user_id: str, user: dict = Depends(require_m4)):
-    # Technicians can view own profile
+async def get_employee(user_id: str, request: Request, user: dict = Depends(require_m4)):
+    # Own record or a finance role; a field role's own record is without money (Р182, BOT5-03)
     tenant = _tenant(user)
     if user["id"] != user_id and not payroll_permission(user):
         raise HTTPException(status_code=403, detail="Insufficient permissions")
@@ -93,6 +94,8 @@ async def get_employee(user_id: str, user: dict = Depends(require_m4)):
         {"org_id": user["org_id"], "user_id": user_id},
         {"_id": 0}
     )
+    if await people_view(request, user, subject_id=user_id) != VIEW_FULL:
+        return employee_no_money(target, profile)
     return {**target, "profile": profile}
 
 
@@ -752,7 +755,8 @@ async def get_employee_dashboard(user_id: str, request: Request, user: dict = De
     """Comprehensive employee detail with attendance, projects, hours"""
     tenant = _tenant(user)
     org_id = user["org_id"]
-    # FIX-PERM-01 (Р98): own record / finance roles — as before; SiteManager — no money.
+    # FIX-PERM-01 (Р98): own record / finance roles — as before; SiteManager — no money;
+    # a field role's own record — no money either (Р182, BOT5-03).
     view = await people_view(request, user, subject_id=user_id)
     if view is None:
         raise HTTPException(status_code=403, detail="Insufficient permissions")
@@ -925,7 +929,8 @@ async def get_employee_calendar(user_id: str, request: Request, month: str = Non
     """Get calendar data for employee (attendance + work reports by day)"""
     tenant = _tenant(user)
     org_id = user["org_id"]
-    # FIX-PERM-01 (Р98): own record / finance roles — as before; SiteManager — no pay status.
+    # FIX-PERM-01 (Р98): own record / finance roles — as before; SiteManager and a field
+    # role's own record (Р182, BOT5-03) — no pay status.
     view = await people_view(request, user, subject_id=user_id)
     if view is None:
         raise HTTPException(status_code=403, detail="Insufficient permissions")
