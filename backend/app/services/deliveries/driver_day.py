@@ -21,7 +21,7 @@ from __future__ import annotations
 import math
 from typing import Any, Dict, List, Optional
 
-from app.services.deliveries.common import err
+from app.services.deliveries.common import err, user_name
 from app.services.deliveries.constants import DRIVER_ACTIVITY
 
 HALF_HOUR_MIN = 30
@@ -138,4 +138,71 @@ async def create_driver_day_report(driver: Dict[str, Any], date: str,
     out = dict(out or {})
     out.setdefault("lines", [])
     out["impl"] = impl
+    return out
+
+
+# ═══════════════════════════════════════════════════════════════════ the day close
+SOURCE_DRIVER = "auto_driver_trips"          # labor_report_service.SOURCE_DRIVER (WP-03)
+
+
+async def _driver_lines(tenant, driver_id: str, date: str) -> List[Dict[str, Any]]:
+    """The live lines the trips of the day already made (voided ones are hidden)."""
+    return await tenant.employee_daily_reports.find(
+        {"worker_id": driver_id, "date": date, "source": SOURCE_DRIVER},
+        {"_id": 0}).to_list(200)
+
+
+async def close_day(tenant, driver: Dict[str, Any], date: str, new: List[Dict[str, Any]],
+                    closed: List[Dict[str, Any]], *, over_8_confirmed: bool,
+                    idempotency_key: str, actor: Dict[str, Any]) -> Dict[str, Any]:
+    """Hands the trips that are not reported yet to WP-03; ``closed`` are the trips of an
+    earlier close of the same day (BOT2-07: an urgent run after „🏁").
+
+    * The new hours are the rounded WHOLE day minus what the earlier close reported, so
+      the day is right however many times it is closed (Р198).
+    * A project that has a line of this driver from the earlier close gets the hours
+      added to it (one line per person, day, project and activity — FLOW-014); a new
+      project gets a new line. An approved or paid line is the office's → 409.
+    * A repeat after a failure adds nothing twice: the line remembers its trips.
+
+    Everything that can be refused is refused before the first write."""
+    from app.services import labor_report_service as lab
+    total = day_total_hours(new + closed)
+    fresh = round(total - day_total_hours(closed), 2)
+    deliveries = to_wp03_deliveries(new)
+    split = split_hours_equally(fresh, [d["project_id"] for d in deliveries])
+    lines = {ln["project_id"]: ln for ln in await _driver_lines(tenant, driver["id"], date)}
+    add, rest = [], []
+    for pid, hours in split.items():
+        ids = sorted({d["delivery_id"] for d in deliveries if d["project_id"] == pid})
+        line = lines.get(pid)
+        if line is None:
+            rest += [d for d in deliveries if d["project_id"] == pid]
+        elif hours > 0 and not set(ids) <= set(line.get("delivery_ids") or []):
+            if line.get("status") not in ("Draft", "Submitted"):
+                raise err(409, "DAY_LINE_APPROVED", "Часовете за този обект за днес вече са "
+                          "прегледани — кажи на офиса да ги коригира", project_id=pid)
+            lab.check_not_paid(line)
+            add.append((line, hours, ids))
+    over_8 = False
+    if add:
+        over_8 = await lab.check_over_8(tenant, driver["org_id"], driver["id"],
+                                        user_name(driver), date, fresh, over_8_confirmed)
+    out: Dict[str, Any] = {"lines": [], "date": date, "impl": "wp03", "late_request": False}
+    if rest and (fresh > 0 or not closed):
+        out = await create_driver_day_report(
+            driver, date, rest,
+            total_hours=round(sum(h for p, h in split.items() if p not in lines), 2),
+            over_8_confirmed=over_8_confirmed, idempotency_key=idempotency_key, actor=actor)
+    for line, hours, ids in add:
+        changes = {"hours": round(float(line.get("hours") or 0) + hours, 2),
+                   "delivery_ids": list(line.get("delivery_ids") or []) + ids}
+        if over_8:
+            changes["over_8_confirmed"] = True
+        await lab.update_line(actor, line, changes, reason="Още курсове след приключен ден")
+    if out.get("impl") != "stub":
+        rows = await _driver_lines(tenant, driver["id"], date)
+        out.update(lines=rows, split={r["project_id"]: float(r.get("hours") or 0)
+                                      for r in rows},
+                   total_hours=round(sum(float(r.get("hours") or 0) for r in rows), 2))
     return out

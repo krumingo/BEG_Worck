@@ -128,6 +128,7 @@ async def create_material_request(data: dict, request: Request,
     number and status "wait" at once — never a draft; Technician / Worker /
     SiteManager of the project, Owner / Admin. Idempotency-Key required."""
     tenant = _tenant(user)
+    wp05.check_body(data)                               # BOT2-12: 422, never 500
     await wp05_rq.precheck_create(tenant, user, data)   # 403/404 before 428
     op = wp05.KeyedOp(tenant, user, "material_request.create",
                       request.headers.get("Idempotency-Key"))
@@ -206,6 +207,13 @@ async def material_requests_overview(user: dict = Depends(require_m2)):
                                                     key=lambda x: x["project_code"] or "")}
 
 
+@router.get("/items")
+async def list_items(q: str = "", limit: int = 20, user: dict = Depends(require_m2)):
+    """RC90 (BOT2-01, Р186 / FLOW-032): the articles of the nomenclature the office picks
+    from when it approves a field request; Owner / Admin. ``q`` — words of the name."""
+    return await wp05_rq.search_items(_tenant(user), user, q, limit)
+
+
 @router.get("/material-requests/{req_id}")
 async def get_material_request(req_id: str, user: dict = Depends(require_m2)):
     tenant = _tenant(user)
@@ -247,6 +255,7 @@ async def update_material_request(req_id: str, data: dict, request: Request,
     """RC90 WP-05 (FLOW-020): PUT no longer changes the status."""
     tenant = _tenant(user)
     await _visible_request(tenant, user, req_id)
+    wp05.check_body(data)
     op = wp05.KeyedOp(tenant, user, "material_request.update",
                       request.headers.get("Idempotency-Key"))
     return await op.run({"id": req_id, "body": data},
@@ -275,6 +284,7 @@ async def _visible_request(tenant, user: dict, req_id: str) -> dict:
 async def _decision(request: Request, user: dict, action: str, payload: dict, fn):
     tenant = _tenant(user)
     await _visible_request(tenant, user, payload["id"])
+    wp05.check_body(payload.get("body") or {})
     op = wp05.KeyedOp(tenant, user, action, request.headers.get("Idempotency-Key"))
     return await op.run(payload, lambda: fn(tenant, op))
 
@@ -327,21 +337,9 @@ async def accept_material_request(req_id: str, data: dict, request: Request,
     """RC90 WP-05 (Р180): acceptance of the lines the technician brought himself
     (delivery_mode technician_self). Trip deliveries are accepted on
     ``POST /deliveries/{id}/stops/{project_id}/accept``."""
-    async def run(tenant, op):
-        req = await wp05_rq.get_request(tenant, req_id)
-        await wp05_rq.require_acceptor(tenant, user, req["project_id"])
-        if req.get("delivery_mode") != "technician_self":
-            raise HTTPException(status_code=409, detail={
-                "error_code": "ACCEPT_ON_TRIP",
-                "message": "Доставката с курс се приема от курса"})
-        note = (data.get("note") or "").strip() or None
-        req = await wp05_rq.accept_lines(
-            tenant, user, req, data.get("lines") or [], op=op, delivery_id=None, note=note,
-            file_ids=[f for f in data.get("file_ids") or [] if isinstance(f, str) and f],
-            request=request, endpoint="POST /material-requests/{id}/accept")
-        return wp05_rq.present(req)
     return await _decision(request, user, "material_request.accept",
-                           {"id": req_id, "body": data}, run)
+                           {"id": req_id, "body": data},
+                           lambda t, op: wp05_rq.accept_self(t, user, req_id, data, op, request))
 
 
 @router.delete("/material-requests/{req_id}")

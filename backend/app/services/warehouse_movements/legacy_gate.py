@@ -208,6 +208,37 @@ def catalog_legacy_check(action: str):
     return _check
 
 
+# ───────────── RC90 BOT2-09 — the driver moves stock only with his trip (Р186, Р188) ─────────────
+TRIP_ONLY_ROLES = frozenset({"driver"})
+TRIP_ONLY_REASON = "R186_DRIVER_ONLY_WITH_TRIP"
+
+
+async def refuse_trip_only_role(ctx, action: CanonicalAction, *, load_assignments=None,
+                                now: Optional[datetime] = None) -> None:
+    """The open movement route is not for the driver: his right to dispatch
+    (``FIELD_WAREHOUSE_GRANTS``) is used by „🚚 Натоварено — тръгвам" alone, where the
+    article, the quantity and the project come from an approved request in his trip
+    (``services/deliveries/warehouse_bridge``). A person who also holds a warehouse role
+    keeps it. Called by the route, not by the command service the trip uses."""
+    from app.permissions.catalog import role_actions
+    permission = permission_action_for(action)
+    if getattr(ctx, "mode", None) == "enforce":
+        from app.permissions import service as perm
+        from app.services.warehouse_movements.write_off_policy import _active_assignments
+        active = _active_assignments(
+            await (load_assignments or perm._load_assignments)(ctx.user_id, ctx.tenant_id),
+            now or datetime.now(timezone.utc))
+        granting = {a.get("role_id") for a in active
+                    if permission in (set(a.get("permissions") or [])
+                                      or role_actions(a.get("role_id") or ""))}
+    else:
+        granting = {legacy_role_id(getattr(ctx, "user", None))}
+    if granting and granting <= TRIP_ONLY_ROLES:
+        raise PermissionDeniedError(
+            "Р186: a driver dispatches only with a trip of an approved request",
+            context={"action": action.value, "reason_code": TRIP_ONLY_REASON})
+
+
 # ───────────── 5C-C26f — F-16: canonical READS through the same gate ─────────────
 
 async def legacy_read_roles(ctx, *, permission: str) -> set:
