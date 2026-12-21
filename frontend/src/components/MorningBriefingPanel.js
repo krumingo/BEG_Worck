@@ -6,6 +6,8 @@ import { money } from "@/lib/i18nUtils";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 import API from "@/lib/api";
+import { useAuth } from "@/contexts/AuthContext";
+import { alarmScreen, LEVEL_LOOK, levelOf, LEVELS } from "@/lib/alarms";
 import { Badge } from "@/components/ui/badge";
 import {
   AlertCircle, AlertTriangle, DollarSign, FileX, Loader2,
@@ -21,6 +23,7 @@ const SEV = {
 export default function MorningBriefingPanel() {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const { user } = useAuth();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
 
@@ -31,7 +34,8 @@ export default function MorningBriefingPanel() {
   if (loading) return <div className="rounded-xl border border-border bg-card p-4 flex items-center justify-center"><Loader2 className="w-5 h-5 animate-spin" /></div>;
   if (!data) return null;
 
-  const hasContent = data.top_risks?.length > 0 || data.payments?.length > 0 || data.missing_reports?.length > 0 || data.summary?.critical_alarms > 0;
+  const hasContent = data.top_risks?.length > 0 || data.payments?.length > 0 || data.missing_reports?.length > 0 || data.open_alarms?.open_count > 0;
+  const alarms = data.open_alarms || { open_count: 0, by_level: {}, items: [] };
 
   return (
     <div className="rounded-xl border border-border bg-card p-5 mb-6" data-testid="morning-briefing-panel">
@@ -44,10 +48,11 @@ export default function MorningBriefingPanel() {
           <h2 className="text-sm font-bold">{t("dashboard.morningBriefing.title")}</h2>
           <p className="text-xs text-muted-foreground">{data.headline}</p>
         </div>
-        {data.summary && (
-          <div className="flex gap-2">
-            {data.summary.critical_alarms > 0 && <Badge className="bg-red-500/20 text-red-400 border-red-500/30 text-[10px]">{data.summary.critical_alarms} critical</Badge>}
-            {data.summary.warning_alarms > 0 && <Badge className="bg-amber-500/20 text-amber-400 border-amber-500/30 text-[10px]">{data.summary.warning_alarms} warning</Badge>}
+        {alarms.open_count > 0 && (
+          <div className="flex flex-wrap justify-end gap-1.5" data-testid="briefing-levels">
+            {LEVELS.filter((l) => alarms.by_level?.[l] > 0).map((l) => (
+              <span key={l} className={`rounded-full border px-2 py-0.5 text-xs font-semibold ${LEVEL_LOOK[l].box} ${LEVEL_LOOK[l].color}`}>{alarms.by_level[l]} {t(`wp16.level.${l}`)}</span>
+            ))}
           </div>
         )}
       </div>
@@ -57,7 +62,27 @@ export default function MorningBriefingPanel() {
           <CheckCircle2 className="w-4 h-4" />
           {t("dashboard.morningBriefing.allClear")}
         </div>
-      ) : (
+      ) : (<>
+        {alarms.open_count > 0 && (
+          <div className="mb-4" data-testid="briefing-alarms">
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <p className="text-xs font-semibold text-muted-foreground">{t("wp16.brief.open", { n: alarms.open_count })}</p>
+              <button type="button" onClick={() => navigate(alarmScreen(user?.role))} className="flex items-center text-xs text-primary hover:underline" data-testid="briefing-all-alarms">{t("wp16.bell.all")}<ChevronRight className="h-3.5 w-3.5" aria-hidden /></button>
+            </div>
+            <div className="space-y-1.5">
+              {alarms.items.map((a) => {
+                const { icon: Icon, color, box } = LEVEL_LOOK[levelOf(a.severity)];
+                return (
+                  <button key={a.id} type="button" onClick={() => navigate(alarmScreen(user?.role, a.id))} data-testid={`briefing-alarm-${a.id}`}
+                    className={`flex w-full items-start gap-2 rounded-lg border p-2.5 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-ring ${box}`}>
+                    <Icon className={`mt-0.5 h-4 w-4 shrink-0 ${color}`} aria-hidden />
+                    <span className="line-clamp-2 text-sm text-foreground">{a.message}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           {/* Risks */}
           {data.top_risks?.length > 0 && (
@@ -122,7 +147,7 @@ export default function MorningBriefingPanel() {
             </div>
           )}
         </div>
-      )}
+      </>)}
     </div>
   );
 }

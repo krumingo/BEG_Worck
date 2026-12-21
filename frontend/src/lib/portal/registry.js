@@ -15,7 +15,7 @@
  * Nothing here grants access; the server decides.
  */
 import {
-  BarChart3, Building2, CalendarX, ClipboardCheck, ClipboardPen, Clock, HardHat, LayoutDashboard,
+  AlertTriangle, BarChart3, Building2, CalendarX, ClipboardCheck, ClipboardPen, Clock, HardHat, LayoutDashboard,
   Package, Receipt, Truck, Users, Wrench, Zap, ClipboardList, Route as RouteIcon, Wallet
 } from "lucide-react";
 import { ROUTE_TEMPLATES } from "@/lib/analytics";
@@ -104,7 +104,9 @@ const WP08_TILES = [
 // === RC90 WP-08 PORTAL END ===
 
 // === RC90 WP-16 PORTAL BEGIN ===
-const WP16_TILES = [];
+const WP16_TILES = [
+  { to: "/portal/problem", icon: AlertTriangle, labelKey: "wp16.tile", roles: ["worker", "technician", "driver", "manager"] },
+];
 // === RC90 WP-16 PORTAL END ===
 
 export const PORTAL_TILES = Object.freeze([...WP02_TILES, ...WP06_TILES, ...WP08_TILES, ...WP16_TILES]);

@@ -407,6 +407,8 @@ FINANCE_READS: List[FinanceRead] = [
     # === RC90 WP-15 FINANCE_READS END ===
 
     # === RC90 WP-16 FINANCE_READS BEGIN ===
+    _E("PUT", "/api/alarms/{event_id}/ignore", MONEY_VALUES_READ, R20_5M, CANON_B + "; FG-111"),
+    _E("PUT", "/api/alarms/{event_id}/reopen", MONEY_VALUES_READ, R20_5M, CANON_B + "; FG-111"),
     # === RC90 WP-16 FINANCE_READS END ===
 ]
 
@@ -483,6 +485,8 @@ NOT_MONEY: Dict[tuple, str] = {
     # === RC90 WP-15 NOT_MONEY END ===
 
     # === RC90 WP-16 NOT_MONEY BEGIN ===
+    ("GET", "/api/field-problems/sites"): "id, name, code and address of the caller's own objects, "
+                                          "no amount (app/services/field_problem.py my_sites)",
     # === RC90 WP-16 NOT_MONEY END ===
 }
 
