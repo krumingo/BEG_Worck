@@ -26,8 +26,9 @@ Context-based rules:
   [unknown]   -> DENY (safe default)
 
 BOT6-03 (Р200 В8, R20): a photo of a receipt / an invoice shows its sum, so it is read only
-by whoever uploaded it and by a finance role (MEDIA_FINANCE_ROLES), even when the file is
-also linked to the project, a report or a delivery. See registry.with_money.
+by whoever uploaded it, by the buyer of that very receipt (fix-10b: also when the office
+photographed it for them) and by a finance role (MEDIA_FINANCE_ROLES), even when the file is
+also linked to the project, a report or a delivery. See sees_money_file, registry.with_money.
 
 RC90 WP-10: a file may have several links (``relations[]`` on ``media_files``); a
 non-admin reads it when ANY active link allows it, or when they uploaded it (also as a
@@ -214,6 +215,16 @@ async def check_context_access(user: dict, context_type: str, context_id: str) -
         return False, f"Unknown context type: {context_type}"
 
 
+def sees_money_file(user: dict, media: dict) -> bool:
+    """Who reads the photo of a receipt / an invoice — the one rule for the card, the bytes,
+    the lists and the gallery. ``media`` comes from ``registry.with_money``. The buyer only
+    reads: re-labelling and archiving stay with the uploader and the office."""
+    from app.services.media import registry as media_registry
+    return (user.get("role") in MEDIA_FINANCE_ROLES
+            or user.get("id") in media_registry.uploaders(media)
+            or user.get("id") in media["_buyers"])
+
+
 async def check_media_access(user: dict, media: dict, action: str = "meta") -> tuple:
     """
     Check if user can access a media item.
@@ -269,9 +280,9 @@ async def check_media_access(user: dict, media: dict, action: str = "meta") -> t
     if "_money" not in media:
         media = (await media_registry.with_money(_tenant(user), [media]))[0]
     if media["_money"]:
-        if user.get("role") in MEDIA_FINANCE_ROLES:
+        if sees_money_file(user, media):
             return True, None
-        return False, "Receipt / invoice file: only its uploader or a finance role"
+        return False, "Receipt / invoice file: only its uploader, its buyer or a finance role"
 
     # Rule 4c/4d (RC90 WP-10): any active link the user can reach
     relations = media_registry.active_relations(media)
