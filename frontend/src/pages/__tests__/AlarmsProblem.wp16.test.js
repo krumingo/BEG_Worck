@@ -199,7 +199,8 @@ describe("/alarms/rules", () => {
   const rule = (over = {}) => ({ id: "r-oil", type: "oil", name: "Смяна на масло", severity: "warning", is_active: true,
     notify_roles: ["Owner"], assign_to: "Owner", due_hours: null, condition: { metric: "km_to_oil", operator: "<", threshold: 1000 }, ...over });
   beforeEach(() => {
-    answers["/alarm-rules"] = { items: [rule(), rule({ id: "r-p", type: "field_problem", name: "Проблем от обекта", condition: {} })],
+    answers["/alarm-rules"] = { items: [rule(), rule({ id: "r-p", type: "field_problem", name: "Проблем от обекта", condition: {} }),
+      rule({ id: "r-c", type: "cash_negative", name: "Каса на минус", condition: {} })],
       levels: [], roles: ["Owner", "Admin", "SiteManager"], assign_roles: ["SiteManager", "Owner", "Admin"],
       due_by_level: { info: 168, warning: 72, problem: 24, critical: 8, blocking: 4 }, limits: { oil: [0, 1000], field_problem: null } };
   });
@@ -237,6 +238,10 @@ describe("/alarms/rules", () => {
     expect(await screen.findByTestId("rules-message")).toHaveTextContent("изключено");
     expect(screen.queryByTestId("rule-toggle-field_problem")).toBeNull();
     expect(screen.getByTestId("rule-always")).toBeInTheDocument();
+    // Р206: „каса на минус“ has no threshold, only level, who gets it, who answers and the term
+    expect(screen.getByTestId("rule-cash_negative")).toHaveTextContent("Салдото на каса е под нула");
+    fireEvent.click(screen.getByTestId("rule-edit-cash_negative"));
+    expect(screen.queryByTestId("rule-threshold")).toBeNull();
   });
 
   test("ruleBody", () => {

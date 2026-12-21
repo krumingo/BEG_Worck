@@ -283,11 +283,32 @@ def _legacy_or_key(e: Dict[str, Any]) -> str:
 
 
 async def _close(tenant, e: Dict[str, Any], now: str, note: str) -> int:
-    res = await tenant.alarm_events.update_one(
-        {"id": e["id"], "status": {"$in": list(ar.OPEN_STATUSES)}},
-        {"$set": {"status": ar.RESOLVED, "resolved_at": now, "resolved_by": "auto", "resolve_notes": note},
-         "$unset": {"open_key": ""}})
-    return res.modified_count
+    async def work(session):
+        kw = {"session": session} if session is not None else {}
+        res = await tenant.alarm_events.update_one(
+            {"id": e["id"], "status": {"$in": list(ar.OPEN_STATUSES)}},
+            {"$set": {"status": ar.RESOLVED, "resolved_at": now, "resolved_by": "auto", "resolve_notes": note},
+             "$unset": {"open_key": ""}}, **kw)
+        if res.modified_count and e.get("type") == ar.CASH:
+            await _audit_closed(tenant, e, note, session)
+        return res.modified_count
+    if e.get("type") != ar.CASH:
+        return await work(None)
+    from app.services import auth_tx
+    return await auth_tx.run_in_transaction(db, work)
+
+
+async def _audit_closed(tenant, e: Dict[str, Any], note: str, session) -> None:
+    """Р206: the end of „каса на минус“ stays in the audit log, written by the program itself."""
+    from app.audit.envelope import ACTOR_SYSTEM, RETENTION_R1_CRITICAL_BUSINESS, build_event
+    from app.audit.store import record_event
+    await record_event(db, build_event(
+        tenant_id=tenant.org_id, actor_type=ACTOR_SYSTEM, actor_id="alarm_engine", action="alarm.auto_resolved",
+        source_flow="FLOW-026", retention_class=RETENTION_R1_CRITICAL_BUSINESS, entity_type="alarm_event",
+        entity_id=e["id"], reason=note, source_channel="job",
+        structured_diff={"before": {"status": e["status"]}, "after": {"status": ar.RESOLVED},
+                         "type": e["type"], "account_id": (e.get("context") or {}).get("entity_id")}),
+        session=session)
 
 
 async def _refresh(tenant, rule: Dict[str, Any], old: Dict[str, Any], ev: Dict[str, Any], key: str) -> Optional[Dict[str, Any]]:
@@ -350,7 +371,8 @@ async def _reconcile(tenant, rule: Dict[str, Any], found: List[Dict[str, Any]],
         elif e["status"] == ar.IGNORED:
             await tenant.alarm_events.update_one({"id": e["id"]}, {"$unset": {"open_key": ""}})
         elif is_builtin(rule) or rule.get("auto_resolve"):
-            closed += await _close(tenant, e, now_iso, "Причината изчезна")
+            closed += await _close(tenant, e, now_iso, "Касата вече не е на минус"
+                                   if e.get("type") == ar.CASH else "Причината изчезна")
     if not rule.get("is_active", True):
         return created, still, closed
     for key, ev in by_key.items():

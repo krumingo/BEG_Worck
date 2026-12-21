@@ -23,7 +23,8 @@ STATUSES = (ACTIVE, ACKNOWLEDGED, RESOLVED, IGNORED)
 OLD_TYPES = ("budget", "attendance", "procurement", "pricing", "deadline", "overhead", "overtime", "custom")
 REPORT_PENDING, DELIVERY, OIL = "report_pending", "delivery_unaccepted", "oil"
 TOOL_OVERDUE, OVER_8, FIELD_PROBLEM = "tool_overdue", "over_8", "field_problem"
-BUILTIN_TYPES = (DELIVERY, REPORT_PENDING, OVER_8, TOOL_OVERDUE, OIL, FIELD_PROBLEM)
+CASH = "cash_negative"
+BUILTIN_TYPES = (DELIVERY, REPORT_PENDING, OVER_8, TOOL_OVERDUE, OIL, CASH, FIELD_PROBLEM)
 VALID_TYPES = OLD_TYPES + BUILTIN_TYPES
 
 #: the whole company; everybody else sees and gets only what is on their own objects
@@ -55,6 +56,10 @@ DEFAULTS: Dict[str, Dict[str, Any]] = {
     # Р193(3): „под 1000 км — предупреждение и известие до Крум“
     OIL: {"name": "Смяна на масло", "severity": "warning", "assign_to": "Owner", "notify_roles": ["Owner", "Admin"],
           "condition": {"metric": "km_to_oil", "operator": "<", "threshold": 1000}},
+    # Р206: the payment is recorded, the alarm stays until the cash is zero or more. No pause:
+    # „решена“ by hand on a cash that is still below zero comes back at the next check
+    CASH: {"name": "Каса на минус", "severity": "problem", "assign_to": "Owner", "cooldown_hours": 0,
+           "notify_roles": ["Owner", "Admin", "Accountant"], "condition": {}},
     FIELD_PROBLEM: {"name": "Проблем от обекта", "severity": "problem", "notify_roles": MANAGERS,
                     "condition": {}},
 }
@@ -63,7 +68,7 @@ DEFAULTS: Dict[str, Dict[str, Any]] = {
 #: Oil: ``vehicles.oil_due`` answers only below 1000 km, a higher number would silently do nothing.
 LIMITS: Dict[str, Optional[tuple]] = {
     DELIVERY: (0, 24 * 60), REPORT_PENDING: (0, 24 * 60), OVER_8: (8, 24),
-    TOOL_OVERDUE: (0, 365), OIL: (0, 1000), FIELD_PROBLEM: None}
+    TOOL_OVERDUE: (0, 365), OIL: (0, 1000), CASH: None, FIELD_PROBLEM: None}
 
 
 def level(value: Any) -> str:
@@ -103,8 +108,9 @@ def default_rule(org_id: str, rtype: str) -> Dict[str, Any]:
     d = DEFAULTS[rtype]
     return {"id": default_rule_id(org_id, rtype), "org_id": org_id, "type": rtype, "name": d["name"],
             "condition": dict(d["condition"]), "severity": d["severity"], "is_active": True,
-            "notify_roles": list(d["notify_roles"]), "cooldown_hours": 24, "auto_resolve": True,
-            "assign_to": d.get("assign_to", "SiteManager"), "due_hours": None, "is_default": True, "created_at": None, "updated_at": None}
+            "notify_roles": list(d["notify_roles"]), "cooldown_hours": d.get("cooldown_hours", 24),
+            "auto_resolve": True, "assign_to": d.get("assign_to", "SiteManager"), "due_hours": None,
+            "is_default": True, "created_at": None, "updated_at": None}
 
 
 def default_by_id(org_id: str, rule_id: str) -> Optional[Dict[str, Any]]:

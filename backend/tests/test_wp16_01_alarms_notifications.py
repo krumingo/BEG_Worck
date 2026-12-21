@@ -234,7 +234,8 @@ def test_the_threshold_and_the_switch_of_a_rule_decide(monkeypatch, backend):
         rules = ok(await c.get("/api/alarm-rules", headers=headers("owner")))
         assert await op.alarm_rules.count_documents({}) == 0                # reading writes nothing
         by = {r["type"]: r for r in rules["items"]}
-        assert set(by) == {"delivery_unaccepted", "report_pending", "over_8", "tool_overdue", "oil", "field_problem"}
+        assert set(by) == {"delivery_unaccepted", "report_pending", "over_8", "tool_overdue", "oil", "cash_negative",
+                           "field_problem"}
         assert rules["levels"] == ["info", "warning", "problem", "critical", "blocking"]
         url = "/api/alarm-rules/" + by["delivery_unaccepted"]["id"]
 
@@ -769,7 +770,7 @@ def test_the_term_by_level_and_the_two_settings_of_a_rule(monkeypatch, backend):
         assert {r["type"]: (r["assign_to"], r["due_hours"]) for r in rules["items"]} == {
             "delivery_unaccepted": ("SiteManager", None), "report_pending": ("SiteManager", None),
             "over_8": ("SiteManager", None), "field_problem": ("SiteManager", None),
-            "tool_overdue": ("Owner", None), "oil": ("Owner", None)}
+            "tool_overdue": ("Owner", None), "oil": ("Owner", None), "cash_negative": ("Owner", None)}
         url = await rule_url(c, "delivery_unaccepted")
         for body, code in (({"assign_to": "Worker"}, "ALARM_RULE_ASSIGNEE"), ({"due_hours": -1}, "ALARM_RULE_DUE"),
                            ({"due_hours": 99999}, "ALARM_RULE_DUE")):
@@ -941,4 +942,112 @@ def test_an_assigned_alarm_shows_no_amount_to_a_field_role(monkeypatch, backend)
         r = ok(await assign(c, "owner", "m1", "acc"))
         assert r["assignee_id"] == "acc" and r["due_at"]                     # an old one gets its term now
         assert ok(await step(c, "acc", "m1", "resolve"))["status"] == "resolved"
+    run(monkeypatch, backend, scenario)
+
+
+# ═══════════════════════════════════════════════════ 8. Р206: a cash desk below zero
+def account(aid, name="Основна", atype="Cash", opening=0, org=ORG, **kw):
+    return {"id": aid, "org_id": org, "name": name, "type": atype, "currency": "EUR", "opening_balance": opening, **kw}
+
+
+_no = iter(range(1, 10 ** 6))
+
+
+def pay(aid, amount, direction="Outflow", org=ORG, **kw):
+    return {"id": "pay-%d" % next(_no), "org_id": org, "account_id": aid, "direction": direction, "amount": amount,
+            "date": NOW.date().isoformat(), "method": "Cash", **kw}
+
+
+def test_a_cash_below_zero_is_one_alarm_until_it_is_zero_again(monkeypatch, backend):
+    async def scenario(c, op):
+        await op.financial_accounts.insert_many([account("k1", opening=100), account("k2", "Малка", opening=5)])
+        assert (await evaluate())["new_events"] == 0
+        await op.finance_payments.insert_one(pay("k1", 220.5))
+        assert (await evaluate())["new_events"] == 1
+        a = (await alarms(c))[0]
+        assert (a["type"], a["severity"], a["assignee_id"], a["site_id"]) == ("cash_negative", "problem", "owner", None)
+        assert a["message"] == "Каса „Основна“ е на минус: -120,50 €. Провери движенията ѝ."
+        assert a["link"] == "/finance/payments?accountId=k1" and a["due_at"]
+
+        # a second payment below zero: the same alarm with today's balance, nobody is told again
+        await op.finance_payments.insert_one(pay("k1", 30))
+        for _ in range(3):
+            assert (await evaluate())["new_events"] == 0
+        assert [x["message"] for x in await alarms(c)] == ["Каса „Основна“ е на минус: -150,50 €. Провери движенията ѝ."]
+        for who in ("owner", "admin", "acc"):
+            assert len(await notes(op, who)) == 1
+
+        # exactly zero is not below zero → closed by itself, with an audit row
+        await op.finance_payments.insert_one(pay("k1", 150.5, "Inflow"))
+        assert (await evaluate())["resolved_events"] == 1
+        done = (await alarms(c))[0]
+        assert (done["id"], done["status"], done["resolved_by"], done["resolve_notes"]) == \
+            (a["id"], "resolved", "auto", "Касата вече не е на минус")
+        ev = await op.audit_events.find({"entity_id": a["id"]}, {"_id": 0}).to_list(None)
+        assert [(x["action"], x["actor_type"], x["tenant_id"]) for x in ev] == [("alarm.auto_resolved", "system", ORG)]
+        assert (await evaluate())["resolved_events"] == 0
+
+        # below zero again → a new alarm at once and a new notice
+        await op.finance_payments.insert_one(pay("k1", 0.01))
+        assert (await evaluate())["new_events"] == 1
+        assert sorted(x["status"] for x in await alarms(c)) == ["active", "resolved"]
+        assert len(await notes(op, "owner")) == 2
+        # „решена“ by hand does not hide a cash that is still below zero
+        ok(await step(c, "owner", (await alarms(c, status="active"))[0]["id"], "resolve"))
+        assert (await evaluate())["new_events"] == 1
+    run(monkeypatch, backend, scenario)
+
+
+def test_only_cash_desks_and_the_balance_of_the_existing_screen(monkeypatch, backend):
+    from app.services.payment_state import PAYMENT_REVERSED
+
+    async def scenario(c, op):
+        await op.financial_accounts.insert_many([
+            account("bank", "Банка", "Bank"),
+            account("acc-w", "Подотчетни", kind="accountable", holder_user_id="worker"),     # the company owes him
+            account("old", "Стара", balance=-10), account("k3", "Сторно"), account("k4", "Втора", active=False),
+            account("kb", "Чужда", org=ORG_B)])
+        await op.financial_accounts.update_one({"id": "old"}, {"$unset": {"opening_balance": ""}})
+        await op.finance_payments.insert_many([
+            pay("bank", 500), pay("acc-w", 40), pay("k4", 7), pay("kb", 9, org=ORG_B),
+            pay("k3", 60, status=PAYMENT_REVERSED),                             # a cancelled one is no money
+            pay("k3", 0.1), pay("k3", 0.2), pay("k3", 0.3, "Inflow")])                        # 0.0, not -0.0…1
+        assert (await evaluate())["new_events"] == 2                       # below zero from before: at the first check
+        got = {a["context"]["entity_id"]: a["context"]["metric_value"] for a in await alarms(c)}
+        assert got == {"old": -10, "k4": -7}
+        for who in ("owner", "admin", "acc"):
+            assert len(await notes(op, who)) == 2                          # one for each cash desk
+        from app.routes import finance
+        shown = {a["id"]: a["current_balance"] for a in await finance.list_accounts(
+            user={"id": "owner", "org_id": ORG, "role": "Owner"})}
+        assert {k: v for k, v in shown.items() if v < 0} == {"bank": -500, "acc-w": -40, **got}
+        await evaluate(ORG_B)
+        assert [a["context"]["entity_id"] for a in await alarms(c, "b-owner")] == ["kb"]
+    run(monkeypatch, backend, scenario)
+
+
+def test_a_cash_alarm_is_only_for_those_who_read_the_cash(monkeypatch, backend):
+    async def scenario(c, op):
+        url = await rule_url(c, "cash_negative")
+        ok(await c.put(url, headers=headers("owner"), json={
+            "notify_roles": ["Owner", "Accountant", "SiteManager", "Technician", "Worker"]}))
+        refused(await c.put(url, headers=headers("owner"), json={"assign_to": "SiteManager"}), 422, "ALARM_RULE_ASSIGNEE")
+        await op.financial_accounts.insert_one(account("k1"))
+        await op.finance_payments.insert_one(pay("k1", 80))
+        a = (await evaluate())["events"][0]
+        assert set(a["recipient_ids"]) == {"owner", "acc"}
+        for who in ("owner", "admin", "acc"):
+            assert [x["id"] for x in await alarms(c, who)] == [a["id"]]
+        # even when an old row names them
+        await op.alarm_events.update_one({"id": a["id"]}, {"$set": {"site_id": P, "recipient_ids": ["sm", "tech", "worker"]}})
+        for who in ("sm", "tech", "worker", "driver", "b-owner"):
+            assert await notes(op, who) == [] and await alarms(c, who) == []
+            assert (await c.get("/api/alarms/" + a["id"], headers=headers(who))).status_code == 404
+            assert (await step(c, who, a["id"], "resolve")).status_code == 404
+            assert ok(await c.get("/api/alarms/count", headers=headers(who)))["total"] == 0
+            for path in ("/api/alarms/dashboard", "/api/morning-briefing", "/api/morning-briefing/compact"):
+                assert "на минус" not in (await c.get(path, headers=headers(who))).text, (who, path)
+        for uid in ("sm", "worker"):
+            refused(await assign(c, "owner", a["id"], uid), 422, "ALARM_ASSIGNEE_MONEY")
+        assert ok(await assign(c, "owner", a["id"], "acc"))["assignee_id"] == "acc"
     run(monkeypatch, backend, scenario)

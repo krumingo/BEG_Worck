@@ -104,6 +104,7 @@
         "over_8": "A person has over {{n}} hours in a day, not reviewed yet",
         "tool_overdue": "A tool is not returned more than {{n}} days after its date",
         "oil": "Under {{n}} km left to the oil change, or it is overdue",
+        "cash_negative": "The balance of a cash desk is below zero. Bank and accountable accounts are not included.",
         "field_problem": "Somebody on the object pressed \"Problem\"",
         "other": "Threshold: {{n}}"
       },

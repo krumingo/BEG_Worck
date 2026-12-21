@@ -4,6 +4,7 @@ RC90 WP-16 — who sees which alarm and who may act on it (FLOW-026, FLOW-002, �
 * Owner, Admin, Accountant — the whole company (the SEC-02 money filters stay on top);
 * SiteManager, Technician, Warehousekeeper, Viewer — the objects they are on, and what is
   addressed to them;
+* „каса на минус“ (Р206) — only the three roles that read the cash itself;
 * Worker, Driver and any other role — only what they reported or what is addressed to them.
 
 „Видяна“ and „решена“: the answerable person, the SiteManager on his own object, Owner, Admin.
@@ -55,7 +56,8 @@ class Scope:
         uid, either = self.user["id"], []
         if self.user.get("role") in SITE_ROLES and self.sites:
             either = [{"site_id": {"$in": self.sites}}, {"site_ids": {"$in": self.sites}}]
-        return {"$or": either + [{"recipient_ids": uid}, {"reported_by": uid}, {"assignee_id": uid}]}
+        return {"$or": either + [{"recipient_ids": uid}, {"reported_by": uid}, {"assignee_id": uid}],
+                "$and": [{"type": {"$ne": ar.CASH}}]}     # also for somebody who had the right before
 
     def on_site(self, ev: Dict[str, Any]) -> bool:
         return self.whole or bool(set(self.sites) & {ev.get("site_id"), *(ev.get("site_ids") or [])})
