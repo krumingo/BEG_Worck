@@ -148,6 +148,8 @@ import MediaGalleryPage from "@/components/media/MediaGalleryPage";
 // === RC90 WP-14 IMPORTS END ===
 
 // === RC90 WP-15 IMPORTS BEGIN ===
+import DataQualityPage from "@/pages/DataQualityPage";
+import AuditEventsPage from "@/pages/AuditEventsPage";
 // === RC90 WP-15 IMPORTS END ===
 
 // === RC90 WP-16 IMPORTS BEGIN ===
@@ -435,6 +437,8 @@ function AppRoutes() {
       {/* === RC90 WP-14 ROUTES END === */}
 
       {/* === RC90 WP-15 ROUTES BEGIN === */}
+      <Route path="/data-quality" element={<CompanyProtectedRoute><DataQualityPage /></CompanyProtectedRoute>} />
+      <Route path="/audit" element={<CompanyProtectedRoute><AuditEventsPage /></CompanyProtectedRoute>} />
       {/* === RC90 WP-15 ROUTES END === */}
 
       {/* === RC90 WP-16 ROUTES BEGIN === */}

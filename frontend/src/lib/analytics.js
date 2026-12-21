@@ -88,6 +88,7 @@ export const ROUTE_TEMPLATES = [
   // === RC90 WP-14 END ===
 
   // === RC90 WP-15 BEGIN ===
+  "/data-quality", "/audit",
   // === RC90 WP-15 END ===
 
   // === RC90 WP-16 BEGIN ===

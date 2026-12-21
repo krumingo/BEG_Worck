@@ -294,6 +294,73 @@ async def commit_sale(
 
 # ── Sales History ──
 
+@router.get("/sales/overview")
+async def sales_overview(
+    _sec02: dict = Depends(require_finance_read(
+        "finance.sales_overview.read", module=None, resource_type="sales_overview")),
+    user: dict = Depends(get_current_user),
+):
+    """RC90 WP-15 — „Продажби“ by client: offers → acts → invoiced → received → due.
+
+    A projection over the official registers; nothing is stored or counted here a second
+    time. Offers and acts are without VAT; invoiced / received / due are with VAT and come
+    from the ONE revenue rule (``revenue_documents.received_revenue``, Р86/Р89/Р90)."""
+    from app.services.revenue_documents import received_revenue
+    tenant, org_id = _tenant(user), user["org_id"]
+    projects = await tenant.projects.find(
+        {"status": {"$ne": "Overhead"}},
+        {"_id": 0, "id": 1, "name": 1, "owner_id": 1}).to_list(None)
+    owner = {p["id"]: p.get("owner_id") or None for p in projects}
+    names: dict = {}
+    for coll in ("clients", "companies", "persons"):
+        docs = await tenant.collection(coll).get_many(
+            {o for o in owner.values() if o and o not in names}, {"_id": 0})
+        for cid, d in docs.items():
+            names[cid] = (d.get("companyName") or d.get("fullName") or d.get("name")
+                          or " ".join(x for x in (d.get("first_name"), d.get("last_name")) if x) or cid)
+
+    rows: dict = {}
+
+    def row(pid):
+        cid = owner[pid]
+        return rows.setdefault(cid, {
+            "client_id": cid, "client_name": names.get(cid) if cid else None, "project_ids": [],
+            "offers_sent": 0, "offers_sent_net": 0.0, "offers_accepted": 0,
+            "offers_accepted_net": 0.0, "acts": 0, "acts_net": 0.0})
+    for p in projects:
+        row(p["id"])["project_ids"].append(p["id"])
+    async for o in tenant.offers.find({"status": {"$in": ["Sent", "Accepted"]}},
+                                      {"_id": 0, "project_id": 1, "status": 1, "subtotal": 1}):
+        if o.get("project_id") in owner:
+            k = "offers_sent" if o["status"] == "Sent" else "offers_accepted"
+            r = row(o["project_id"])
+            r[k] += 1
+            r[k + "_net"] += float(o.get("subtotal") or 0)
+    async for a in tenant.client_acts.find({"status": "Accepted"},
+                                           {"_id": 0, "project_id": 1, "subtotal": 1,
+                                            "reversal_of_act_id": 1}):
+        if a.get("project_id") in owner:
+            r = row(a["project_id"])
+            r["acts"] += 0 if a.get("reversal_of_act_id") else 1
+            r["acts_net"] += float(a.get("subtotal") or 0)   # a reversal act carries negative sums
+
+    out = []
+    for r in rows.values():
+        rev = await received_revenue(tenant, org_id, r["project_ids"])
+        r.update(projects=len(r.pop("project_ids")), invoiced_gross=rev["invoiced_gross"],
+                 received_gross=rev["received_gross"], due_gross=rev["awaiting_payment_gross"],
+                 overdue_gross=rev["overdue_gross"])
+        if any(r[k] for k in ("offers_sent", "offers_accepted", "acts", "invoiced_gross",
+                              "received_gross", "due_gross")):
+            out.append(r)
+    keys = ("offers_sent", "offers_sent_net", "offers_accepted", "offers_accepted_net", "acts",
+            "acts_net", "invoiced_gross", "received_gross", "due_gross", "overdue_gross")
+    for r in out:
+        r.update({k: round(r[k], 2) for k in keys})
+    out.sort(key=lambda r: (-r["due_gross"], -r["invoiced_gross"], str(r["client_name"] or "")))
+    return {"clients": out, "totals": {k: round(sum(r[k] for r in out), 2) for k in keys}}
+
+
 @router.get("/sales/history")
 async def sales_history(
     _sec02: dict = Depends(require_finance_read(

@@ -11,7 +11,8 @@ from app.db import db
 from app.tenancy.data_access import TenantData
 from app.deps.auth import get_current_user
 from app.deps.modules import require_m5
-from app.permissions.money_write import require_money_write, require_finance_read
+from app.permissions.money_write import (require_money_write, require_finance_read,
+                                         strip_money_for_non_finance)
 from app.utils.audit import log_audit
 from app.master_data.legacy_adapter import guarded_identity_delete
 from pydantic import BaseModel, EmailStr
@@ -762,94 +763,104 @@ async def update_project_client_link(
 # CLIENT SUMMARY (unified card)
 # ═══════════════════════════════════════════════════════════════════
 
+#: RC90 WP-15: a client is a private person (``clients``), a firm (``companies``) or a
+#: person of the older register (``persons``) — ``projects.owner_id`` may name any of them.
+CLIENT_COLLECTIONS = (("clients", "person"), ("companies", "company"), ("persons", "person"))
+
+
+async def _find_client(tenant: TenantData, client_id: str) -> dict:
+    for name, kind in CLIENT_COLLECTIONS:
+        doc = await tenant.collection(name).get(client_id, {"_id": 0})
+        if doc:
+            return {**doc, "type": doc.get("type") or kind, "source_collection": name}
+    raise HTTPException(status_code=404, detail="Client not found")
+
+
 @router.get("/clients/{client_id}/summary")
+@strip_money_for_non_finance   # RC90 WP-15 (R20-5M): the client's sums only for the finance roles
 async def get_client_summary(client_id: str, user: dict = Depends(require_m5)):
-    """Full client summary: projects, invoices, totals, activity."""
+    """Full client summary: projects, invoices, offers, acts, totals.
+
+    RC90 WP-15: „фактурирано / получено / чака плащане“ come from the ONE revenue rule
+    (``revenue_documents.received_revenue``, Р86/Р89/Р90): official issued documents, a
+    proforma is not invoiced revenue, the money is read from the Payment ledger."""
+    from app.services.revenue_documents import NOT_OFFICIAL_STATUSES, received_revenue
     tenant = _tenant(user)
     org_id = user["org_id"]
-    client = await tenant.clients.find_one({"id": client_id, "org_id": org_id}, {"_id": 0})
-    if not client:
-        raise HTTPException(status_code=404, detail="Client not found")
+    client = await _find_client(tenant, client_id)
 
     # Projects linked to this client
     projects = await tenant.projects.find(
         {"org_id": org_id, "owner_id": client_id},
         {"_id": 0, "id": 1, "name": 1, "code": 1, "status": 1, "start_date": 1, "end_date": 1},
-    ).to_list(100)
+    ).to_list(None)
 
     project_summaries = []
-    total_revenue = 0
-    total_paid = 0
-    total_outstanding = 0
-    active_count = 0
-    completed_count = 0
-    first_date = None
-    last_date = None
-
+    totals = {"total_revenue": 0.0, "total_paid": 0.0, "total_outstanding": 0.0}
     for p in projects:
-        pid = p["id"]
-        invs = await tenant.invoices.find(
-            {"org_id": org_id, "project_id": pid, "direction": "Issued"},  # WH81-03: revenue = Issued only (a supplier invoice is a cost, not revenue)
-            {"_id": 0, "total": 1, "paid_amount": 1, "status": 1},
-        ).to_list(200)
-        inv_total = sum(i.get("total", 0) for i in invs)
-        inv_paid = sum(i.get("paid_amount", 0) or 0 for i in invs)
-        inv_due = round(inv_total - inv_paid, 2)
-
+        r = await received_revenue(tenant, org_id, [p["id"]])
         project_summaries.append({
-            "id": pid, "name": p["name"], "code": p.get("code", ""),
+            "id": p["id"], "name": p["name"], "code": p.get("code", ""),
             "status": p.get("status", "Draft"),
             "start_date": p.get("start_date"), "end_date": p.get("end_date"),
-            "total_invoiced": round(inv_total, 2),
-            "total_paid": round(inv_paid, 2),
-            "balance_due": inv_due,
+            "total_invoiced": r["invoiced_gross"],
+            "total_paid": r["received_gross"],
+            "balance_due": r["awaiting_payment_gross"],
         })
+        totals["total_revenue"] += r["invoiced_gross"]
+        totals["total_paid"] += r["received_gross"]
+        totals["total_outstanding"] += r["awaiting_payment_gross"]
+    starts = sorted(p["start_date"] for p in projects if p.get("start_date"))
 
-        total_revenue += inv_total
-        total_paid += inv_paid
-        total_outstanding += inv_due
-        if p.get("status") == "Active":
-            active_count += 1
-        elif p.get("status") in ("Completed", "Finished"):
-            completed_count += 1
-        sd = p.get("start_date")
-        if sd:
-            if not first_date or sd < first_date:
-                first_date = sd
-            if not last_date or sd > last_date:
-                last_date = sd
-
-    # Last 10 invoices
-    all_pids = [p["id"] for p in projects]
-    invoices = []
-    if all_pids:
-        inv_docs = await tenant.invoices.find(
-            {"org_id": org_id, "project_id": {"$in": all_pids}},
-            {"_id": 0, "id": 1, "invoice_number": 1, "project_id": 1, "total": 1, "paid_amount": 1, "status": 1, "issue_date": 1},
-        ).sort("issue_date", -1).to_list(10)
-        pid_map = {p["id"]: p["name"] for p in projects}
-        for inv in inv_docs:
+    pid_map = {p["id"]: p["name"] for p in projects}
+    in_projects = {"org_id": org_id, "project_id": {"$in": list(pid_map)}}
+    invoices, offers, acts = [], [], []
+    if pid_map:
+        for inv in await tenant.invoices.find(
+            # only the documents ISSUED to the client — a supplier invoice of the project is not theirs
+            {**in_projects, "direction": "Issued", "status": {"$nin": list(NOT_OFFICIAL_STATUSES)}},
+            {"_id": 0, "id": 1, "invoice_no": 1, "invoice_number": 1, "project_id": 1, "total": 1,
+             "paid_amount": 1, "status": 1, "issue_date": 1, "due_date": 1, "kind": 1},
+        ).sort("issue_date", -1).to_list(100):
             invoices.append({
-                "id": inv["id"], "invoice_no": inv.get("invoice_number", ""),
+                "id": inv["id"], "invoice_no": inv.get("invoice_no") or inv.get("invoice_number", ""),
+                "kind": inv.get("kind") or "Invoice",
+                "project_id": inv.get("project_id"),
                 "project_name": pid_map.get(inv.get("project_id"), ""),
                 "total": inv.get("total", 0), "paid": inv.get("paid_amount", 0),
                 "status": inv.get("status"), "issue_date": inv.get("issue_date"),
+                "due_date": inv.get("due_date"),
             })
+        for o in await tenant.offers.find(
+            in_projects, {"_id": 0, "id": 1, "offer_no": 1, "title": 1, "status": 1, "project_id": 1,
+                          "offer_type": 1, "subtotal": 1, "sent_at": 1, "accepted_at": 1, "created_at": 1},
+        ).sort("created_at", -1).to_list(200):
+            offers.append({**o, "project_name": pid_map.get(o.get("project_id"), "")})
+        for a in await tenant.client_acts.find(
+            in_projects, {"_id": 0, "id": 1, "act_number": 1, "status": 1, "project_id": 1,
+                          "act_date": 1, "subtotal": 1, "invoice_id": 1, "reversal_of_act_id": 1},
+        ).sort("act_date", -1).to_list(200):
+            acts.append({**a, "project_name": pid_map.get(a.get("project_id"), "")})
+
+    # the supplier / buyer record linked to this client, when there is one
+    counterparties = await tenant.counterparties.find(
+        {"client_id": client_id}, {"_id": 0, "id": 1, "name": 1, "eik": 1, "active": 1}).to_list(20)
 
     return {
         "client": client,
         "projects": project_summaries,
         "totals": {
             "projects_count": len(projects),
-            "active_projects": active_count,
-            "completed_projects": completed_count,
-            "total_revenue": round(total_revenue, 2),
-            "total_paid": round(total_paid, 2),
-            "total_outstanding": round(total_outstanding, 2),
-            "first_project_date": first_date,
-            "last_project_date": last_date,
+            "active_projects": sum(p.get("status") == "Active" for p in projects),
+            "completed_projects": sum(p.get("status") in ("Completed", "Finished") for p in projects),
+            **{k: round(v, 2) for k, v in totals.items()},
+            "first_project_date": starts[0] if starts else None,
+            "last_project_date": starts[-1] if starts else None,
         },
         "invoices": invoices,
+        "offers": offers,
+        "acts": acts,
+        "counterparties": counterparties,
     }
 
 
