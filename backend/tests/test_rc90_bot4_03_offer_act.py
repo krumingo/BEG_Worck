@@ -194,7 +194,6 @@ def test_08_bad_input_on_acts(monkeypatch):
 
 
 @real
-@pytest.mark.xfail(strict=True, reason="BOT4-18")
 def test_09_act_with_no_lines_is_refused(monkeypatch):
     async def sc(c, op):
         refused(await c.post("/api/client-acts", headers=hdr("acct-a"),
