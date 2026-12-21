@@ -14,6 +14,7 @@ import uuid
 
 from app.db import db
 from app.deps.auth import get_current_user
+from app.services.assets import custody as cs
 from app.tenancy.data_access import TenantData
 
 
@@ -153,8 +154,11 @@ async def repair_return(unit_id: str, data: RepairReturn, user: dict = Depends(g
     cost = data.cost if data.cost is not None else None
 
     # къде се връща — подаден склад или там, откъдето е тръгнал
-    ret_loc_type = "warehouse" if data.return_location_id else rec.get("from_location_type")
-    ret_loc_id = data.return_location_id or rec.get("from_location_id")
+    # RC90 WP-11: „при кого е“ не се пипа от ремонта; към склад активът се връща като всяко
+    # друго връщане — складът приема (или мястото се сменя, ако никой не отговаря за него)
+    if data.return_location_id and not await tenant.warehouses.get(data.return_location_id, {"_id": 0, "id": 1}):
+        raise HTTPException(status_code=404, detail="Складът не е намерен")
+    custody = await cs.state(tenant, unit_id, user)
 
     # име + аватар се извеждат на живо по id; името пазим и като snapshot (резерва)
     ret_person = await _person_by_id(org, data.returned_by)
@@ -174,8 +178,14 @@ async def repair_return(unit_id: str, data: RepairReturn, user: dict = Depends(g
     )
     await tenant.asset_units.update_one(
         {"id": unit_id, "org_id": org},
-        {"$set": {"status": "available", "location_type": ret_loc_type, "location_id": ret_loc_id}},
+        {"$set": {"status": "in_use" if custody["custody"] or custody["holder_user_id"] else "available"}},
     )
+    if data.return_location_id and unit.get("location_id") != data.return_location_id:
+        if custody["custody"] or custody["holder_user_id"]:
+            await cs.handover(tenant, user, unit_id, {"warehouse_id": data.return_location_id})
+        else:
+            await cs.relocate(tenant, user, unit_id, "return", to_type="warehouse",
+                              to_id=data.return_location_id)
     updated = await tenant.asset_repairs.find_one({"id": rec["id"], "org_id": org}, {"_id": 0})
     return updated
 
@@ -211,5 +221,8 @@ async def list_repairs(unit_id: str, user: dict = Depends(get_current_user)):
         r["returned_by_name"] = rp.get("name") or r.get("returned_by_name")
         r["returned_by_avatar"] = rp.get("avatar_url")
 
+        cs.hide_money(user, r, "cost")
+
     open_repair = next((r for r in items if r.get("status") == "in_repair"), None)
-    return {"items": items, "total_paid": round(total_paid, 2), "open": open_repair}
+    return {"items": items, "open": open_repair,
+            "total_paid": None if user.get("role") in cs.NO_MONEY_ROLES else round(total_paid, 2)}

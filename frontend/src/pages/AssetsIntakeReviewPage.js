@@ -1,11 +1,14 @@
 import { useState, useEffect, useCallback } from "react";
+import { useTranslation } from "react-i18next";
 import API from "@/lib/api";
+import { errorText } from "@/components/assets/HandoverForm";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
-import { Check, X, Loader2, Package, MapPin, User, Inbox, CheckCheck } from "lucide-react";
+import { Check, X, Loader2, Package, MapPin, User, Inbox, CheckCheck, ReceiptText } from "lucide-react";
 
 export default function AssetsIntakeReviewPage() {
+  const { t } = useTranslation();
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState({}); // id -> bool
@@ -28,9 +31,24 @@ export default function AssetsIntakeReviewPage() {
       toast.success(action === "approve" ? "Одобрено — в склада" : "Отхвърлено");
       setItems((prev) => prev.filter((x) => x.id !== id));
     } catch (err) {
-      toast.error(err.response?.data?.detail || "Грешка");
+      toast.error(errorText(err, "Грешка"));
+      load();                                   // somebody else may have reviewed it
     } finally {
       setBusy((b) => ({ ...b, [id]: false }));
+    }
+  };
+
+  // RC90 WP-11 (Р197): tools on receipts approved before this version become drafts too
+  const fromReceipts = async () => {
+    setBulkBusy(true);
+    try {
+      const r = await API.post("/assets/intake/sync-receipts");
+      toast.success(t("wp11.receipts.taken", { n: r.data?.created || 0 }));
+      load();
+    } catch (err) {
+      toast.error(errorText(err, t("wp11.error")));
+    } finally {
+      setBulkBusy(false);
     }
   };
 
@@ -55,6 +73,7 @@ export default function AssetsIntakeReviewPage() {
           <h1 className="text-xl font-bold flex items-center gap-2"><Inbox className="w-5 h-5" />Чакащи за одобрение</h1>
           <p className="text-sm text-muted-foreground">Заскладени, които още не са влезли в склада.</p>
         </div>
+        <Button onClick={fromReceipts} disabled={bulkBusy} variant="ghost" size="sm" data-testid="from-receipts"><ReceiptText className="w-4 h-4 mr-1" />{t("wp11.receipts.button")}</Button>
         {items.length > 0 && (
           <Button onClick={approveAll} disabled={bulkBusy} variant="outline" data-testid="approve-all">
             {bulkBusy ? <Loader2 className="w-4 h-4 mr-1 animate-spin" /> : <CheckCheck className="w-4 h-4 mr-1" />}Одобри всички
@@ -85,13 +104,16 @@ export default function AssetsIntakeReviewPage() {
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="font-semibold">{s.name || "Без име"}</span>
                       {s.type_label && <Badge variant="outline" className="text-[10px]">{s.type_label}</Badge>}
+                      {it.source === "receipt" && <Badge variant="outline" className="text-[10px]" data-testid={`from-receipt-${it.id}`}>{t("wp11.receipts.badge")}</Badge>}
                       {it.matched_item_id && <Badge className="bg-emerald-500/20 text-emerald-400 text-[10px]">към съществуващ</Badge>}
                     </div>
                     <p className="text-xs text-muted-foreground mt-0.5">
                       {[s.brand, s.model].filter(Boolean).join(" ") || "—"}{s.serial_no ? ` · сер.№ ${s.serial_no}` : ""}
                     </p>
+                    {it.source === "receipt" && <p className="text-xs text-muted-foreground mt-0.5">{[it.supplier_name, it.document_no, s.purchase_date].filter(Boolean).join(" · ")}</p>}
+                    {it.location_type === "employee" && <p className="text-xs text-amber-500 mt-0.5">{t("wp11.receipts.accepts", { name: it.location_name || "" })}</p>}
                     <div className="flex items-center gap-3 mt-1.5 text-xs text-muted-foreground flex-wrap">
-                      <span className="flex items-center gap-1"><MapPin className="w-3 h-3" />{it.location_name || it.location_type}</span>
+                      <span className="flex items-center gap-1"><MapPin className="w-3 h-3" />{it.location_name || it.location_type || "—"}</span>
                       <span className="flex items-center gap-1"><User className="w-3 h-3" />{it.submitted_by_name}</span>
                       {s.estimated_price_eur != null && <span className="text-amber-400">~{s.estimated_price_eur} €</span>}
                     </div>

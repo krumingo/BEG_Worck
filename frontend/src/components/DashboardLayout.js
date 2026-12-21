@@ -195,6 +195,7 @@ const NAV_GROUPS = [
   // === RC90 WP-10 NAV END ===
 
   // === RC90 WP-11 NAV BEGIN ===
+  { id: "vehicles", to: "/assets/vehicles", icon: Truck, labelKey: "nav.vehicles", standalone: true },
   // === RC90 WP-11 NAV END ===
 
   // === RC90 WP-12 NAV BEGIN ===

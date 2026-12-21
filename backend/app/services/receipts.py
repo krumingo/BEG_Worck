@@ -554,7 +554,7 @@ async def self_checks(tenant, actor: dict, doc: dict, key: str) -> int:
 _HEADER_FIELDS = ("doc_kind", "doc_subkind", "document_type", "paid_with", "supplier_name",
                   "supplier_eik", "supplier_id", "receipt_no", "receipt_date", "due_date",
                   "currency", "project_id", "vehicle_id", "note", "unreadable", "total_amount",
-                  "media_id", "account_id")
+                  "media_id", "account_id", "odometer_km")
 
 
 async def _header(tenant, actor: dict, body: dict, current: dict) -> dict:
@@ -596,6 +596,9 @@ async def _header(tenant, actor: dict, body: dict, current: dict) -> dict:
         out["currency"] = cur
     out["unreadable"] = bool(out.get("unreadable"))
     out["total_amount"] = _num(out.get("total_amount"), field="total_amount", required=False)
+    if out.get("odometer_km") is not None:                    # RC90 WP-11 (Р193)
+        from app.services.assets.vehicles import parse_km
+        out["odometer_km"] = parse_km(out["odometer_km"])
     if out.get("project_id") and not await tenant.projects.get(out["project_id"], {"_id": 0, "id": 1}):
         raise refuse(422, "PROJECT_NOT_FOUND", "Обектът не съществува в тази фирма",
                      field="project_id")
@@ -679,6 +682,21 @@ async def create_draft(tenant, actor: dict, body: dict, *, intake: Optional[dict
     return doc
 
 
+async def _sync_assets(tenant, actor: dict, doc: dict) -> None:
+    """RC90 WP-11: the car's kilometres (Р193) and, once approved, the drafts of the bought
+    tools (Р197). Both are idempotent and run again at approval; the receipt itself is
+    already saved, so a failure here is an alarm, not a failed receipt."""
+    import logging
+    from app.services.assets import intake, vehicles
+    try:
+        await vehicles.sync_receipt(tenant, actor, doc)
+        if doc.get("status") == STATUS_APPROVED:
+            await intake.drafts_from_invoices(tenant, [doc["linked_supplier_invoice_id"]])
+    except Exception as exc:  # noqa: BLE001
+        logging.getLogger(__name__).error("ALARM RC90 WP-11: assets of receipt %s not synced: %s",
+                                          doc.get("id"), type(exc).__name__)
+
+
 def _may_edit(actor: dict, doc: dict) -> bool:
     if is_finance(actor):
         return doc.get("status") in OPEN_STATUSES
@@ -703,6 +721,8 @@ async def update_draft(tenant, actor: dict, doc: dict, body: dict) -> dict:
     update = {**header, "lines": lines, "totals": draft_totals(lines), "updated_at": now}
     if doc.get("status") == STATUS_SUBMITTED and office:
         update["office_entered"] = True
+        from app.services.assets.vehicles import check_receipt
+        await check_receipt(tenant, {**doc, **update})
         if lines:
             # a sent receipt stays sendable: checked BEFORE anything is saved
             candidate = {**doc, **update}
@@ -721,6 +741,8 @@ async def update_draft(tenant, actor: dict, doc: dict, body: dict) -> dict:
         await tenant.ocr_invoice_intake.update_one({"id": doc["id"]},
                                                    {"$set": {"linked_supplier_invoice_id": inv_id}})
         fresh = await get_receipt(tenant, doc["id"])
+    if fresh["status"] == STATUS_SUBMITTED:
+        await _sync_assets(tenant, actor, fresh)
     return fresh
 
 
@@ -734,6 +756,8 @@ async def submit(tenant, actor: dict, doc: dict, key: str) -> dict:
     buyer = await tenant.users.get(doc["buyer_user_id"], {"_id": 0, "id": 1, "role": 1}) or {}
     if not doc.get("paid_with"):
         raise refuse(422, "PAID_WITH_REQUIRED", "Изберете „Платих с“")
+    from app.services.assets.vehicles import check_receipt
+    await check_receipt(tenant, doc)
     now = _now()
     inv_id = doc.get("linked_supplier_invoice_id")
     if doc.get("unreadable") and not doc.get("lines"):
@@ -752,6 +776,7 @@ async def submit(tenant, actor: dict, doc: dict, key: str) -> dict:
     if res.modified_count != 1:
         raise refuse(409, "RECEIPT_CHANGED", "Бонът току-що е променен — презаредете")
     doc = await get_receipt(tenant, doc["id"])
+    await _sync_assets(tenant, actor, doc)
     if inv_id:
         await self_checks(tenant, actor, doc, key)
         from app.services import site_receipt_match as r126
@@ -822,6 +847,7 @@ async def reject_receipt(tenant, actor: dict, doc: dict, reason: str) -> dict:
             {"id": doc["linked_supplier_invoice_id"], "status": "Draft"},
             {"$set": {"status": "Cancelled", "cancelled_at": _now(), "cancelled_by": actor["id"],
                       "cancel_reason": "Бонът е отказан: %s" % reason}})
+    await _sync_assets(tenant, actor, out)
     return out
 
 
@@ -921,4 +947,6 @@ async def approve(tenant, actor: dict, doc: dict, body: dict, key: str, ctx) -> 
         {"after": {"status": STATUS_APPROVED, "invoice_id": invoice["id"], "amount": amount,
                    "paid_with": doc["paid_with"], "payment_id": payment_id,
                    "account_id": account["id"] if account else None}}, key)
-    return await get_receipt(tenant, doc["id"])
+    out = await get_receipt(tenant, doc["id"])
+    await _sync_assets(tenant, actor, out)
+    return out

@@ -1,9 +1,13 @@
 import { useState, useEffect, useCallback } from "react";
 import { useParams, useNavigate } from "react-router-dom";
+import { useTranslation } from "react-i18next";
 import { useAuth } from "@/contexts/AuthContext";
 import API from "@/lib/api";
-import { Loader2, Hand, ArrowLeft, Wrench, Send, Warehouse, User } from "lucide-react";
+import { Loader2, Hand, ArrowLeft, Wrench, Send, Warehouse } from "lucide-react";
 import { toast } from "sonner";
+import HandoverForm, { errorText } from "@/components/assets/HandoverForm";
+import PendingHandover from "@/components/assets/PendingHandover";
+import VehicleCard from "@/components/assets/VehicleCard";
 
 const STATUS = {
   available: { label: "наличен", color: "#16a34a" },
@@ -21,14 +25,14 @@ export default function ScanLandingPage() {
   const { qrId } = useParams();
   const navigate = useNavigate();
   const { user } = useAuth();
+  const { t } = useTranslation();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [kind, setKind] = useState(null);   // "unit" | "other"
   const [info, setInfo] = useState(null);    // { type, name }
   const [unit, setUnit] = useState(null);
-  const [warehouses, setWarehouses] = useState([]);
-  const [colleagues, setColleagues] = useState([]);
-  const [picker, setPicker] = useState(null); // null | "handover" | "return"
+  const [custody, setCustody] = useState(null); // RC90 WP-11: who answers, what is waiting
+  const [picker, setPicker] = useState(null); // null | "people" | "warehouses"
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
@@ -37,14 +41,12 @@ export default function ScanLandingPage() {
       const res = await API.get(`/assets/qr/resolve/${qrId}`);
       const et = res.data?.entity_type;
       if (et === "asset_unit") {
-        const [u, w, us] = await Promise.all([
+        const [u, c] = await Promise.all([
           API.get(`/assets/units/${res.data.entity_id}`),
-          API.get(`/warehouses?page_size=100&active_only=false`),
-          API.get(`/users`),
+          API.get(`/assets/custody/unit/${res.data.entity_id}`),
         ]);
         setUnit(u.data);
-        setWarehouses(w.data?.items || []);
-        setColleagues((us.data || []).filter((x) => x.id !== user?.id && x.is_active !== false));
+        setCustody(c.data);
         setKind("unit");
       } else {
         setInfo({ type: et, name: res.data?.name || "" }); setKind("other");
@@ -54,81 +56,52 @@ export default function ScanLandingPage() {
     } finally {
       setLoading(false);
     }
-  }, [qrId, user]);
+  }, [qrId]);
 
   useEffect(() => { load(); }, [load]);
 
-  const move = async (body, okMsg) => {
+  // „Вземам“ — I am the receiver, so my own act is the „Прието“
+  const take = async () => {
     setBusy(true);
     try {
-      const res = await API.post(`/assets/units/${unit.id}/move`, body);
-      setUnit(res.data); setPicker(null);
-      toast.success(okMsg);
+      await API.post(`/assets/units/${unit.id}/move`, { action: "take" });
+      toast.success(t("wp11.scan.taken"));
+      await load();
     } catch (err) {
-      toast.error(err.response?.data?.detail || "Грешка");
+      toast.error(errorText(err, t("wp11.error")));
     } finally {
       setBusy(false);
     }
   };
 
-  const take = () => move({ action: "take" }, "Взе актива — вече е у теб");
-  const give = (cid) => move({ action: "handover", to_type: "employee", to_id: cid }, "Предаде актива");
-  const ret = (wid) => move({ action: "return", to_type: "warehouse", to_id: wid }, "Върна в склада");
-
   const st = unit ? (STATUS[unit.status] || {}) : {};
-  const isMine = unit && unit.location_type === "employee" && unit.location_id === user?.id;
+  const isMine = !!custody?.holder_user_id && custody.holder_user_id === user?.id;
 
   const btn = "w-full py-3.5 rounded-xl font-semibold flex items-center justify-center gap-2 disabled:opacity-50";
   const pri = `${btn} bg-primary text-primary-foreground`;
   const out = `${btn} border border-border`;
 
   const renderActions = () => {
-    if (picker === "handover") {
-      return (
-        <div className="flex flex-col gap-2">
-          <p className="text-sm text-muted-foreground">Предай на:</p>
-          {colleagues.map((c) => (
-            <button key={c.id} disabled={busy} onClick={() => give(c.id)} className={out}>
-              <User className="w-4 h-4" /> {`${c.first_name || ""} ${c.last_name || ""}`.trim() || c.email}
-            </button>
-          ))}
-          <button onClick={() => setPicker(null)} className="text-xs text-muted-foreground mt-1">Отказ</button>
-        </div>
-      );
+    const pending = custody?.pending;
+    if (pending) {
+      const own = isMine || pending.given_by_user_id === user?.id;
+      return <PendingHandover rec={pending} showUnit={false} canAccept={!!custody.can_accept} canCancel={own} onChanged={load} />;
     }
-    if (picker === "return") {
-      return (
-        <div className="flex flex-col gap-2">
-          <p className="text-sm text-muted-foreground">Върни в склад:</p>
-          {warehouses.map((w) => (
-            <button key={w.id} disabled={busy} onClick={() => ret(w.id)} className={out}>
-              <Warehouse className="w-4 h-4" /> {w.name}
-            </button>
-          ))}
-          <button onClick={() => setPicker(null)} className="text-xs text-muted-foreground mt-1">Отказ</button>
-        </div>
-      );
+    if (picker) {
+      return <HandoverForm key={picker} unitId={unit.id} start={picker} onDone={load} onCancel={() => setPicker(null)} />;
     }
-    if (unit.status === "available") {
-      return <button onClick={take} disabled={busy} className={pri}>{busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Hand className="w-4 h-4" />} Вземи</button>;
-    }
-    if (isMine) {
-      return (
-        <div className="flex flex-col gap-2">
-          <button onClick={() => setPicker("handover")} disabled={busy} className={pri}><Send className="w-4 h-4" /> Предай на колега</button>
-          <button onClick={() => setPicker("return")} disabled={busy} className={out}><Warehouse className="w-4 h-4" /> Върни в склад</button>
-        </div>
-      );
-    }
-    if (unit.status === "repair") {
-      return <button onClick={() => setPicker("return")} disabled={busy} className={out}><Warehouse className="w-4 h-4" /> Върни в склад</button>;
-    }
-    // held by someone else
+    if (unit.status === "written_off") return null;
     return (
-      <>
-        <button onClick={take} disabled={busy} className={pri}>{busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Hand className="w-4 h-4" />} Вземи от него</button>
-        <p className="text-center text-xs text-muted-foreground mt-2">ще се прехвърли на теб</p>
-      </>
+      <div className="flex flex-col gap-2">
+        {!isMine && (
+          <>
+            <button onClick={take} disabled={busy} className={pri} data-testid="take">{busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Hand className="w-4 h-4" />} {custody?.holder_name ? t("wp11.scan.takeFrom", { name: custody.holder_name }) : t("wp11.scan.take")}</button>
+            <p className="text-center text-xs text-muted-foreground">{t("wp11.scan.takeRule")}</p>
+          </>
+        )}
+        {custody?.can_give && <button onClick={() => setPicker("people")} disabled={busy} className={isMine ? pri : out} data-testid="give"><Send className="w-4 h-4" /> {t("wp11.give.button")}</button>}
+        {custody?.can_give && (isMine || custody?.holder_name || unit.status === "repair") && <button onClick={() => setPicker("warehouses")} disabled={busy} className={out} data-testid="return"><Warehouse className="w-4 h-4" /> {t("wp11.return")}</button>}
+      </div>
     );
   };
 
@@ -156,6 +129,8 @@ export default function ScanLandingPage() {
               </span>
               {!isMine && unit.location_name && <span className="text-muted-foreground">{unit.location_type === "employee" ? "при " : ""}{unit.location_name}</span>}
             </div>
+            <p className="text-sm mb-4" data-testid="holder">{t("wp11.holder")}: <b>{isMine ? t("wp11.you") : custody?.holder_name || t("wp11.nobody")}</b></p>
+            {unit.kind === "vehicle" && isMine && <div className="mb-4"><VehicleCard vehicleId={unit.id} /></div>}
             {renderActions()}
           </div>
         ) : (
