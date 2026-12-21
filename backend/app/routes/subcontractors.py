@@ -512,12 +512,21 @@ async def create_subcontractor_act(data: dict, user: dict = Depends(require_m2))
         raise HTTPException(status_code=400, detail="Package must be confirmed before creating acts")
 
     now = datetime.now(timezone.utc).isoformat()
+    if not isinstance(data.get("lines"), list) or not data["lines"] \
+            or not all(isinstance(al, dict) for al in data["lines"]):
+        raise HTTPException(status_code=422, detail={
+            "error_code": "ACT_LINES_REQUIRED", "message": "Актът има поне един ред"})
     act_lines = []
-    for al in data.get("lines", []):
+    for al in data["lines"]:
         pl_id = al.get("package_line_id")
-        pl = await tenant.subcontractor_package_lines.find_one({"id": pl_id}, {"_id": 0})
+        # BOT4-24 (FLOW-021): only a line of THIS package; an unknown or foreign line refuses
+        # the act instead of silently leaving it out
+        pl = await tenant.subcontractor_package_lines.find_one(
+            {"id": pl_id, "package_id": pkg_id}, {"_id": 0}) if isinstance(pl_id, str) else None
         if not pl:
-            continue
+            raise HTTPException(status_code=404, detail={
+                "error_code": "ACT_LINE_NOT_IN_PACKAGE", "package_line_id": pl_id,
+                "message": "Редът не е от този пакет"})
         current_qty = _act_qty(al.get("current_certified_qty"))
         remaining = pl.get("remaining_qty", 0)
         if current_qty > remaining + 0.01:

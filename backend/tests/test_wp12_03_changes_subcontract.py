@@ -54,3 +54,17 @@ def test_03_the_manager_of_another_project_writes_no_change_anywhere(monkeypatch
             "project_id": PRJ, "lines": [{"title": "Нова", "qty": 1}]}), 403)
         assert (await op.extra_work_drafts.find_one({"id": d["id"]}))["qty"] == 3
     run(monkeypatch, sc)
+
+
+# ───────────────────────────────────────────────────────── BOT4-24
+@pytest.mark.parametrize("lines", [
+    None, [], "x", ["x"], [{"package_line_id": "няма", "current_certified_qty": 1}],
+    [{"current_certified_qty": 1}],
+    [{"package_line_id": "bot4-pl", "current_certified_qty": 1},
+     {"package_line_id": "bot4-pl2", "current_certified_qty": 1}]])
+def test_04_an_act_has_lines_and_all_of_them_are_of_its_package(monkeypatch, lines):
+    async def sc(c, op):
+        refused(await c.post("/api/subcontractor-acts", headers=hdr("acct-a"),
+                             json={"package_id": "bot4-pkg", "lines": lines}), 404, 422)
+        assert await op.subcontractor_acts.count_documents({}) == 0
+    run(monkeypatch, sc)

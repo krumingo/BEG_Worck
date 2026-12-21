@@ -100,7 +100,6 @@ def test_06_negative_or_zero_quantity_is_refused(monkeypatch, qty):
     run(monkeypatch, sc)
 
 
-@pytest.mark.xfail(strict=True, reason="BOT4-24")
 def test_07_line_of_another_package_is_refused(monkeypatch):
     async def sc(c, op):
         refused(await sub_act(c, pkg="bot4-pkg", line="bot4-pl2"), 400, 404, 422)
