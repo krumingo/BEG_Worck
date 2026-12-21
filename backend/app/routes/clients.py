@@ -30,6 +30,15 @@ def finance_permission(user: dict) -> bool:
     return user["role"] in ["Admin", "Owner", "Accountant"]
 
 
+def _require_client_read(user: dict) -> None:
+    """BOT4-13 (Р184, FLOW-010 §3.2): the register of the clients — names, phones, addresses —
+    only for the roles that see the owner of a project (``project_site.SITE_CONTACT_ROLES``);
+    a worker, driver, viewer or warehousekeeper gets 403, before any read."""
+    from app.services.project_site import sees_site_contact
+    if not sees_site_contact(user):
+        raise HTTPException(status_code=403, detail="Insufficient permissions")
+
+
 def normalize_phone(phone: str) -> str:
     """Normalize phone number by removing all non-digit characters except leading +"""
     if not phone:
@@ -110,6 +119,7 @@ async def list_clients(
     active_only: bool = True,
 ):
     """List clients with pagination, sorting, and filters"""
+    _require_client_read(user)
     tenant = _tenant(user)
     base_query = {"org_id": user["org_id"]}
     
@@ -219,6 +229,7 @@ async def create_client(data: ClientCreate, user: dict = Depends(require_m5)):
 @router.get("/clients/{client_id}")
 async def get_client(client_id: str, user: dict = Depends(require_m5)):
     """Get client details"""
+    _require_client_read(user)
     tenant = _tenant(user)
     client = await tenant.clients.find_one(
         {"id": client_id, "org_id": user["org_id"]},
@@ -358,6 +369,7 @@ async def find_or_create_client(data: ClientCreate, user: dict = Depends(require
 @router.get("/clients/by-phone/{phone}")
 async def get_client_by_phone(phone: str, user: dict = Depends(require_m5)):
     """Find client by phone number"""
+    _require_client_read(user)
     tenant = _tenant(user)
     phone_normalized = normalize_phone(phone)
     
@@ -420,6 +432,7 @@ async def unified_client_search(
     Unified client search across companies and persons.
     Search by name, EIK, EGN, or phone number.
     """
+    _require_client_read(user)
     tenant = _tenant(user)
     org_id = user["org_id"]
     results = []
@@ -652,6 +665,7 @@ async def get_project_client_info(
     user: dict = Depends(get_current_user),
 ):
     """Get the client linked to a project with full details"""
+    _require_client_read(user)
     tenant = _tenant(user)
     org_id = user["org_id"]
     
@@ -785,6 +799,7 @@ async def get_client_summary(client_id: str, user: dict = Depends(require_m5)):
     (``revenue_documents.received_revenue``, Р86/Р89/Р90): official issued documents, a
     proforma is not invoiced revenue, the money is read from the Payment ledger."""
     from app.services.revenue_documents import NOT_OFFICIAL_STATUSES, received_revenue
+    _require_client_read(user)
     tenant = _tenant(user)
     org_id = user["org_id"]
     client = await _find_client(tenant, client_id)
@@ -866,6 +881,7 @@ async def get_client_summary(client_id: str, user: dict = Depends(require_m5)):
 
 @router.get("/clients/{client_id}/projects")
 async def get_client_projects(client_id: str, user: dict = Depends(require_m5)):
+    _require_client_read(user)
     tenant = _tenant(user)
     org_id = user["org_id"]
     projects = await tenant.projects.find(

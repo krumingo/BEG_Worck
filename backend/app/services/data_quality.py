@@ -35,8 +35,9 @@ from app.tenancy.data_access import TenantData
 COLLECTION = "dq_issues"
 SOURCE_FLOW = "FLOW-033"
 
-#: Everything / assign / ignore: the office (the same roles that close a site receipt).
-OFFICE_ROLES = ("Owner", "Admin", "Accountant")
+#: The whole center, assign, ignore, reopen: Owner and Admin. Anyone else reads and resolves
+#: only their own problems (:func:`is_mine`); with none → 403.
+OFFICE_ROLES = ("Owner", "Admin")
 
 SEVERITY_WARNING, SEVERITY_PROBLEM, SEVERITY_CRITICAL = "warning", "problem", "critical"
 #: FLOW-033 §4 „Срокове“.
@@ -82,6 +83,16 @@ _DOWNTIME_NAME = re.compile(r"престо[йя]|downtime", re.IGNORECASE)
 
 def is_office(user: Dict[str, Any]) -> bool:
     return user.get("role") in OFFICE_ROLES
+
+
+def is_mine(issue: Dict[str, Any], user: Dict[str, Any]) -> bool:
+    """Assigned to this person, or — until a person is named — to their role: the source of
+    the problem may name a responsible role (``owner_role``, e.g. „accountant“ for an invoice
+    without allocation)."""
+    if issue.get("assigned_to"):
+        return issue["assigned_to"] == user["id"]
+    role = str(issue.get("owner_role") or "").casefold()
+    return bool(role) and role == str(user.get("role") or "").casefold()
 
 
 def _aware(value: Any) -> Optional[datetime]:
@@ -244,6 +255,7 @@ def _closed_view(stored: Dict[str, Any]) -> Dict[str, Any]:
             "group": r.get("group"), "severity": r.get("severity"), "module": r.get("module"),
             "entity_type": stored.get("entity_type"), "entity_id": stored.get("entity_id"),
             "project_id": stored.get("project_id"), "opened_at": stored.get("opened_at"),
+            "owner_role": stored.get("owner_role"),
             "description": stored.get("description") or stored.get("title"), "status": ST_RESOLVED,
             "assigned_to": stored.get("assigned_to"), "due_at": stored.get("due_at"),
             "note": stored.get("dq_note"), "ignored": stored.get("ignored"),
@@ -272,8 +284,8 @@ async def _names(tenant: TenantData, issues: List[Dict[str, Any]]) -> None:
 
 async def listing(tenant: TenantData, user: Dict[str, Any], *,
                   include_closed: bool = False) -> Dict[str, Any]:
-    """The Data Quality Center of the caller: the office — everything; anyone else —
-    only the problems assigned to them."""
+    """The Data Quality Center of the caller: Owner and Admin — everything; anyone else —
+    only the problems that are theirs; a person who never had one → 403."""
     live = await live_issues(tenant)
     stored = {d["id"]: d for d in await tenant.dq_issues.find({}, {"_id": 0}).to_list(None)}
     now = datetime.now(timezone.utc)
@@ -281,7 +293,9 @@ async def listing(tenant: TenantData, user: Dict[str, Any], *,
     if include_closed:
         items += [_closed_view(d) for iid, d in stored.items() if iid not in live]
     if not is_office(user):
-        items = [i for i in items if i.get("assigned_to") == user["id"]]
+        items = [i for i in items if is_mine(i, user)]
+        if not items and not any(is_mine(d, user) for d in stored.values()):
+            raise refuse(403, "DQ_NOT_ASSIGNED", "Нямате възложени проблеми с данни")
     await _names(tenant, items)
     rank = {SEVERITY_CRITICAL: 0, SEVERITY_PROBLEM: 1, SEVERITY_WARNING: 2}
     items.sort(key=lambda i: (i["status"] in (ST_RESOLVED, ST_IGNORED), not i["overdue"],
@@ -303,20 +317,18 @@ async def listing(tenant: TenantData, user: Dict[str, Any], *,
 # ═══════════════════════════════════════════════════════ actions
 def require_office(user: Dict[str, Any]) -> None:
     if not is_office(user):
-        raise refuse(403, "DQ_OFFICE_ONLY", "Това действие е за офиса")
+        raise refuse(403, "DQ_OFFICE_ONLY", "Това действие е за Собственика и Администратора")
 
 
 async def _load(tenant: TenantData, user: Dict[str, Any], issue_id: str):
     """(live issue or None, stored document or None); 404 when neither exists or when the
-    caller is not the office and the problem is not theirs."""
+    caller is neither Owner / Admin nor the one it is assigned to."""
     live = (await live_issues(tenant)).get(issue_id)
     stored = await tenant.dq_issues.find_one({"id": issue_id}, {"_id": 0})
     if live is None and stored is None:
         raise refuse(404, "DQ_ISSUE_NOT_FOUND", "Проблемът не е намерен")
     if not is_office(user):
-        mine = stored is not None and stored.get("assigned_to") == user["id"] and (
-            live is None or _same_episode(stored, live["opened_at"]))
-        if not mine:
+        if not is_mine(overlay(live, stored) if live else stored, user):
             raise refuse(404, "DQ_ISSUE_NOT_FOUND", "Проблемът не е намерен")
     return live, stored
 
