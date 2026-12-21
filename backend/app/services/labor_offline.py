@@ -134,6 +134,12 @@ async def _file(op: str, user: Dict[str, Any], env: Dict[str, Any], ctx: Dict[st
             office=dict(ex, message=exc.detail["message"]),
             field={"date": date, "worker_id": ex.get("worker_id"), "smr_type": ex.get("activity")},
             kind="already_recorded")
+    except HTTPException as exc:
+        # fix-03d: the list of objects on the phone may be up to 72 h old
+        if exc.status_code == 404 and exc.detail == "Project not found":
+            raise sync.SyncRejected("PROJECT_NOT_FOUND", "Обектът вече го няма в програмата. Изберете друг обект "
+                                                         "или попитайте офиса.", 404)
+        raise
     return _answer(res["lines"], date, replay=bool(res.get("idempotent_replay")))
 
 
