@@ -37,7 +37,6 @@ def _ok(r):
 
 
 # ═══════════════ BOT2-01 — the office cannot approve a field request from the screen
-@bug(1)
 def test_approve_dialog_lets_the_boss_pick_the_item_from_a_list():
     src = (FRONTEND / "pages" / "ProcurementPage.js").read_text(encoding="utf-8")
     dialog = src[src.index('data-testid="req-decide-dialog"'):]

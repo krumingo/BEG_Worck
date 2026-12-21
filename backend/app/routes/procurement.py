@@ -206,6 +206,13 @@ async def material_requests_overview(user: dict = Depends(require_m2)):
                                                     key=lambda x: x["project_code"] or "")}
 
 
+@router.get("/items")
+async def list_items(q: str = "", limit: int = 20, user: dict = Depends(require_m2)):
+    """RC90 (BOT2-01, Р186 / FLOW-032): the articles of the nomenclature the office picks
+    from when it approves a field request; Owner / Admin. ``q`` — words of the name."""
+    return await wp05_rq.search_items(_tenant(user), user, q, limit)
+
+
 @router.get("/material-requests/{req_id}")
 async def get_material_request(req_id: str, user: dict = Depends(require_m2)):
     tenant = _tenant(user)

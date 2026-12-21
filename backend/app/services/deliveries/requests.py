@@ -6,6 +6,7 @@ same Idempotency-Key may be repeated.
 """
 from __future__ import annotations
 
+import re
 import uuid
 from typing import Any, Dict, List, Optional
 
@@ -134,11 +135,47 @@ async def item_of(tenant, item_id: str) -> Optional[Dict[str, Any]]:
     """A confirmed Master item of the tenant (FLOW-032; canonical strict identity)."""
     return await tenant._db["md_item"].find_one(                      # noqa: SLF001
         {"tenant_id": tenant.org_id, "id": item_id},
-        {"_id": 0, "id": 1, "name": 1, "name_bg": 1, "canonical_unit": 1, "unit": 1})
+        ITEM_FIELDS)
+
+
+ITEM_FIELDS = {"_id": 0, "id": 1, "display_name": 1, "name": 1, "name_bg": 1,
+               "canonical_unit": 1, "unit": 1}
+ITEM_SCAN = 2000                       # rows ranked in memory for one search
 
 
 def _item_name(item: Dict[str, Any]) -> str:
-    return item.get("name_bg") or item.get("name") or item["id"]
+    """``display_name`` is the Master Data field (FLOW-032); the others are older rows."""
+    return item.get("display_name") or item.get("name_bg") or item.get("name") or item["id"]
+
+
+async def search_items(tenant, user: Dict[str, Any], q: str = "", limit: int = 20) -> Dict:
+    """The confirmed articles of the nomenclature, for the choice at approval (Р186,
+    FLOW-032): only the roles that approve. ``q`` is the free text of the field line —
+    an article is found by any of its words, the ones sharing more words come first.
+    Merged / archived articles are not offered."""
+    require_decider(user)
+    from app.master_data.normalize import normalize_name
+    wanted = normalize_name(q)
+    words = [w for w in re.split(r"[^0-9a-zа-я]+", wanted) if len(w) > 1]
+    if wanted and not words:
+        return {"items": [], "more": False}
+    any_word = [{f: {"$regex": re.escape(w), "$options": "i"}} for w in words
+                for f in ("display_name", "name_bg", "name", "aliases.value")]
+    rows = await tenant._db["md_item"].find(                          # noqa: SLF001
+        {"tenant_id": tenant.org_id, "status": {"$in": [None, "active"]},
+         "$or": any_word or [{}]}, dict(ITEM_FIELDS, aliases=1)).to_list(ITEM_SCAN)
+
+    def rank(row):
+        name = normalize_name(_item_name(row))
+        text = " ".join([name] + [normalize_name(a.get("value")) for a in
+                                  row.get("aliases") or [] if isinstance(a, dict)])
+        return (name != wanted, -sum(1 for w in words if w in text), name)
+    rows.sort(key=rank)
+    limit = max(1, min(int(limit), 50))
+    return {"items": [{"id": r["id"], "name": _item_name(r),
+                       "unit": r.get("canonical_unit") or r.get("unit") or "",
+                       "exact": bool(wanted) and normalize_name(_item_name(r)) == wanted}
+                      for r in rows[:limit]], "more": len(rows) > limit}
 
 
 async def build_lines(tenant, raw_lines: List[Dict[str, Any]]) -> List[Dict[str, Any]]:

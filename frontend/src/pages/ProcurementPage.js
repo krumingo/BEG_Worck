@@ -2,6 +2,7 @@ import { useEffect, useState, useCallback } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
 import API from "@/lib/api";
+import ItemPicker from "@/components/ItemPicker";
 import { useTranslation } from "react-i18next";
 import { createIdempotencyHolder, idempotencyHeaders, apiErrorText } from "@/lib/idempotency";
 import { formatDate, formatCurrency } from "@/lib/i18nUtils";
@@ -31,6 +32,8 @@ import {
 const REQ_STATUS_KEYS = ["draft", "submitted", "wait", "approved", "in_progress", "part", "done", "rejected", "partially_fulfilled", "fulfilled", "cancelled"];
 const REQ_COLORS = { draft: "bg-gray-500/20 text-gray-400", submitted: "bg-blue-500/20 text-blue-400", wait: "bg-blue-500/20 text-blue-400", approved: "bg-violet-500/20 text-violet-400", in_progress: "bg-amber-500/20 text-amber-400", part: "bg-orange-500/20 text-orange-400", done: "bg-emerald-500/20 text-emerald-400", rejected: "bg-red-500/20 text-red-400", partially_fulfilled: "bg-amber-500/20 text-amber-400", fulfilled: "bg-emerald-500/20 text-emerald-400", cancelled: "bg-red-500/20 text-red-400" };
 const decisionKeys = createIdempotencyHolder();
+// RC90 (BOT2-01): the articles of the nomenclature, for the choice at approval
+const searchItems = (q) => API.get("/items", { params: { q } }).then((r) => r.data);
 const INV_STATUS = { uploaded: "Качена", reviewed: "Прегледана", posted_to_warehouse: "В склада" };
 const INV_COLORS = { uploaded: "bg-blue-500/20 text-blue-400", reviewed: "bg-amber-500/20 text-amber-400", posted_to_warehouse: "bg-emerald-500/20 text-emerald-400" };
 
@@ -102,6 +105,9 @@ export default function ProcurementPage() {
       setDrivers(list.filter((u) => u.role === "Driver"));
     }
   };
+
+  // every line needs its article before the approval (the server refuses it otherwise)
+  const itemsReady = (decideReq?.lines || []).every((ln) => decideForm.items[ln.id]);
 
   const sendDecision = async (kind) => {
     if (!decideReq) return;
@@ -413,16 +419,17 @@ export default function ProcurementPage() {
 
       {/* RC90 WP-05 (Р186): approve / reject a request */}
       <Dialog open={!!decideReq} onOpenChange={(o) => { if (!o) setDecideReq(null); }}>
-        <DialogContent className="max-w-lg" data-testid="req-decide-dialog">
+        <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto" data-testid="req-decide-dialog">
           <DialogHeader><DialogTitle>{t("wp05.decide.title", { number: decideReq?.request_number || "" })}</DialogTitle></DialogHeader>
           {decideReq && (
             <div className="space-y-3 text-sm">
-              <div className="space-y-1">
+              <div className="space-y-3">
+                <Label>{t("wp05.decide.item_id")}</Label>
                 {(decideReq.lines || []).map((ln) => (
-                  <div key={ln.id} className="flex items-center gap-2">
-                    <span className="flex-1">{ln.material_name} — {ln.qty_requested} {ln.unit}</span>
-                    <Input className="w-40 h-8 text-xs" placeholder={t("wp05.decide.item_id")} value={decideForm.items[ln.id] || ""}
-                      onChange={(e) => setDecideForm((f) => ({ ...f, items: { ...f.items, [ln.id]: e.target.value } }))} />
+                  <div key={ln.id} className="space-y-1" data-testid={`decide-line-${ln.id}`}>
+                    <span className="block">{ln.material_name} — {ln.qty_requested} {ln.unit}</span>
+                    <ItemPicker key={`${decideReq.id}-${ln.id}`} lineId={ln.id} name={ln.material_name} itemId={ln.item_id} search={searchItems}
+                      onPick={(item) => setDecideForm((f) => ({ ...f, items: { ...f.items, [ln.id]: item.id } }))} />
                   </div>
                 ))}
               </div>
@@ -473,7 +480,7 @@ export default function ProcurementPage() {
           )}
           <DialogFooter className="gap-2">
             <Button variant="outline" disabled={deciding || !decideForm.reason.trim()} onClick={() => sendDecision("reject")} data-testid="req-reject-btn">{t("wp05.decide.reject")}</Button>
-            <Button disabled={deciding} onClick={() => sendDecision("approve")} data-testid="req-approve-btn">
+            <Button disabled={deciding || !itemsReady} onClick={() => sendDecision("approve")} data-testid="req-approve-btn">
               {deciding ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4 mr-1" />}{t("wp05.decide.approve")}
             </Button>
           </DialogFooter>
