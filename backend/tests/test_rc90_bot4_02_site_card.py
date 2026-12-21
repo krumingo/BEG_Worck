@@ -49,7 +49,6 @@ def test_02_list_detail_dashboard_carry_no_phone_and_no_site_contact(monkeypatch
     run(monkeypatch, sc)
 
 
-@pytest.mark.xfail(strict=True, reason="BOT4-11")
 @pytest.mark.parametrize("role", NO_CONTACT)
 def test_03_owner_name_is_not_in_list_and_detail_invoice_details(monkeypatch, role):
     async def sc(c, op):
