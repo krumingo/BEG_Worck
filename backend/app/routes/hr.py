@@ -4,6 +4,7 @@ Routes - HR / Payroll (M4) Endpoints.
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from typing import Optional
 from datetime import datetime, timezone
+import math
 import uuid
 
 from app.db import db
@@ -333,6 +334,7 @@ async def list_advances(
 
 
 ADVANCE_CREATE_ACTION = "hr.advance.create"   # FIX-ADV-01: the Idempotency-Key namespace
+#                                               (and the Р118 approval action, BOT3-06)
 
 
 @router.post("/advances", status_code=201)
@@ -351,6 +353,11 @@ async def create_advance(
     written (R29, Krum 06.11.2026: a money write without a key is refused) — with or without
     ``account_id``, as for the subcontractor advance (the key is checked by
     ``MoneyWrite.begin``, after validation and the reads, before any write).
+
+    BOT3-06 (Р118): above the firm's limit the advance/loan waits for ANOTHER person —
+    202 with one pending approval; no advance, no money movement. After the approval the same
+    body with ``approval_id`` (and a new key) gives it. The rule is the Payment Core's own
+    (``approval_gate``), per payment; with or without ``account_id``.
     """
     if not payroll_permission(user):
         raise HTTPException(status_code=403, detail="Insufficient permissions")
@@ -382,6 +389,8 @@ async def create_advance(
 
     if not data.amount or data.amount <= 0:
         raise HTTPException(status_code=400, detail="Сумата трябва да е положителна")
+    if not math.isfinite(data.amount):      # NaN / 1e309 would slip past the limit check
+        raise HTTPException(status_code=422, detail="Сумата трябва да е число")
 
     now = datetime.now(timezone.utc).isoformat()
     issued = data.issued_date or now[:10]
@@ -393,31 +402,58 @@ async def create_advance(
         if not account:
             raise HTTPException(status_code=404, detail="Сметката не е намерена")
 
+    # BOT3-06 (Р118): read-only, before the key is taken; bound to this exact request.
+    from fastapi.responses import JSONResponse
+    from app.services import payment_core
+    ctx = payment_core.PaymentContext(user=user, db=db, tenant=tenant)
+    request_body = data.model_dump(exclude={"approval_id"})
+    gate = await payment_core.approval_gate(
+        ctx, action=ADVANCE_CREATE_ACTION, amount=data.amount, request=request_body,
+        approval_id=data.approval_id, idempotency_key=(idempotency_key or "").strip())
+
     # FIX-ADV-01: after validation and the reads, right before the writes — the canonical
     # idempotency registry; no key -> 428 (R29), nothing written.
-    mw = await MoneyWrite.begin(user, ADVANCE_CREATE_ACTION, idempotency_key, data.model_dump())
+    mw = await MoneyWrite.begin(
+        user, ADVANCE_CREATE_ACTION, idempotency_key,
+        {**request_body, **({"approval_id": data.approval_id} if data.approval_id else {})})
+    waiting = mw.replay_payload()           # the same request again: the same 202
+    if waiting:
+        return JSONResponse(status_code=202, content=waiting)
     if mw.replay_id:
         return await tenant.advances.find_one({"id": mw.replay_id}, {"_id": 0})
+
+    if gate.must_ask:                       # ONE pending approval and nothing else (202)
+        async with mw:
+            appr = await payment_core.request_approval(
+                ctx, approval_id=mw.new_id("payment_approval"), action=ADVANCE_CREATE_ACTION,
+                amount=data.amount, currency=data.currency, request=request_body,
+                limit=gate.limit, idempotency_key=idempotency_key.strip(), subject={
+                    "type": "advance", "advance_type": data.type, "user_id": data.user_id,
+                    "recipient_name": recipient_name, "account_id": data.account_id,
+                    "project_id": data.project_id})
+            mw.result_payload = payment_core.pending_approval_response(appr)
+        return JSONResponse(status_code=202, content=mw.result_payload)
 
     advance_id = mw.new_id("advance")
     payment_id = mw.new_id("finance_payment") if account else None
     async with mw:
+        if gate.approval_id:                # the first write: "used" by this key, once
+            await payment_core.use_approval(ctx, gate.approval_id, idempotency_key.strip())
         # Cash movement — money leaves Каса/Банка (the missing register entry)
         if account:
             acc_type = (account.get("type") or "").lower()
             method = "Cash" if acc_type in ("cash", "каса") else "BankTransfer"
             # RC90 WP-04 (Р117, CLAUDE §2.5): the Outflow is written by the Payment Core —
             # the same row as before (+ ``advance_id``, + one canonical AuditEvent), once per key.
-            from app.services import payment_core
             await payment_core.record_payment(
-                payment_core.PaymentContext(user=user, db=db, tenant=tenant),
-                direction="Outflow", amount=data.amount, currency=data.currency, date=issued,
+                ctx, direction="Outflow", amount=data.amount, currency=data.currency, date=issued,
                 method=method, account_id=data.account_id, counterparty_name=recipient_name,
                 reference="", note=f"{type_label} · {recipient_name}",
-                extra={"category": type_label, "user_id": data.user_id, "advance_id": advance_id},
+                extra={"category": type_label, "user_id": data.user_id, "advance_id": advance_id,
+                       **({"approval_id": gate.approval_id} if gate.approval_id else {})},
                 payment_id=payment_id, idempotency_key=mw.key, source="hr_advance",
                 source_ref={"advance_id": advance_id, "type": data.type},
-                insert_once=True, now=now)
+                insert_once=True, now=now, approval_id=gate.approval_id)
 
         advance = {
             "id": advance_id,
@@ -442,6 +478,8 @@ async def create_advance(
         }
         if master_person:
             advance["master_person_id"] = master_person["master_person_id"]
+        if gate.approval_id:
+            advance["payment_approval_id"] = gate.approval_id
         async with mw.insert_once():
             await tenant.advances.insert_one(mw.unique(advance))
 

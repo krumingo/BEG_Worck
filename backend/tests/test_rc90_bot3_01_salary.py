@@ -286,11 +286,10 @@ def test_14_rate_change_needs_second_person_flow002(monkeypatch, backend, mode):
     run(monkeypatch, backend, mode, scenario)
 
 
-@pytest.mark.xfail(strict=True, reason="BOT3-06")
 def test_15_advance_above_limit_waits_for_second_person_r118(monkeypatch, backend, mode):
     """Р118: «всяко плащане» над лимита чака друг човек. Авансът е плащане от каса към човек
-    (WP-04: «аванси през Payment Core»). POST /advances 2 000 € при лимит 1 000 € → трябва 202;
-    днес минава с 201 (hr.py:412 няма approval_gate, а траншът на договор и общото плащане имат)."""
+    (WP-04: «аванси през Payment Core»). POST /advances 2 000 € при лимит 1 000 € → 202
+    (BOT3-06, поправено в rc90/fix-04: същият approval_gate като транша на договор)."""
     async def scenario(c, op):
         await set_limit(op, 1000.0)
         r = await c.post("/api/advances", headers=hdr("admin-a"), json={
