@@ -3,7 +3,7 @@ import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { confirmLaborConflict, apiErrorText } from "@/lib/laborConflict";
 import { useTranslation } from "react-i18next";
 import API from "@/lib/api";
-import { askOver8, sendWithOver8 } from "@/lib/over8";
+import { sendLabor } from "@/lib/pausedObject";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -132,12 +132,13 @@ export default function WorkReportFormPage() {
 
   const totalHours = lines.reduce((sum, l) => sum + (l.hours || 0), 0);
 
-  // Р182: a day over 8 h (all objects) is confirmed by its author; null — not confirmed
-  const sendLines = () => sendWithOver8((confirmed) => API.put(`/work-reports/${report.id}`, {
+  // Р182: a day over 8 h (all objects) is confirmed by its author, a paused object takes a reason
+  // (Р203); null — not given
+  const sendLines = () => sendLabor((extra) => API.put(`/work-reports/${report.id}`, {
     summary_note: summaryNote,
     lines: lines.map((l) => ({ activity_name: l.activity_name, hours: l.hours, note: l.note })),
-    over_8_confirmed: confirmed,
-  }), false, askOver8(t));
+    ...extra,
+  }), t);
 
   const handleSave = async () => {
     if (!report) return;

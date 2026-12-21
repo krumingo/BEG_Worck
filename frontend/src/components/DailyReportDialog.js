@@ -20,7 +20,7 @@ import { useNavigate } from "react-router-dom";
 import { confirmLaborConflict, apiErrorText } from "@/lib/laborConflict";
 import { formatDate } from "@/lib/i18nUtils";
 import { useTranslation } from "react-i18next";
-import { askOver8, sendWithOver8 } from "@/lib/over8";
+import { sendLabor } from "@/lib/pausedObject";
 
 const STATUS_LABELS = { WORKING: "На работа", LEAVE: "Отпуск", ABSENT_UNEXCUSED: "Самоотлъчка", SICK: "Болен" };
 const STATUS_COLORS = { WORKING: "bg-emerald-500/15 text-emerald-400", LEAVE: "bg-blue-500/15 text-blue-400", ABSENT_UNEXCUSED: "bg-red-500/15 text-red-400", SICK: "bg-orange-500/15 text-orange-400" };
@@ -227,11 +227,11 @@ export default function DailyReportDialog({ open, onOpenChange, employeeId, empl
         })) : [],
       };
 
-      // Р182: a day over 8 h (all objects) is confirmed by its author
-      const res = await sendWithOver8((confirmed) => {
-        const body = { ...payload, over_8_confirmed: confirmed };
+      // Р182: a day over 8 h (all objects) is confirmed by its author; Р203: a paused object — with a reason
+      const res = await sendLabor((extra) => {
+        const body = { ...payload, ...extra };
         return rid ? API.put(`/daily-reports/${rid}`, body) : API.post("/daily-reports", body);
-      }, false, askOver8(t));
+      }, t);
       if (!res) return;                                   // not confirmed — nothing was written
       if (!rid) {
         rid = res.data.id;

@@ -3,7 +3,7 @@ import API from "@/lib/api";
 import { useNavigate } from "react-router-dom";
 import { confirmLaborConflict, apiErrorText } from "@/lib/laborConflict";
 import { useTranslation } from "react-i18next";
-import { askOver8, sendWithOver8 } from "@/lib/over8";
+import { sendLabor } from "@/lib/pausedObject";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -104,9 +104,9 @@ export default function ObjectDailyReportTab({ projectId }) {
         }
       }
 
-      const sent = await sendWithOver8((confirmed) => API.post("/daily-reports/batch-save", {
-        project_id: projectId, report_date: date, entries, over_8_confirmed: confirmed,
-      }), false, askOver8(t));                              // Р182
+      const sent = await sendLabor((extra) => API.post("/daily-reports/batch-save", {
+        project_id: projectId, report_date: date, entries, ...extra,
+      }), t);                                               // Р182, Р203
       if (!sent) return;
       setSaved(true);
       setTimeout(() => setSaved(false), 2000);

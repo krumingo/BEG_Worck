@@ -25,7 +25,8 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { toastLaborConflict, apiErrorText } from "@/lib/laborConflict";
-import { over8People, sendWithOver8 } from "@/lib/over8";
+import { over8People } from "@/lib/over8";
+import { askPauseReason, pausedToday, sendLabor, sendWithPauseReason } from "@/lib/pausedObject";
 
 // FG-665: the reason for removing a presence someone else marked (the server voids it)
 export function askRemovalReason(prompt = (typeof window !== "undefined" ? window.prompt : null)) {
@@ -103,6 +104,7 @@ export default function TechnicianDashboard() {
 
   // Object detail
   const [siteDetail, setSiteDetail] = useState(null);
+  const [pauseReasons, setPauseReasons] = useState({});   // Р203: {project_id: reason}
 
   // Quick actions
   const [quickScreen, setQuickScreen] = useState(null); // quickSmr | photoInvoice
@@ -304,6 +306,15 @@ export default function TechnicianDashboard() {
 
   const confirmOver8 = (message) => window.confirm(`${message}\n\n${t("wp03.over8Ask")}`);
 
+  // Р203: the reason on a paused object is asked once per object and offered again after that
+  const sitePause = [siteDetail, selectedSite].find(s => s && s.project_id === selectedSite?.project_id && "paused" in s)?.paused;
+  const siteReason = pauseReasons[selectedSite?.project_id] || null;
+  const askSiteReason = (message) => {
+    const why = askPauseReason(t, siteReason || "")(message);
+    if (why) setPauseReasons(all => ({ ...all, [selectedSite.project_id]: why }));
+    return why;
+  };
+
   const handleSubmit = async () => {
     const payload = buildPayload();
     if (!payload.length) { toast.error(t("technician.fillEntries")); return; }
@@ -317,15 +328,18 @@ export default function TechnicianDashboard() {
         .then(r => r.data.workers || {}).catch(() => workerDayHours);
       const over = over8People(payload, dayHours, toDelete);
       if (over.length && !confirmOver8(over.map(p => t("wp03.over8Line", { name: p.name, hours: p.total })).join("\n"))) return;
+      // Р203: a paused object — the reason too, so an offline report already carries it
+      const reason = pausedToday(sitePause) ? askSiteReason(sitePause.message) : null;
+      if (pausedToday(sitePause) && !reason) return;
       // M19.7: Delete old drafts when editing existing reports
       await Promise.all(toDelete.map(d => API.delete(`/technician/draft/${d.id}`).catch(() => null)));
       // PWA-02: without a connection (and the offline queue on) the report stays on the phone.
       const body = { project_id: selectedSite.project_id, entries: payload, general_notes: generalNotes || undefined };
-      const sent = await sendWithOver8((confirmed) => {
-        const data = confirmed ? { ...body, over_8_confirmed: true } : body;
+      const sent = await sendLabor((extra) => {
+        const data = { ...body, ...extra };
         return sendOrQueue({ opType: "technician.daily_report", projectId: selectedSite.project_id,
           payload: data, send: () => API.post("/technician/daily-report", data) });
-      }, over.length > 0, confirmOver8);
+      }, t, { over8: over.length > 0, reason, ask: askSiteReason });
       if (!sent) return;
       if (sent.queued) {
         // same exit as online, so the report is not sent twice from the review screen
@@ -619,6 +633,8 @@ export default function TechnicianDashboard() {
           </div>
         </div>
 
+        {sitePause && <p className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-400" data-testid="paused-notice">{sitePause.message}</p>}
+
         {/* Owner contacts */}
         {(d?.contact_owner?.name || d?.contact_owner?.phone) && (
           <div className="rounded-xl border border-border bg-card/50 px-3 py-2 flex items-center gap-3 text-xs">
@@ -744,12 +760,12 @@ export default function TechnicianDashboard() {
                 <Button onClick={async () => {
                   setEditSaving(true);
                   try {
-                    const saved = await sendWithOver8((confirmed) => API.put(`/technician/draft/${editDraft.id}`, {
+                    const saved = await sendLabor((extra) => API.put(`/technician/draft/${editDraft.id}`, {
                       smr_type: editDraft.smr_type,
                       hours: parseFloat(editDraft.hours) || 0,
                       notes: editDraft.notes,
-                      over_8_confirmed: confirmed,
-                    }), false, confirmOver8);
+                      ...extra,
+                    }), t, { ask: askSiteReason });
                     if (!saved) return;
                     toast.success("Черновата е обновена");
                     setEditDraft(null);
@@ -782,16 +798,19 @@ export default function TechnicianDashboard() {
       const payload = workers.map(w => ({ worker_id: w.worker_id, worker_name: w.worker_name, status: "Present" }));
       const url = `/technician/site/${selectedSite.project_id}/attendance`;
       let saved;
+      // Р203: a new person on a paused object needs a reason
+      const post = (more) => sendWithPauseReason((extra) => API.post(url, { workers: payload, ...more, ...extra }), siteReason, askSiteReason);
       try {
-        saved = await API.post(url, { workers: payload });
+        saved = await post({});
       } catch (err) {
         // FG-665: removing someone else's entry needs a reason — ask for it and send it
         const d = err && err.response && err.response.data && err.response.data.detail;
         if (!(err.response && err.response.status === 422 && d && d.error_code === "REASON_REQUIRED")) throw err;
         const reason = askRemovalReason();
-        if (!reason) return;
-        saved = await API.post(url, { workers: payload, removal_reason: reason });
+        if (!reason) return false;
+        saved = await post({ removal_reason: reason });
       }
+      if (!saved) return false;
       setRosterRefused((saved && saved.data && saved.data.refused) || []);
       try {
         const [detailRes, draftsRes] = await Promise.all([
@@ -801,6 +820,16 @@ export default function TechnicianDashboard() {
         setSiteDetail(detailRes.data);
         setExistingDrafts(draftsRes.data.items || []);
       } catch {}
+      return true;
+    };
+    // the list on the screen stays as it was when nothing was saved (no reason, or an error)
+    const addAndSave = async (newList) => {
+      const before = enrichedRoster;
+      setEnrichedRoster(newList);
+      let saved = false;
+      try { saved = await saveRoster(newList); } catch (err) { toast.error(apiErrorText(err)); }
+      if (!saved) setEnrichedRoster(before);
+      return saved;
     };
 
     // === Actions (each auto-saves) ===
@@ -826,9 +855,7 @@ export default function TechnicianDashboard() {
     const addFromShortlist = async (w) => {
       if (enrichedRoster.some(r => r.worker_id === w.worker_id)) return;
       const newList = [...enrichedRoster, { worker_id: w.worker_id, worker_name: w.worker_name, avatar_url: w.avatar_url || null, position: w.position || "", status: "Present" }];
-      setEnrichedRoster(newList);
-      await saveRoster(newList);
-      toast.success("Добавен в списъка");
+      if (await addAndSave(newList)) toast.success("Добавен в списъка");
     };
 
     const addFromPicker = async () => {
@@ -839,11 +866,9 @@ export default function TechnicianDashboard() {
         return { worker_id: wid, worker_name: p?.worker_name || "", avatar_url: p?.avatar_url || null, position: p?.position || "", status: "Present" };
       });
       const newList = [...enrichedRoster, ...toAdd];
-      setEnrichedRoster(newList);
       setSelectedToAdd([]);
       setShowAddPeople(false);
-      await saveRoster(newList);
-      toast.success(`${toAdd.length} добавени`);
+      if (await addAndSave(newList)) toast.success(`${toAdd.length} добавени`);
     };
 
     const todayStr = new Date().toLocaleDateString("bg-BG", { weekday: "long", day: "numeric", month: "long", year: "numeric" });

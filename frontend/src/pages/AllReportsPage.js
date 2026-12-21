@@ -7,6 +7,7 @@ import { payTypeLabel } from "@/lib/payTypes";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import PausedObjectMark from "@/components/PausedObjectMark";
 import ProjectContextBar from "@/components/ProjectContextBar";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
@@ -383,8 +384,9 @@ export default function AllReportsPage() {
                       {filedStamp(r, t) && (
                         <div className="text-[9px] text-muted-foreground mt-0.5 truncate max-w-[160px]" data-testid={`filed-stamp-${r.id}`}>{filedStamp(r, t)}</div>
                       )}
-                      {(r.backdated || r.over_8_confirmed || r.over_8_unconfirmed || r.moved_from_project_id) && (
-                        <div className="flex gap-1 mt-0.5">
+                      {(r.backdated || r.over_8_confirmed || r.over_8_unconfirmed || r.moved_from_project_id || r.project_paused) && (
+                        <div className="flex flex-wrap gap-1 mt-0.5">
+                          <PausedObjectMark r={r} />
                           {r.backdated && <Badge variant="outline" className="text-[8px] px-1 py-0 bg-amber-500/10 text-amber-400 border-amber-500/30">{t("wp03.badge.backdated")}</Badge>}
                           {r.over_8_confirmed && <Badge variant="outline" className="text-[8px] px-1 py-0">{t("wp03.badge.over8")}</Badge>}
                           {r.over_8_unconfirmed && <Badge variant="outline" className="text-[8px] px-1 py-0 bg-red-500/10 text-red-400 border-red-500/30">{t("wp03.badge.over8Unconfirmed")}</Badge>}

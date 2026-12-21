@@ -4,6 +4,8 @@ import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import API from "@/lib/api";
 import { sendOrQueue, STATUS } from "@/lib/offline";
+import { apiErrorText } from "@/lib/laborConflict";
+import { askPauseReason, pausedToday, PRESENT, sendWithPauseReason } from "@/lib/pausedObject";
 import { formatDate, formatTime } from "@/lib/i18nUtils";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -84,15 +86,21 @@ export default function MyDayPage() {
   useEffect(() => { fetchToday(); }, [fetchToday]);
 
   const handleMark = async (status) => {
+    // Р203: a paused object — the warning and the reason before the mark is sent (or queued)
+    const paused = PRESENT.includes(status) ? data?.active_projects?.find((p) => p.id === selectedProject)?.paused : null;
+    const ask = askPauseReason(t);
+    const reason = pausedToday(paused) ? ask(paused.message) : null;
+    if (pausedToday(paused) && !reason) return;
     setMarking(true);
     try {
       // PWA-02: without a connection (and the offline queue on) the mark stays on the phone.
-      const r = await sendOrQueue({
+      const r = await sendWithPauseReason((extra) => sendOrQueue({
         opType: "attendance.mark",
         projectId: selectedProject || null,
-        payload: { project_id: selectedProject || null, status, note },
-        send: () => API.post("/attendance/mark", { project_id: selectedProject || null, status, note, source: "Web" }),
-      });
+        payload: { project_id: selectedProject || null, status, note, ...extra },
+        send: () => API.post("/attendance/mark", { project_id: selectedProject || null, status, note, source: "Web", ...extra }),
+      }), reason, ask);
+      if (!r) return;
       if (r.queued) {
         setQueuedMessage(STATUS.saved);
       } else {
@@ -100,7 +108,7 @@ export default function MyDayPage() {
       }
       setNote("");
     } catch (err) {
-      alert(err.response?.data?.detail || t("toast.errorOccurred"));
+      alert(apiErrorText(err, t("toast.errorOccurred")));
     } finally {
       setMarking(false);
     }
@@ -198,6 +206,11 @@ export default function MyDayPage() {
                   ))}
                 </SelectContent>
               </Select>
+              {activeProjects.find((p) => p.id === selectedProject)?.paused && (
+                <p className="mt-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-400" data-testid="paused-notice">
+                  {activeProjects.find((p) => p.id === selectedProject).paused.message}
+                </p>
+              )}
             </div>
           )}
 

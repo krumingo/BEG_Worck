@@ -13,7 +13,7 @@ import { useTranslation } from "react-i18next";
 import { useSearchParams, useNavigate } from "react-router-dom";
 import { useActiveProject } from "@/contexts/ProjectContext";
 import API from "@/lib/api";
-import { askOver8, sendWithOver8 } from "@/lib/over8";
+import { sendLabor } from "@/lib/pausedObject";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -197,15 +197,15 @@ export default function DailyLogsPage() {
     }
     
     try {
-      const sent = await sendWithOver8((confirmed) => API.post("/daily-logs", {
+      const sent = await sendLabor((extra) => API.post("/daily-logs", {
         site_id: selectedSite,
         date: selectedDate,
         work_type_id: selectedWorkType,
         entries: selectedEntries,
         notes: notes || null,
         attachments: [],
-        over_8_confirmed: confirmed,
-      }), false, askOver8(t));                              // Р182
+        ...extra,
+      }), t);                                               // Р182, Р203
       if (!sent) return;
       
       toast.success("Дневният отчет е записан");
