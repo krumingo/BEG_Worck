@@ -441,6 +441,7 @@ def test_split_equally_keeps_the_sum():
 ])
 def test_site_attendance_role_member_and_today(monkeypatch, backend, who, project, day, reason, code):
     async def scenario(c, op):
+        await op.users.insert_one({"id": "w-new", "org_id": ORG, "role": "Worker", "is_active": True})
         r = await c.post("/api/technician/site/%s/attendance" % project, headers=headers(who), json={
             "date": day, "reason": reason, "workers": [{"worker_id": "w-new", "status": "Present"}]})
         assert r.status_code == code, r.text
