@@ -43,6 +43,8 @@ from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Any, Dict, List, Optional, Sequence
 
+from pymongo.errors import PyMongoError
+
 from app.audit.envelope import (
     build_event,
     RETENTION_R2_PROJECT_OPERATIONAL,
@@ -693,6 +695,119 @@ class CommandService:
         tenant_collection,          # TenantCollection for warehouse_transactions
         inp: CommandInput,
     ) -> ExecuteResult:
+        action = inp.action
+        await self._prepare(ctx, tenant_db, tenant_collection, inp)
+
+        # CODEX C14.1 — audit serialization under concurrent writes.
+        # The previous service-level `_MAX_RETRIES=5` manual retry
+        # exhausted under 10 concurrent cross-item writes because the
+        # chain-head CAS forces WriteConflict on contention and the
+        # manual loop had neither Mongo's exponential backoff nor its
+        # 120-second transaction retry deadline.
+        #
+        # The fix is architectural, NOT a bigger retry count:
+        # `session.with_transaction(callback)` delegates WriteConflict
+        # retry to the MongoDB driver, which implements the canonical
+        # Mongo pattern — exponential backoff with jitter, retry while
+        # the server's `transactionLifetimeLimitSeconds` allows, and
+        # strict respect for TransientTransactionError /
+        # UnknownTransactionCommitResult labels. Ten concurrent writes
+        # serialize fairly on the single chain-head doc without any
+        # writer losing all of a small retry budget.
+        #
+        # The outer `_MAX_RETRIES` wrapper remains only for errors
+        # that are NOT a transient tx error — a non-transient failure
+        # here means a configuration or integrity problem, not a race.
+        try:
+            return await self._execute_one_attempt(
+                ctx, tenant_db, tenant_collection, inp,
+            )
+        except (WarehouseMovementError, IdempotencyConflict) as exc:
+            if isinstance(exc, IdempotencyConflict):
+                raise IdempotencyConflictError(str(exc), context={
+                    "action": action.value, "key": inp.idempotency_key}) from exc
+            raise
+        except Exception as exc:
+            # `session.with_transaction` already drained the transient
+            # retries; anything escaping here is a hard failure that
+            # the retry loop cannot address.
+            if _is_sequence_duplicate_error(exc):
+                # Duplicate-key on `(tenant_id, ledger_sequence)` /
+                # `(tenant_id, sequence)` can still appear if an
+                # external writer touched the audit collection; retry
+                # once at the service level before giving up.
+                try:
+                    return await self._execute_one_attempt(
+                        ctx, tenant_db, tenant_collection, inp,
+                    )
+                except Exception as retry_exc:
+                    raise AuditChainWriteError(
+                        f"transaction failed after retry: {retry_exc}"
+                    ) from retry_exc
+            raise AuditChainWriteError(
+                f"transaction failed: {exc}"
+            ) from exc
+
+    async def execute_atomic(self, ctx, tenant_db, tenant_collection, body):
+        """RC90 (BOT2-04 / BOT2-05) — several commands of ONE action of a person (the
+        departure of a trip, the acceptance of a delivery) and the documents that
+        belong to it, in one transaction: all of it is written, or nothing.
+
+        ``body(run, session)`` awaits ``run(CommandInput)`` for every movement — the
+        same checks, rights and ledger write as :meth:`execute` — and saves its own
+        documents with ``session=session``. The driver may run ``body`` again (a
+        WriteConflict): it must build every ``CommandInput`` anew and have no effect
+        outside the session. Any exception of ``body`` aborts the transaction and
+        propagates unchanged.
+
+        A receipt linked to an invoice needs its lock documents before the
+        transaction — it is refused here and goes through :meth:`execute`.
+        """
+        # before the transaction: an index build would wait for the transaction's own locks
+        await self._ensure_indexes(tenant_db)
+
+        async def attempt():
+            try:
+                session_cm = await self._client.start_session()
+            except Exception as exc:
+                raise TransactionsNotSupportedError(
+                    f"replica-set session unavailable: {exc}") from exc
+            async with session_cm as session:
+                captured: Dict[str, Any] = {}
+
+                async def _tx_body(session_arg):
+                    async def run(inp: CommandInput) -> ExecuteResult:
+                        if inp.invoice_id or inp.invoice_line_id:
+                            raise InvariantViolationError(
+                                "an invoice-linked receipt is a single command",
+                                context={"action": inp.action.value})
+                        await self._prepare(ctx, tenant_db, tenant_collection, inp,
+                                            session=session_arg)
+                        return await self._execute_in_tx(
+                            session=session_arg, tenant_db=tenant_db,
+                            tenant_collection=tenant_collection, inp=inp)
+                    captured["value"] = await body(run, session_arg)
+
+                await session.with_transaction(_tx_body)
+                return captured["value"]
+
+        for last in (False, True):
+            try:
+                return await attempt()
+            except IdempotencyConflict as exc:
+                raise IdempotencyConflictError(str(exc)) from exc
+            except PyMongoError as exc:
+                # the same single retry as execute(): an external audit writer took
+                # the sequence; anything else is a hard failure, nothing written.
+                if last or not _is_sequence_duplicate_error(exc):
+                    raise AuditChainWriteError(f"transaction failed: {exc}") from exc
+
+    async def _prepare(self, ctx, tenant_db, tenant_collection, inp: CommandInput, *,
+                       session=None) -> None:
+        """Everything decided before the ledger write: bindings, rights, shape rules,
+        evidence, indexes, line locks. ``session`` — only inside
+        :meth:`execute_atomic`, so an acceptance sees the dispatch written earlier in
+        the same transaction."""
         # 5C-C26e — Р28 (Крум 06.11.2026): the canonical warehouse writes in
         # off / shadow / enforce alike (replaces the TASK 5C "enforce only"
         # refusal). The mode only chooses WHO decides the rights: enforce →
@@ -730,7 +845,8 @@ class CommandService:
             # 5C-C25 (FG-19, Р18) / 5C-C26i (FG-70): an acceptance drains its
             # own dispatch's transit bucket and lands where that dispatch was
             # addressed — transfers AND warehouse → project dispatches.
-            dispatch = await self._bind_acceptance_to_transit(tenant_collection, inp)
+            dispatch = await self._bind_acceptance_to_transit(
+                tenant_collection, inp, session=session)
             await self._check_dispatch_acceptance(tenant_db, inp, dispatch)
             await self._bind_subproject_parent(tenant_db, inp)
             self._bind_write_off_project(inp)
@@ -804,56 +920,6 @@ class CommandService:
             for si in await supplier_invoices_of_receipt(
                     tenant_collection.tenant, inp.invoice_id, inp.invoice_line_id):
                 await ensure_supplier_invoice_lock(tenant_collection.tenant, si)
-
-        # CODEX C14.1 — audit serialization under concurrent writes.
-        # The previous service-level `_MAX_RETRIES=5` manual retry
-        # exhausted under 10 concurrent cross-item writes because the
-        # chain-head CAS forces WriteConflict on contention and the
-        # manual loop had neither Mongo's exponential backoff nor its
-        # 120-second transaction retry deadline.
-        #
-        # The fix is architectural, NOT a bigger retry count:
-        # `session.with_transaction(callback)` delegates WriteConflict
-        # retry to the MongoDB driver, which implements the canonical
-        # Mongo pattern — exponential backoff with jitter, retry while
-        # the server's `transactionLifetimeLimitSeconds` allows, and
-        # strict respect for TransientTransactionError /
-        # UnknownTransactionCommitResult labels. Ten concurrent writes
-        # serialize fairly on the single chain-head doc without any
-        # writer losing all of a small retry budget.
-        #
-        # The outer `_MAX_RETRIES` wrapper remains only for errors
-        # that are NOT a transient tx error — a non-transient failure
-        # here means a configuration or integrity problem, not a race.
-        try:
-            return await self._execute_one_attempt(
-                ctx, tenant_db, tenant_collection, inp,
-            )
-        except (WarehouseMovementError, IdempotencyConflict) as exc:
-            if isinstance(exc, IdempotencyConflict):
-                raise IdempotencyConflictError(str(exc), context={
-                    "action": action.value, "key": inp.idempotency_key}) from exc
-            raise
-        except Exception as exc:
-            # `session.with_transaction` already drained the transient
-            # retries; anything escaping here is a hard failure that
-            # the retry loop cannot address.
-            if _is_sequence_duplicate_error(exc):
-                # Duplicate-key on `(tenant_id, ledger_sequence)` /
-                # `(tenant_id, sequence)` can still appear if an
-                # external writer touched the audit collection; retry
-                # once at the service level before giving up.
-                try:
-                    return await self._execute_one_attempt(
-                        ctx, tenant_db, tenant_collection, inp,
-                    )
-                except Exception as retry_exc:
-                    raise AuditChainWriteError(
-                        f"transaction failed after retry: {retry_exc}"
-                    ) from retry_exc
-            raise AuditChainWriteError(
-                f"transaction failed: {exc}"
-            ) from exc
 
     async def _execute_one_attempt(
         self, ctx, tenant_db, tenant_collection, inp,
@@ -1643,7 +1709,8 @@ class CommandService:
                          "supplied_unit_value": str(inp.unit_value)},
             )
 
-    async def _bind_acceptance_to_transit(self, tenant_collection, inp: CommandInput) -> None:
+    async def _bind_acceptance_to_transit(self, tenant_collection, inp: CommandInput, *,
+                                          session=None) -> None:
         """5C-C25 — server-side binding of an acceptance to its dispatch.
 
         * FG-19: the source is ALWAYS the in-transit bucket of the named
@@ -1677,6 +1744,7 @@ class CommandService:
         dispatch = await tenant_collection.find_one(
             {"movement_id": inp.dispatch_movement_id},
             {"action": 1, "transfer_target": 1, "project_id": 1, "_id": 0},
+            **({} if session is None else {"session": session}),
         )
         if not dispatch:
             return None  # refused in the transaction (unknown dispatch)

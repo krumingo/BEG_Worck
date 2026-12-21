@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, Request
 from app.db import db
 from app.deps.modules import require_m2
 from app.services.deliveries import requests as rq, trips
-from app.services.deliveries.common import KeyedOp, err, history
+from app.services.deliveries.common import KeyedOp, check_body, err, history
 from app.services.deliveries.constants import DECIDER_ROLES, DRIVER_ROLE, TRIP_KIND
 from app.tenancy.data_access import TenantData
 
@@ -26,6 +26,7 @@ def _tenant(user: dict) -> TenantData:
 
 async def _run(request: Request, user: dict, action: str, payload: dict, fn):
     tenant = _tenant(user)
+    check_body(payload.get("body") or {})
     op = KeyedOp(tenant, user, action, request.headers.get("Idempotency-Key"))
     return await op.run(payload, lambda: fn(tenant, op))
 
