@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
 from typing import Optional, List
 import logging
+import math
 
 logger = logging.getLogger(__name__)
 from datetime import datetime, timezone
@@ -486,6 +487,17 @@ async def _get_next_act_no(org_id):
     return f"SA-{n:04d}"
 
 
+def _act_qty(value) -> float:
+    """BOT4-23 (FLOW-021): a certified quantity is a finite number > 0; a correction of a
+    confirmed act is its own reversal, never a minus line (422 before any write)."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)) \
+            or not math.isfinite(value) or value <= 0:
+        raise HTTPException(status_code=422, detail={
+            "error_code": "ACT_QTY_INVALID", "field": "current_certified_qty",
+            "message": "Актуваното количество е число > 0"})
+    return float(value)
+
+
 @router.post("/subcontractor-acts", status_code=201)
 async def create_subcontractor_act(data: dict, user: dict = Depends(require_m2)):
     await _require_sub_write(user)                       # BOT4-22
@@ -506,7 +518,7 @@ async def create_subcontractor_act(data: dict, user: dict = Depends(require_m2))
         pl = await tenant.subcontractor_package_lines.find_one({"id": pl_id}, {"_id": 0})
         if not pl:
             continue
-        current_qty = float(al.get("current_certified_qty", 0))
+        current_qty = _act_qty(al.get("current_certified_qty"))
         remaining = pl.get("remaining_qty", 0)
         if current_qty > remaining + 0.01:
             raise HTTPException(status_code=400, detail=f"Certification exceeds remaining: {pl.get('activity_name','')} remaining={remaining}, requested={current_qty}")

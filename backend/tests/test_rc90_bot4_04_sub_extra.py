@@ -93,7 +93,6 @@ def test_05_bad_retention_is_422(monkeypatch, extra):
     run(monkeypatch, sc)
 
 
-@pytest.mark.xfail(strict=True, reason="BOT4-23")
 @pytest.mark.parametrize("qty", [-10, 0])
 def test_06_negative_or_zero_quantity_is_refused(monkeypatch, qty):
     async def sc(c, op):
