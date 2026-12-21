@@ -680,7 +680,8 @@ async def _package_certified_totals(tenant, pkg_id: str, now: str,
         # RC90 WP-12: the retention of the acts is held on the package until it is released
         upd["retention_held_total"] = round(sum(held.values()), 2)
     # SUB-ADV-01: what is still owed = certified - paid - advance already deducted.
-    upd["payable_total"] = _payable(total_cert, {**pkg, **upd})
+    upd["payable_total"] = _payable(total_cert, {**pkg, **upd},
+                                    await _retention_matured(tenant, pkg_id))
     await tenant.subcontractor_packages.update_one({"id": pkg_id}, {"$set": upd})
 
 
@@ -916,13 +917,29 @@ ADVANCE_REVERSE_ACTION = "finance.subcontractor_advance_reversal.execute"
 NOT_ADVANCE = {"kind": {"$ne": ADVANCE_KIND}}
 
 
-def _payable(certified: float, pkg: Optional[dict]) -> float:
+async def _retention_matured(tenant, pkg_id: str) -> float:
+    """BOT4-27 (FLOW-004 „падеж“): the retention of the confirmed acts whose due date has
+    come — payable like the rest. Without a due date it stays held."""
+    today = datetime.now(timezone.utc).date().isoformat()
+    rows = await tenant.subcontractor_acts.find(
+        {"package_id": pkg_id, "status": "confirmed", "retention_due_date": {"$lte": today}},
+        {"_id": 0, "retention_amount": 1}).to_list(None)
+    return round(sum(float(r.get("retention_amount") or 0) for r in rows), 2)
+
+
+def _retention_held(matured: float) -> dict:
+    """The retention still held on the package, as an expression of ``retention_held_total``
+    (read in the same atomic update as ``certified_total``)."""
+    return {"$max": [0, {"$subtract": [{"$ifNull": ["$retention_held_total", 0]}, matured]}]}
+
+
+def _payable(certified: float, pkg: Optional[dict], matured: float = 0.0) -> float:
     """What is still owed on the package: certified - paid - advance deducted (>= 0).
-    RC90 WP-12: minus the retention held (FLOW-021 „ретенции“) — shown as payable later."""
+    RC90 WP-12: minus the retention held (FLOW-021 „ретенции“) — payable once it is due."""
     pkg = pkg or {}
     return max(0.0, round(float(certified or 0) - float(pkg.get("paid_total") or 0)
                           - float(pkg.get("advance_deducted_total") or 0)
-                          - float(pkg.get("retention_held_total") or 0), 2))
+                          - max(0.0, float(pkg.get("retention_held_total") or 0) - matured), 2))
 
 
 def _act_retention(data: dict, certified_total: float) -> dict:
@@ -987,6 +1004,7 @@ async def _reserve_within_certified(tenant, pkg_id: str, amount: float, reservat
     keys can never both pass):
 
       * committed + amount + deducted <= certified_total   (FG-90, PAYMENT_EXCEEDS_CERTIFIED)
+        minus the retention still held (BOT4-27)           (PAYMENT_EXCEEDS_RETENTION)
       * deducted <= advance_total (confirmed) - deducted - deductions pending
                                                          (ADVANCE_DEDUCTION_EXCEEDS_OUTSTANDING)
       * deducted + pending on this act + deducted <= the act's certified total
@@ -1008,8 +1026,10 @@ async def _reserve_within_certified(tenant, pkg_id: str, amount: float, reservat
 
     def once(field_expr, new_value):        # unchanged when this id is already reserved
         return {"$cond": [already, field_expr, new_value]}
+    matured = await _retention_matured(tenant, pkg_id)
     conds = [{"$lte": [{"$add": [_COMMITTED, amount + deducted]},
-                       {"$add": [{"$ifNull": ["$certified_total", 0]}, _CENT]}]},
+                       {"$add": [{"$subtract": [{"$ifNull": ["$certified_total", 0]},
+                                                _retention_held(matured)]}, _CENT]}]},
              # F-76-01: the contract headroom holds for an ordinary payment too (the deducted
              # part only moves from the outstanding advance into committed).
              _within_contract(amount)]
@@ -1062,6 +1082,14 @@ async def _reserve_within_certified(tenant, pkg_id: str, amount: float, reservat
             "error_code": "PAYMENT_EXCEEDS_PACKAGE_VALUE",
             "message": "Плащането заедно с неприспаднатия аванс надвишава договорната стойност "
                        "на пакета; приспаднете аванса изрично по акта"})
+    held = max(0.0, float(pkg.get("retention_held_total") or 0) - matured)
+    if held > 0 and not over_certified \
+            and committed + amount + deducted > float(pkg.get("certified_total") or 0) - held + _CENT:
+        raise HTTPException(status_code=409, detail={
+            "error_code": "PAYMENT_EXCEEDS_RETENTION",
+            "message": "По пакета са задържани %.2f до падежа им; сега могат да се платят най-много "
+                       "%.2f" % (held, max(0.0, float(pkg.get("certified_total") or 0) - held
+                                           - committed))})
     raise HTTPException(status_code=409, detail={
         "error_code": "PAYMENT_EXCEEDS_CERTIFIED",
         "message": "Плащането надвишава актуваното (сертифицираното) по пакета; "
@@ -1112,7 +1140,7 @@ async def _refresh_package_totals(tenant, pkg_id: str, now: str) -> None:
     advance_pending_total / advance_deduction_pending_total  reserved, not yet confirmed
                       (an interrupted request; its retry with the same key confirms it);
     advance_outstanding     advance_total - advance_deducted_total;
-    payable_total     certified - paid - advance deducted (>= 0);
+    payable_total     certified - paid - advance deducted - retention still held (>= 0);
     cash_out_total    the whole cash flow to the package: advances + ordinary payments
                       (= аванс + плащания по актове бруто − приспаднато)."""
     # FG-105 (#69): summed in the database — every payment of the package is counted.
@@ -1121,6 +1149,7 @@ async def _refresh_package_totals(tenant, pkg_id: str, now: str) -> None:
         {"$group": {"_id": None, "total": {"$sum": "$amount"}}},
     ]).to_list(1)
     paid = round(float(agg[0]["total"]) if agg else 0.0, 2)
+    held = _retention_held(await _retention_matured(tenant, pkg_id))          # BOT4-27
     await tenant.subcontractor_packages.update_one({"id": pkg_id}, [{"$set": {
         "paid_total": paid,
         "advance_total": {"$round": [_ADV_TOTAL, 2]},
@@ -1129,7 +1158,8 @@ async def _refresh_package_totals(tenant, pkg_id: str, now: str) -> None:
         "advance_deduction_pending_total": {"$round": [_DED_PENDING, 2]},
         "advance_outstanding": {"$round": [{"$subtract": [_ADV_TOTAL, _ADV_DEDUCTED]}, 2]},
         "payable_total": {"$max": [0, {"$round": [{"$subtract": [
-            {"$subtract": [{"$ifNull": ["$certified_total", 0]}, paid]}, _ADV_DEDUCTED]}, 2]}]},
+            {"$subtract": [{"$ifNull": ["$certified_total", 0]}, paid]},
+            {"$add": [_ADV_DEDUCTED, held]}]}, 2]}]},
         "cash_out_total": {"$round": [{"$add": [_ADV_TOTAL, paid]}, 2]},
         "updated_at": now,
     }}])

@@ -131,7 +131,6 @@ def test_09_same_line_twice_in_one_act_cannot_exceed_the_assigned_qty(monkeypatc
 
 
 @real
-@pytest.mark.xfail(strict=True, reason="BOT4-27")
 def test_10_payment_does_not_eat_the_retention(monkeypatch):
     async def sc(c, op):
         act = ok(await sub_act(c, qty=40, retention_percent=10,

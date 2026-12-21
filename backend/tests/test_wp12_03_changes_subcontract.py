@@ -4,7 +4,7 @@ RC90 WP-12, поправки по BOT-4: допълнителни СМР (FLOW-0
 """
 import pytest
 
-from tests.rc90_bot4_support import (NO_CONTACT, PRJ, ROLES, code_of, hdr, ok, refused, run)
+from tests.rc90_bot4_support import (NO_CONTACT, PRJ, ROLES, code_of, hdr, ok, real, refused, run)
 
 FIELD = ("Technician",) + NO_CONTACT
 
@@ -133,3 +133,30 @@ def test_07_an_interrupted_confirm_is_finished_by_the_next_one(monkeypatch):
         p = await op.subcontractor_packages.find_one({"id": "bot4-pkg"})
         assert (p["certified_total"], p["retention_held_total"], p["payable_total"]) == (200, 20, 180)
     run(monkeypatch, sc)
+
+
+# ───────────────────────────────────────────────────────── BOT4-27
+async def _pay(c, act, amount):
+    return await c.post("/api/subcontractor-payments", headers=hdr("owner-a"), json={
+        "package_id": "bot4-pkg", "act_id": act["id"], "amount": amount, "account_id": "acc-bank-a"})
+
+
+@real
+def test_08_the_net_is_paid_and_the_retention_only_after_its_due_date(monkeypatch):
+    async def sc(c, op):
+        a = await sub_act(c, ("bot4-pl", 40), retention_percent=10, retention_due_date="2099-12-31")
+        ok(await sub_confirm(c, a))
+        r = await _pay(c, a, 180.01)
+        assert r.status_code == 409 and code_of(r) == "PAYMENT_EXCEEDS_RETENTION", r.text[:200]
+        assert await op.finance_payments.count_documents({"source": "subcontractor_payment"}) == 0
+        ok(await _pay(c, a, 180), 201)
+        p = await op.subcontractor_packages.find_one({"id": "bot4-pkg"})
+        assert (p["paid_total"], p["retention_held_total"], p["payable_total"]) == (180, 20, 0)
+        assert (await _pay(c, a, 20)).status_code == 409
+        # падежът дойде → задържаното се плаща, но не повече от актуваното
+        await op.subcontractor_acts.update_one({"id": a["id"]},
+                                               {"$set": {"retention_due_date": "2026-01-01"}})
+        ok(await _pay(c, a, 20), 201)
+        r = await _pay(c, a, 1)
+        assert r.status_code == 409 and code_of(r) == "PAYMENT_EXCEEDS_CERTIFIED"
+    run(monkeypatch, sc, backend="real")
