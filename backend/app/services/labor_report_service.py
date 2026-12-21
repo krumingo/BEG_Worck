@@ -146,9 +146,11 @@ async def check_may_report(tenant: TenantData, actor: dict, worker_id: str, proj
     raise _forbidden("Можете да отчитате само собствения си труд.")
 
 
-async def check_workers_exist(tenant: TenantData, actor: dict, worker_ids: Iterable[str]) -> None:
+async def check_workers_exist(tenant: TenantData, actor: dict, worker_ids: Iterable[str],
+                              names: Optional[Dict[str, str]] = None, what: str = "отчет") -> None:
     """BOT1-05 (Р183): the person reported is a user / employee of THIS company — no labor and
-    no presence for somebody who does not exist (it could reach a pay run)."""
+    no presence for somebody who does not exist (it could reach a pay run). ``names`` / ``what``:
+    who and what the refusal names (the site attendance list carries typed names)."""
     ids = {w for w in worker_ids if w != actor.get("id")}
     if not ids:
         return
@@ -161,7 +163,8 @@ async def check_workers_exist(tenant: TenantData, actor: dict, worker_ids: Itera
     for wid in sorted(ids - known, key=str):
         raise HTTPException(status_code=404, detail={
             "error_code": ERR_WORKER, "worker_id": wid,
-            "message": "Човекът не е намерен сред хората на фирмата — отчет за него не се записва."})
+            "message": "%s не е намерен сред хората на фирмата — %s за него не се записва."
+                       % ((names or {}).get(wid) or "Човекът", what)})
 
 
 # ═══════════════════════════════════════════════════════════════════ backdate (FLOW-014)

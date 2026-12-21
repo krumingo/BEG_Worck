@@ -156,3 +156,34 @@ def test_confirming_does_not_replace_the_reason_for_a_past_day(monkeypatch, back
         ln = (await lines(op))[0]
         assert ln["over_8_confirmed"] is True and ln["backdated"] is True
     run(monkeypatch, backend, scenario)
+
+
+# ═══════════════════════════════════════════════ присъствие — само за човек от фирмата
+def test_site_attendance_refuses_a_person_who_does_not_exist(monkeypatch, backend):
+    async def scenario(c, op):
+        async def save(*workers, who="tech"):
+            return await c.post("/api/technician/site/%s/attendance" % P, headers=headers(who), json={"workers": [
+                {"worker_id": w, "worker_name": n} for w, n in workers]})
+        for who in ("tech", "admin"):
+            r = await save((W0, "W0"), ("ghost", "Няма Такъв"), who=who)
+            assert r.status_code == 404 and detail(r)["error_code"] == "WORKER_NOT_FOUND", r.text
+            assert detail(r)["worker_id"] == "ghost" and "Няма Такъв" in detail(r)["message"]
+        assert await op.attendance_entries.count_documents({"user_id": {"$in": [W0, "ghost"]}, "date": TODAY}) == 0
+        assert await op.site_daily_rosters.count_documents({"project_id": P, "date": TODAY}) == 0
+        assert (await save((W0, "W0"), (W1, "W1"))).status_code == 200
+        assert await op.attendance_entries.count_documents({"project_id": P, "date": TODAY}) == 2
+    run(monkeypatch, backend, scenario, present=())
+
+
+def test_an_old_list_with_such_a_person_can_be_cleaned(monkeypatch, backend):
+    """He was saved before the rule: the list without him is accepted, his entry is voided."""
+    async def scenario(c, op):
+        org = (await op.users.find_one({"id": W0}))["org_id"]
+        await mark(op, "ghost", "Present")
+        await op.site_daily_rosters.insert_one({"id": "r1", "org_id": org, "project_id": P, "date": TODAY,
+                                                "workers": [{"worker_id": "ghost", "worker_name": "Няма Такъв"}]})
+        r = await c.post("/api/technician/site/%s/attendance" % P, headers=headers("tech"), json={
+            "workers": [{"worker_id": W0, "worker_name": "W0"}], "removal_reason": "няма такъв човек"})
+        assert r.status_code == 200, r.text
+        assert [w["worker_id"] for w in (await op.site_daily_rosters.find_one({"id": "r1"}))["workers"]] == [W0]
+    run(monkeypatch, backend, scenario, present=())

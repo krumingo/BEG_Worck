@@ -515,6 +515,9 @@ async def save_site_attendance(project_id: str, data: AttendanceRosterSubmit, us
     d = data.date or datetime.now(timezone.utc).strftime("%Y-%m-%d")
     now = datetime.now(timezone.utc).isoformat()
     await guard_site_attendance(tenant, user, project_id, d, data.reason or data.removal_reason)
+    # BOT1-05: as for the report — only people of the company, checked before anything is written
+    listed = {w.get("worker_id") or w.get("id", ""): w.get("worker_name") or w.get("name", "") for w in data.workers}
+    await labor.check_workers_exist(tenant, user, set(listed) - {""}, names=listed, what="присъствие")
 
     # FG-650: workers left out of today's list — checked BEFORE anything is written. Their
     # presence on this object is voided (never deleted), with a reason; refused if in use.
