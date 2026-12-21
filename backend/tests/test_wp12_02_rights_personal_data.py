@@ -125,3 +125,27 @@ def test_09_the_technician_on_site_keeps_the_phones_in_the_field_detail(monkeypa
         assert d["contact_owner"]["phone"] == PHONE and d["contact_hidden"] is False
         assert d["contact_responsible"]["phone"] == PHONE_SITE
     run(monkeypatch, sc)
+
+
+# ───────────────────────────────────────────────────────── BOT4-13
+CLIENT_READS = ("/api/persons", "/api/persons/bot4-person",
+                "/api/persons/find-by-phone?phone=%2B00000000044", "/api/companies",
+                "/api/companies/none", "/api/companies/find-by-eik?eik=000000000",
+                "/api/projects/%s/invoice-context" % PRJ)
+
+
+@pytest.mark.parametrize("role", NO_CONTACT)
+def test_10_the_client_register_is_closed_for_the_field_roles(monkeypatch, role):
+    async def sc(c, op):
+        for path in CLIENT_READS:
+            refused(await c.get(path, headers=hdr(ROLES[role])), 403)
+    run(monkeypatch, sc)
+
+
+@pytest.mark.parametrize("role", ("Owner", "Admin", "Accountant", "SiteManager", "Technician"))
+def test_11_the_office_and_the_technician_read_the_client(monkeypatch, role):
+    async def sc(c, op):
+        rows = ok(await c.get("/api/persons", headers=hdr(ROLES[role])))
+        assert [r["id"] for r in rows] == ["bot4-person"]
+        ok(await c.get("/api/companies", headers=hdr(ROLES[role])))
+    run(monkeypatch, sc)

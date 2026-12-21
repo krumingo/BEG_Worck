@@ -1058,9 +1058,18 @@ class PersonUpdate(BaseModel):
     notes: Optional[str] = None
 
 
+def _require_client_read(user: dict) -> None:
+    """BOT4-13 (Р184, FLOW-010 §3.2): the register of the clients — names, phones, addresses —
+    only for the roles that see the owner of a project; a worker, driver, viewer or
+    warehousekeeper gets 403, before any read."""
+    if not project_site.sees_site_contact(user):
+        raise HTTPException(status_code=403, detail="Insufficient permissions")
+
+
 @router.get("/persons")
 async def list_persons(user: dict = Depends(get_current_user), q: Optional[str] = None):
     """List all persons in organization"""
+    _require_client_read(user)
     tenant = _tenant(user)
     query = {"org_id": user["org_id"]}
     persons = await tenant.persons.find(query, {"_id": 0}).sort("last_name", 1).to_list(500)
@@ -1107,6 +1116,7 @@ async def create_person(data: PersonCreate, user: dict = Depends(get_current_use
 @router.get("/persons/find-by-phone")
 async def find_person_by_phone(phone: str, user: dict = Depends(get_current_user)):
     """Find person by phone number"""
+    _require_client_read(user)
     tenant = _tenant(user)
     normalized = normalize_phone(phone)
     person = await tenant.persons.find_one({"org_id": user["org_id"], "phone": normalized}, {"_id": 0})
@@ -1118,6 +1128,7 @@ async def find_person_by_phone(phone: str, user: dict = Depends(get_current_user
 @router.get("/persons/{person_id}")
 async def get_person(person_id: str, user: dict = Depends(get_current_user)):
     """Get person by ID"""
+    _require_client_read(user)
     tenant = _tenant(user)
     person = await tenant.persons.find_one({"id": person_id, "org_id": user["org_id"]}, {"_id": 0})
     if not person:
@@ -1225,6 +1236,7 @@ class CompanyUpdate(BaseModel):
 @router.get("/companies")
 async def list_companies(user: dict = Depends(get_current_user), q: Optional[str] = None):
     """List all companies in organization"""
+    _require_client_read(user)
     tenant = _tenant(user)
     query = {"org_id": user["org_id"]}
     companies = await tenant.companies.find(query, {"_id": 0}).sort("name", 1).to_list(500)
@@ -1272,6 +1284,7 @@ async def create_company(data: CompanyCreate, user: dict = Depends(get_current_u
 @router.get("/companies/find-by-eik")
 async def find_company_by_eik(eik: str, user: dict = Depends(get_current_user)):
     """Find company by EIK"""
+    _require_client_read(user)
     tenant = _tenant(user)
     normalized = normalize_eik(eik)
     company = await tenant.companies.find_one({"org_id": user["org_id"], "eik": normalized}, {"_id": 0})
@@ -1283,6 +1296,7 @@ async def find_company_by_eik(eik: str, user: dict = Depends(get_current_user)):
 @router.get("/companies/{company_id}")
 async def get_company(company_id: str, user: dict = Depends(get_current_user)):
     """Get company by ID"""
+    _require_client_read(user)
     tenant = _tenant(user)
     company = await tenant.companies.find_one({"id": company_id, "org_id": user["org_id"]}, {"_id": 0})
     if not company:
@@ -1485,6 +1499,7 @@ async def delete_project_photo(photo_id: str, body: Optional[dict] = Body(None),
 @router.get("/projects/{project_id}/invoice-context")
 async def get_invoice_context(project_id: str, user: dict = Depends(get_current_user)):
     """Get pre-fill data for creating an invoice from a project context."""
+    _require_client_read(user)          # BOT4-13: the client's name / ЕГН / phone
     tenant = _tenant(user)
     org_id = user["org_id"]
     project = await tenant.projects.find_one({"id": project_id, "org_id": org_id}, {"_id": 0})

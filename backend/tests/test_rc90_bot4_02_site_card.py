@@ -78,10 +78,14 @@ def test_05_field_site_detail_hides_the_contacts(monkeypatch, role):
     run(monkeypatch, sc)
 
 
-@pytest.mark.xfail(strict=True, reason="BOT4-13")
+# client-info и search/unified са в clients.py (WP-15) — остават отворени.
+_WP15 = pytest.mark.xfail(strict=True, reason="BOT4-13 (WP-15 clients.py)")
+
+
 @pytest.mark.parametrize("path", [
-    f"/api/projects/{PRJ}/client-info", "/api/persons", "/api/persons/bot4-person",
-    "/api/clients/search/unified"])
+    pytest.param(f"/api/projects/{PRJ}/client-info", marks=_WP15),
+    "/api/persons", "/api/persons/bot4-person",
+    pytest.param("/api/clients/search/unified", marks=_WP15)])
 def test_06_worker_does_not_get_the_owner_phone_from_client_endpoints(monkeypatch, path):
     async def sc(c, op):
         await _no_contact(c, "Worker", path, allow_403=True)
