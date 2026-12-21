@@ -14,6 +14,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useActiveProject } from "@/contexts/ProjectContext";
 import { useSearchParams } from "react-router-dom";
 import API from "@/lib/api";
+import { errorText, fileProblem, uploadFile } from "@/components/media/mediaApi";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -258,23 +259,19 @@ export default function MissingSMRPage() {
     if (!selected) return;
     const file = e.target.files?.[0];
     if (!file) return;
+    const problem = fileProblem(file);
+    if (problem) { toast.error(problem); e.target.value = ""; return; }
     setUploading(true);
     try {
-      const fd = new FormData();
-      fd.append("file", file);
-      fd.append("context_type", "project");
-      fd.append("context_id", selected.project_id);
-      const uploadRes = await API.post("/media/upload", fd, {
-        headers: { "Content-Type": "multipart/form-data" },
-      });
-      const { id: media_id, url, filename } = uploadRes.data;
+      const { id: media_id, url, filename } = await uploadFile(file, {
+        contextType: "project", contextId: selected.project_id });
       const res = await API.post(`/missing-smr/${selected.id}/attachments`, {
         media_id, url, filename: filename || file.name,
       });
       setSelected(res.data);
       toast.success(t("missingSMR.photoAdded"));
     } catch (err) {
-      toast.error(err.response?.data?.detail || t("missingSMR.uploadError"));
+      toast.error(errorText(err, t("missingSMR.uploadError")));
     } finally {
       setUploading(false);
       e.target.value = "";

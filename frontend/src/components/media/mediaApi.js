@@ -46,6 +46,21 @@ export async function uploadFile(file, { contextType, contextId, category, tags,
   return r.data;
 }
 
+/** The photo of an employee (cropped, JPEG) → the address to keep in ``avatar_url``. The server
+ *  shows that address without a login only while the employee carries it (fix-10b). */
+export async function uploadEmployeePhoto(userId, blob) {
+  const file = new File([blob], "avatar.jpg", { type: "image/jpeg" });
+  const r = await uploadFile(file, { contextType: "profile", contextId: userId });
+  return `/api/media/avatar/${r.url.split("/").pop()}`;
+}
+
+/** Why the photo of an employee did not go through, for the screen. */
+export function employeePhotoError(err, t) {
+  if (!err || !err.response) return t("wp10.employeePhoto.noConnection");
+  if (err.response.status === 403) return t("wp10.employeePhoto.noRight");
+  return errorText(err, t("wp10.employeePhoto.serverError"));
+}
+
 export const getTaxonomy = () => API.get("/media/taxonomy").then((r) => r.data);
 export const getGallery = (params) => API.get("/media/gallery", { params }).then((r) => r.data);
 export const getMedia = (id) => API.get(`/media/${id}`).then((r) => r.data);

@@ -4,7 +4,7 @@
 import { useRef, useState } from "react";
 import { Camera } from "lucide-react";
 import { toast } from "sonner";
-import API from "@/lib/api";
+import { uploadFile } from "@/components/media/mediaApi";
 import { sendOrQueue, STATUS } from "@/lib/offline";
 import { sha256Hex } from "@/lib/offline/crypto";
 import { Button } from "@/components/ui/button";
@@ -42,13 +42,7 @@ export default function SitePhotoButton({ projectId, allowed = true, className =
         file,
         payload: { sha256, size: file.size, mime: file.type, filename: file.name,
           context_type: "project", context_id: projectId },
-        send: () => {
-          const fd = new FormData();
-          fd.append("file", file);
-          fd.append("context_type", "project");
-          fd.append("context_id", projectId);
-          return API.post("/media/upload", fd, { headers: { "Content-Type": "multipart/form-data" } });
-        },
+        send: () => uploadFile(file, { contextType: "project", contextId: projectId }),
       });
       toast.success(r.queued ? STATUS.saved : "Снимката е качена");
     } catch {

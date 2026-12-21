@@ -93,3 +93,21 @@ test("no evidence → nothing is sent", async () => {
   expect(mockToast.error).toHaveBeenCalledWith(bg.materialWaste.evidenceRequired);
   expect(mockPost).not.toHaveBeenCalled();
 });
+
+// fix-10b (BOT6-07): the evidence goes through the shared upload — same limits, a category
+test("the evidence is uploaded as a defect photo of the project; a wrong file is refused before that", async () => {
+  mockPost.mockImplementation((url) => Promise.resolve(
+    url === "/media/upload" ? { data: { id: "media-1" } } : { data: { movement_id: "m1" } }));
+  await openAndFill();
+  const input = screen.getByTestId("waste-evidence");
+  const good = input.files[0];
+  fireEvent.change(input, { target: { files: [new File(["x"], "a.mp4", { type: "video/mp4" })] } });
+  fireEvent.click(screen.getByTestId("submit-waste"));
+  expect(mockToast.error).toHaveBeenCalledWith(expect.stringMatching(/PDF/));
+  expect(mockPost).not.toHaveBeenCalled();
+  fireEvent.change(input, { target: { files: [good] } });
+  fireEvent.click(screen.getByTestId("submit-waste"));
+  await waitFor(() => expect(mockPost).toHaveBeenCalledTimes(2));
+  const form = mockPost.mock.calls[0][1];
+  expect([form.get("context_type"), form.get("context_id"), form.get("category")]).toEqual(["project", "p1", "defect"]);
+});
