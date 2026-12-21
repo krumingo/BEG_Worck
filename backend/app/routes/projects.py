@@ -1603,9 +1603,8 @@ async def get_project_dashboard(project_id: str, user: dict = Depends(get_curren
     org_id = user["org_id"]
     
     # ── Fetch project ───────────────────────────────────────────────────────
-    project = await tenant.projects.find_one({"id": project_id, "org_id": org_id}, {"_id": 0})
-    if not project:
-        raise HTTPException(status_code=404, detail="Project not found")
+    # BOT4-14 (FLOW-002): the same access as GET /projects/{id} — 404 unknown, 403 not mine
+    project = await _readable_project(user, project_id)
     
     # ── Card 1: Project Info ────────────────────────────────────────────────
     card_project = {

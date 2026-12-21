@@ -92,7 +92,6 @@ def test_06_worker_does_not_get_the_owner_phone_from_client_endpoints(monkeypatc
     run(monkeypatch, sc)
 
 
-@pytest.mark.xfail(strict=True, reason="BOT4-14")
 @pytest.mark.parametrize("role", ("Worker", "Driver"))
 def test_07_dashboard_of_a_foreign_object_is_refused(monkeypatch, role):
     """Човек, който не е в екипа, не чете таблото на обекта (детайлът му връща 403)."""
