@@ -104,6 +104,7 @@ async def fetch_normalized_report_lines(
             "filed_by_name": d.get("filed_by_name"),
             "filed_by_role": d.get("filed_by_role"),
             "over_8_confirmed": bool(d.get("over_8_confirmed")),
+            "over_8_unconfirmed": bool(d.get("over_8_unconfirmed")),
             "late_request": bool(d.get("late_request")),
             "backdated": bool(d.get("backdated")),
             "moved_from_project_id": d.get("moved_from_project_id"),

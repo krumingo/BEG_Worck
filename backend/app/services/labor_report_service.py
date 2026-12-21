@@ -309,9 +309,13 @@ class LinePlan(dict):
 async def plan_lines(actor: dict, project_id: str, date: str, entries: List[dict], *,
                      reason: Optional[str] = None, sync: bool = False, allow_auto_presence: bool = True,
                      ignore_ids: Iterable[str] = (), skip_presence_for: Iterable[str] = (),
-                     late_request: bool = False) -> List[LinePlan]:
+                     late_request: bool = False,
+                     over_8_confirmed: Optional[bool] = None) -> List[LinePlan]:
     """Run every check for every entry BEFORE anything is written (all or nothing).
 
+    ``over_8_confirmed`` (Р182 / Р183, BOT1-01): True / False — the path asks its author about
+    a day over 8 h (False → 400 ``OVER_8_CONFIRM_REQUIRED``); None — the path cannot ask (the
+    older office forms) or asks for the whole request itself (``file_day_report``).
     ``entries``: ``{"worker_id", "worker_name", "activity", "hours", ...extra}``.
     ``ignore_ids``: lines this request replaces (they do not conflict with themselves).
     RC90 WP-03: ``allow_auto_presence`` is on for every path (В1 — the tenant flag still decides);
@@ -353,6 +357,8 @@ async def plan_lines(actor: dict, project_id: str, date: str, entries: List[dict
                    "activity": e.get("activity"), "hours": e.get("hours"), "status": "Draft",
                    "entered_by": actor["id"]}
         plans.append(LinePlan(entry=e, key=k, auto_presence=auto, date_mode=date_mode, reason=reason))
+    if over_8_confirmed is not None:
+        await confirm_over_8(tenant, org_id, date, plans, over_8_confirmed, ignore_ids=ignore_ids, sync=sync)
     return plans
 
 
@@ -449,9 +455,11 @@ def check_not_paid(doc: dict) -> None:
 
 
 # ═══════════════════════════════════════════════════════════════════ update / submit / void
-async def update_line(actor: dict, line: dict, changes: Dict[str, Any], reason: Optional[str] = None) -> dict:
+async def update_line(actor: dict, line: dict, changes: Dict[str, Any], reason: Optional[str] = None,
+                      over_8_confirmed: Optional[bool] = None) -> dict:
     """Edit a Draft / Submitted / Rejected line. A new activity is a new key → conflict check.
-    The editor is recorded (``last_edited_by``, ``correctors``) for four-eyes."""
+    The editor is recorded (``last_edited_by``, ``correctors``) for four-eyes.
+    ``over_8_confirmed`` as in ``plan_lines``: more hours that take the day over 8 h are asked."""
     tenant, org_id = _tenant(actor), actor["org_id"]
     check_not_paid(line)                                         # LAB-R96 step 4
     if line.get("status") not in EDITABLE:
@@ -460,6 +468,10 @@ async def update_line(actor: dict, line: dict, changes: Dict[str, Any], reason: 
     upd = {k: v for k, v in changes.items() if v is not None}
     if "hours" in upd:
         upd["hours"] = round(float(upd["hours"]), 2)
+        if over_8_confirmed is not None and upd["hours"] > float(line.get("hours") or 0) and await check_over_8(
+                tenant, org_id, line["worker_id"], line.get("worker_name") or "", line["date"], upd["hours"],
+                over_8_confirmed, ignore_ids=[line["id"]]):
+            upd.update({"over_8_confirmed": True, "over_8_confirmed_at": _now()})
     if "smr_type" in upd and norm_activity(upd["smr_type"]) != norm_activity(line.get("smr_type")):
         found = await find_existing(tenant, org_id, line["worker_id"], line["date"], line["project_id"],
                                     upd["smr_type"], ignore_ids=[line["id"]])
@@ -825,7 +837,7 @@ async def audit(actor: dict, action: str, line: dict, diff: dict, *, reason: Opt
 #
 # New fields on ``employee_daily_reports`` lines (no new collection):
 #   filed_by, filed_by_name, filed_by_role, source (SOURCES), over_8_confirmed,
-#   over_8_confirmed_at, late_request, late_requested_at, late_reason, late_confirmed_by,
+#   over_8_confirmed_at, over_8_unconfirmed (offline), late_request, late_requested_at, late_reason, late_confirmed_by,
 #   late_confirmed_at, late_confirm_reason, backdated, backdate_reason, entered_at,
 #   r190_self_approved, review_required, moved_from_project_id, moved_by, moved_at,
 #   move_reason, move_history[], side_activity, side_activity_type, file_ids[],
@@ -878,6 +890,8 @@ def rc90_fields(actor: dict, plan: LinePlan, now: str) -> dict:
            "source": e.get("source") or derive_source(actor, e["worker_id"])}
     if e.get("over_8_confirmed"):
         out.update({"over_8_confirmed": True, "over_8_confirmed_at": now})
+    elif e.get("over_8_unconfirmed"):                  # an offline record nobody can ask any more
+        out["over_8_unconfirmed"] = True
     mode = plan.get("date_mode")
     if mode == "late":
         out.update({"status": LATE_STATUS, "late_request": True, "late_requested_at": now,
@@ -941,19 +955,23 @@ async def audit_date_mode(actor: dict, doc: dict) -> None:
 
 
 # ─────────────────────────────────────────────── over 8 h (Р182 / Р183)
-async def day_hours(tenant: TenantData, org_id: str, worker_id: str, date: str) -> float:
-    """The person's live hours that day (voided lines are hidden by the data layer)."""
+async def day_hours(tenant: TenantData, org_id: str, worker_id: str, date: str,
+                    ignore_ids: Iterable[str] = ()) -> float:
+    """The person's live hours that day (voided lines are hidden by the data layer);
+    ``ignore_ids`` — the lines the request replaces."""
+    ignore = set(ignore_ids or ())
     rows = await tenant.employee_daily_reports.find(
-        {"org_id": org_id, "worker_id": worker_id, "date": date}, {"_id": 0, "hours": 1, "status": 1}).to_list(None)
-    return round(sum(float(r.get("hours") or 0) for r in rows
-                     if (r.get("status") or "").upper() not in ("REJECTED", "VOIDED")), 2)
+        {"org_id": org_id, "worker_id": worker_id, "date": date},
+        {"_id": 0, "id": 1, "hours": 1, "status": 1}).to_list(None)
+    return round(sum(float(r.get("hours") or 0) for r in rows if r.get("id") not in ignore
+                     and (r.get("status") or "").upper() not in ("REJECTED", "VOIDED")), 2)
 
 
 async def check_over_8(tenant: TenantData, org_id: str, worker_id: str, worker_name: str, date: str,
-                       new_hours: float, confirmed: bool) -> bool:
+                       new_hours: float, confirmed: bool, ignore_ids: Iterable[str] = ()) -> bool:
     """Over 8 h for the day → the author must confirm („Потвърждавам", Р182); returns True when
     the day is over 8 h (the lines then carry ``over_8_confirmed``)."""
-    total = round(await day_hours(tenant, org_id, worker_id, date) + float(new_hours or 0), 2)
+    total = round(await day_hours(tenant, org_id, worker_id, date, ignore_ids) + float(new_hours or 0), 2)
     if total <= OVER_8:
         return False
     if not confirmed:
@@ -962,6 +980,22 @@ async def check_over_8(tenant: TenantData, org_id: str, worker_id: str, worker_n
             "message": "%s: %s ч. за %s — над 8 ч. Потвърдете („Потвърждавам“), отчетът отива при "
                        "Крум за проверка." % (worker_name or worker_id, total, date)})
     return True
+
+
+async def confirm_over_8(tenant: TenantData, org_id: str, date: str, plans: List[LinePlan], confirmed: bool,
+                         *, ignore_ids: Iterable[str] = (), sync: bool = False) -> None:
+    """The over-8 question for every person of the request (his planned lines of ALL objects +
+    what he already has that day). An offline record (``sync``) was made on the phone and cannot
+    be asked any more: it is not lost — its lines carry ``over_8_unconfirmed`` for the review."""
+    per_worker: Dict[str, List[LinePlan]] = {}
+    for p in plans:
+        per_worker.setdefault(p["entry"]["worker_id"], []).append(p)
+    for wid, mine in per_worker.items():
+        hours = sum(float(p["entry"].get("hours") or 0) for p in mine)
+        if await check_over_8(tenant, org_id, wid, mine[0]["entry"].get("worker_name") or "", date, hours,
+                              confirmed or sync, ignore_ids):
+            for p in mine:
+                p["entry"]["over_8_confirmed" if confirmed else "over_8_unconfirmed"] = True
 
 
 # ─────────────────────────────────────────────── activities „Управление" / „Доставка (курс)"
@@ -1033,16 +1067,7 @@ async def file_day_report(actor: dict, date: Optional[str], entries: List[dict],
     for pid, ents in by_project.items():
         plans.append((pid, await plan_lines(actor, pid, date, ents, reason=reason, late_request=late_request)))
     if not skip_over_8:
-        per_worker: Dict[str, float] = {}
-        for e in clean:
-            per_worker[e["worker_id"]] = per_worker.get(e["worker_id"], 0) + e["hours"]
-        names = {e["worker_id"]: e.get("worker_name") for e in clean}
-        for wid, hrs in per_worker.items():
-            if await check_over_8(tenant, org_id, wid, names.get(wid) or "", date, hrs, over_8_confirmed):
-                for _pid, pl in plans:
-                    for p in pl:
-                        if p["entry"]["worker_id"] == wid:
-                            p["entry"]["over_8_confirmed"] = True
+        await confirm_over_8(tenant, org_id, date, [p for _pid, pl in plans for p in pl], over_8_confirmed)
     written = []
     for pid, pl in plans:
         written += await write_lines(actor, pl, pid, date, entry_mode=entry_mode,

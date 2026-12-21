@@ -392,10 +392,11 @@ export default function AllReportsPage() {
                       {filedStamp(r, t) && (
                         <div className="text-[9px] text-muted-foreground mt-0.5 truncate max-w-[160px]" data-testid={`filed-stamp-${r.id}`}>{filedStamp(r, t)}</div>
                       )}
-                      {(r.backdated || r.over_8_confirmed || r.moved_from_project_id) && (
+                      {(r.backdated || r.over_8_confirmed || r.over_8_unconfirmed || r.moved_from_project_id) && (
                         <div className="flex gap-1 mt-0.5">
                           {r.backdated && <Badge variant="outline" className="text-[8px] px-1 py-0 bg-amber-500/10 text-amber-400 border-amber-500/30">{t("wp03.badge.backdated")}</Badge>}
                           {r.over_8_confirmed && <Badge variant="outline" className="text-[8px] px-1 py-0">{t("wp03.badge.over8")}</Badge>}
+                          {r.over_8_unconfirmed && <Badge variant="outline" className="text-[8px] px-1 py-0 bg-red-500/10 text-red-400 border-red-500/30">{t("wp03.badge.over8Unconfirmed")}</Badge>}
                           {r.moved_from_project_id && <Badge variant="outline" className="text-[8px] px-1 py-0">{t("wp03.badge.moved")}</Badge>}
                         </div>
                       )}

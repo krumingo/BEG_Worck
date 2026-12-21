@@ -1059,14 +1059,12 @@ async def submit_daily_report_core(data: DailyReportSubmit, user: dict, sync_sta
         [{"worker_id": entry.worker_id or user["id"], "worker_name": entry.worker_name,
           "activity": entry.smr_type, "hours": entry.hours} for entry in data.entries],
         reason=data.general_notes or " ".join(e.notes or "" for e in data.entries).strip() or None,
-        sync=bool(sync_stamp), allow_auto_presence=True, late_request=data.late_request)
+        sync=bool(sync_stamp), allow_auto_presence=True, late_request=data.late_request,
+        over_8_confirmed=data.over_8_confirmed)                 # Р182/Р183: the same question here
     auto_presence = [p["auto_presence"] for p in plans if p.get("auto_presence")]
     # RC90 WP-03: a late request („Закъснял — чака офиса", Р61(3)) writes only its lines —
     # no presence, no „ново СМР", no work_report summary until the office confirms it
     late = any(p.get("date_mode") == "late" for p in plans)
-    for p in plans:
-        if data.over_8_confirmed:
-            p["entry"]["over_8_confirmed"] = True
 
     roster_ids = set()
     if roster:
@@ -1500,6 +1498,7 @@ class DraftLineUpdate(BaseModel):
     smr_type: Optional[str] = None
     hours: Optional[float] = None
     notes: Optional[str] = None
+    over_8_confirmed: bool = False              # RC90 WP-03 (Р182): as on the report itself
 
 
 
@@ -1633,7 +1632,8 @@ async def update_draft(draft_id: str, data: DraftLineUpdate, user: dict = Depend
         raise HTTPException(status_code=400, detail="Cannot edit approved/rejected reports")
     # LAB-R96: through the service (a new activity is a new key → "Вече има отчет"; editor kept)
     return await labor.update_line(user, doc, {"smr_type": data.smr_type, "hours": data.hours,
-                                               "notes": data.notes})
+                                               "notes": data.notes},
+                                   over_8_confirmed=data.over_8_confirmed)
 
 
 @router.delete("/technician/draft/{draft_id}")

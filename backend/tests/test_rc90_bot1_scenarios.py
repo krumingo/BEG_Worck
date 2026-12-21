@@ -181,7 +181,6 @@ def test_s1_the_day_can_never_exceed_24_hours_even_when_confirmed(monkeypatch, b
     run(monkeypatch, backend, scenario, auto_presence=True)
 
 
-@pytest.mark.xfail(strict=True, reason="BOT1-01 FLOW-013 Р182/Р183: POST /technician/daily-report не иска „над 8 ч“ потвърждение (12 ч без въпрос)")
 def test_s1_technician_old_endpoint_over_8_also_needs_confirmation(monkeypatch, backend):
     """Р183: техникът отчита хората си — „важат същите правила (над 8 ч. → потвърждение)“.
     Старият ``POST /technician/daily-report`` е пътят на съществуващия екран на техника."""

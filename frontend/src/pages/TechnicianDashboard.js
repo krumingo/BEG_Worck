@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { toastLaborConflict, apiErrorText } from "@/lib/laborConflict";
+import { over8People, sendWithOver8 } from "@/lib/over8";
 
 // FG-665: the reason for removing a presence someone else marked (the server voids it)
 export function askRemovalReason(prompt = (typeof window !== "undefined" ? window.prompt : null)) {
@@ -301,20 +302,31 @@ export default function TechnicianDashboard() {
     return allEntries;
   };
 
+  const confirmOver8 = (message) => window.confirm(`${message}\n\n${t("wp03.over8Ask")}`);
+
   const handleSubmit = async () => {
     const payload = buildPayload();
     if (!payload.length) { toast.error(t("technician.fillEntries")); return; }
     setSubmitting(true);
     try {
+      const toDelete = reportMode === "person" && editingWorkerIds.size > 0
+        ? existingDrafts.filter(d => editingWorkerIds.has(d.worker_id)) : [];
+      // RC90 WP-03 (Р182): „над 8 ч“ is asked before anything is deleted or queued
+      const ids = [...new Set(payload.map(e => e.worker_id))].join(",");
+      const dayHours = await API.get(`/technician/worker-day-hours?worker_ids=${ids}`)
+        .then(r => r.data.workers || {}).catch(() => workerDayHours);
+      const over = over8People(payload, dayHours, toDelete);
+      if (over.length && !confirmOver8(over.map(p => t("wp03.over8Line", { name: p.name, hours: p.total })).join("\n"))) return;
       // M19.7: Delete old drafts when editing existing reports
-      if (reportMode === "person" && editingWorkerIds.size > 0) {
-        const toDelete = existingDrafts.filter(d => editingWorkerIds.has(d.worker_id));
-        await Promise.all(toDelete.map(d => API.delete(`/technician/draft/${d.id}`).catch(() => null)));
-      }
+      await Promise.all(toDelete.map(d => API.delete(`/technician/draft/${d.id}`).catch(() => null)));
       // PWA-02: without a connection (and the offline queue on) the report stays on the phone.
       const body = { project_id: selectedSite.project_id, entries: payload, general_notes: generalNotes || undefined };
-      const sent = await sendOrQueue({ opType: "technician.daily_report", projectId: selectedSite.project_id,
-        payload: body, send: () => API.post("/technician/daily-report", body) });
+      const sent = await sendWithOver8((confirmed) => {
+        const data = confirmed ? { ...body, over_8_confirmed: true } : body;
+        return sendOrQueue({ opType: "technician.daily_report", projectId: selectedSite.project_id,
+          payload: data, send: () => API.post("/technician/daily-report", data) });
+      }, over.length > 0, confirmOver8);
+      if (!sent) return;
       if (sent.queued) {
         // same exit as online, so the report is not sent twice from the review screen
         toast.success(STATUS.saved);
@@ -732,11 +744,13 @@ export default function TechnicianDashboard() {
                 <Button onClick={async () => {
                   setEditSaving(true);
                   try {
-                    await API.put(`/technician/draft/${editDraft.id}`, {
+                    const saved = await sendWithOver8((confirmed) => API.put(`/technician/draft/${editDraft.id}`, {
                       smr_type: editDraft.smr_type,
                       hours: parseFloat(editDraft.hours) || 0,
                       notes: editDraft.notes,
-                    });
+                      over_8_confirmed: confirmed,
+                    }), false, confirmOver8);
+                    if (!saved) return;
                     toast.success("Черновата е обновена");
                     setEditDraft(null);
                     const [draftsRes, detailRes] = await Promise.all([
@@ -745,7 +759,7 @@ export default function TechnicianDashboard() {
                     ]);
                     setExistingDrafts(draftsRes.data.items || []);
                     setSiteDetail(detailRes.data);
-                  } catch (err) { toast.error(err.response?.data?.detail || "Грешка"); }
+                  } catch (err) { toast.error(apiErrorText(err, "Грешка")); }
                   finally { setEditSaving(false); }
                 }} disabled={editSaving} className="flex-1 h-12 rounded-xl bg-emerald-600 hover:bg-emerald-700">
                   {editSaving ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : null}Запази
