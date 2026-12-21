@@ -9,7 +9,11 @@ import pytest
 
 from tests.rc90_bot5_common import SECRET_PRICE, SECRET_RATE, SECRET_SALARY, UID, build_world, money_leaks
 
+import server  # noqa: F401  — every router loads at collection, before another file's mock db is in place
+
 FIELD = ("Worker", "Technician", "Driver")
+OFFICE_NO_PAY = ("SiteManager", "Warehousekeeper", "Viewer")          # fix-04b
+NO_PAY = FIELD + OFFICE_NO_PAY
 FINANCE = ("Owner", "Admin", "Accountant")
 MODES = ("off", "shadow", "enforce")
 PAY_KEYS = ("hourly_rate", "daily_rate", "monthly_salary", "rate_history", "pay_account_id", "akord_price",
@@ -38,8 +42,8 @@ def _keys(body):
 
 # ═══════════════════════════════════════════ BOT5-03 — собственият профил
 @pytest.mark.parametrize("path", ["", "/dashboard", "/calendar?month=2026-12"])
-def test_01_a_field_role_sees_its_own_record_without_pay(world, path):
-    for role in FIELD:
+def test_01_only_the_finance_roles_see_pay_in_their_own_record(world, path):
+    for role in NO_PAY:
         r = world.get(role, "/api/employees/%s%s" % (UID[role], path))
         assert r.status_code == 200, (role, path, r.text[:200])
         body = r.json()
@@ -51,14 +55,18 @@ def test_01_a_field_role_sees_its_own_record_without_pay(world, path):
 
 
 def test_02_the_hours_and_the_person_stay(world):
-    for role in FIELD:
+    for role in NO_PAY:
         me = world.get(role, "/api/employees/" + UID[role]).json()
         assert me["id"] == UID[role] and me["profile"]["position"] == "Зидар"
         dash = world.get(role, "/api/employees/%s/dashboard" % UID[role]).json()
         assert set(dash["hours_summary"]) == {"current_month_days", "current_month_hours", "total_projects"}
-        assert dash["profile"]["position"] == "Зидар" and dash["project_history"]
+        assert dash["profile"]["position"] == "Зидар" and "project_history" in dash
+        assert dash["project_history"] or role not in FIELD   # офисът няма обекти в света на бота
         cal = world.get(role, "/api/employees/%s/calendar?month=2026-12" % UID[role]).json()
-        assert cal["total_hours"] >= 6                      # отчетените часове се виждат
+        if role in FIELD:                                   # само те имат отчети в света на бота
+            assert cal["total_hours"] >= 6                  # отчетените часове се виждат
+        else:
+            assert "total_hours" in cal
 
 
 def test_03_someone_elses_record_is_still_closed_to_the_field(world):
@@ -66,6 +74,22 @@ def test_03_someone_elses_record_is_still_closed_to_the_field(world):
         for path in ("", "/dashboard", "/calendar"):
             r = world.get(role, "/api/employees/%s%s" % (UID["Owner"], path))
             assert r.status_code == 403, (role, path)
+
+
+def test_03b_the_site_manager_still_opens_people_without_pay_the_others_do_not(world):
+    for path in ("", "/dashboard", "/calendar"):
+        for role in ("Warehousekeeper", "Viewer"):
+            assert world.get(role, "/api/employees/%s%s" % (UID["Worker"], path)).status_code == 403
+    r = world.get("SiteManager", "/api/employees/%s/dashboard" % UID["Worker"])
+    assert r.status_code == 200 and r.json()["money_hidden"] is True         # Р98
+
+
+def test_04b_a_finance_role_sees_its_own_pay_too(world):
+    for role in FINANCE:
+        prof = world.get(role, "/api/employees/" + UID[role]).json()["profile"]
+        assert prof["hourly_rate"] == SECRET_RATE, role
+        dash = world.get(role, "/api/employees/%s/dashboard" % UID[role]).json()
+        assert "money_hidden" not in dash and dash["profile"]["hourly_rate"] == SECRET_RATE, role
 
 
 def test_04_the_finance_roles_still_see_the_pay(world):
@@ -89,7 +113,7 @@ SLIP_PATHS = ("/api/advances", "/api/payslips", "/api/payslips/slip_{u}", "/api/
 
 
 def test_05_advances_and_slips_are_closed_to_the_field_even_their_own(world):
-    for role in FIELD + ("SiteManager", "Warehousekeeper", "Viewer"):
+    for role in NO_PAY:
         for whose in (UID[role], UID["Owner"]):
             for path in SLIP_PATHS:
                 r = world.get(role, path.replace("{u}", whose))

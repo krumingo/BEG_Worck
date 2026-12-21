@@ -78,7 +78,7 @@ async def list_employees(request: Request, user: dict = Depends(require_m4)):
 
 @router.get("/employees/{user_id}")
 async def get_employee(user_id: str, request: Request, user: dict = Depends(require_m4)):
-    # Own record or a finance role; a field role's own record is without money (Р182, BOT5-03)
+    # Own record or a finance role; any other role's own record is without money (Р182)
     tenant = _tenant(user)
     if user["id"] != user_id and not payroll_permission(user):
         raise HTTPException(status_code=403, detail="Insufficient permissions")
@@ -752,7 +752,7 @@ async def get_employee_dashboard(user_id: str, request: Request, user: dict = De
     tenant = _tenant(user)
     org_id = user["org_id"]
     # FIX-PERM-01 (Р98): own record / finance roles — as before; SiteManager — no money;
-    # a field role's own record — no money either (Р182, BOT5-03).
+    # any other role's own record — no money either (Р182).
     view = await people_view(request, user, subject_id=user_id)
     if view is None:
         raise HTTPException(status_code=403, detail="Insufficient permissions")
