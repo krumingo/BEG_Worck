@@ -178,6 +178,8 @@ import AuditEventsPage from "@/pages/AuditEventsPage";
 // === RC90 WP-15 IMPORTS END ===
 
 // === RC90 WP-16 IMPORTS BEGIN ===
+import AlarmRulesPage from "@/pages/AlarmRulesPage";
+import ProblemPage from "@/pages/portal/problem/ProblemPage";
 // === RC90 WP-16 IMPORTS END ===
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -497,6 +499,8 @@ function AppRoutes() {
       {/* === RC90 WP-15 ROUTES END === */}
 
       {/* === RC90 WP-16 ROUTES BEGIN === */}
+      <Route path="/alarms/rules" element={<OwnerAdminRoute><AlarmRulesPage /></OwnerAdminRoute>} />
+      <Route path="/portal/problem" element={<CompanyProtectedRoute><ProblemPage /></CompanyProtectedRoute>} />
       {/* === RC90 WP-16 ROUTES END === */}
       
       {/* Company routes that also require platform admin (hybrid) */}

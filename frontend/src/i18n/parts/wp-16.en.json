@@ -1,1 +1,146 @@
-{}
+{
+  "wp16": {
+    "tile": "Problem",
+    "subtitle": "What needs action. \"Seen\" does not mean \"solved\".",
+    "level": {
+      "blocking": "Blocking",
+      "critical": "Critical",
+      "problem": "Problem",
+      "warning": "Warning",
+      "info": "Info"
+    },
+    "status": {
+      "active": "New",
+      "acknowledged": "Seen",
+      "resolved": "Solved",
+      "ignored": "Ignored"
+    },
+    "filter": {
+      "open": "Open",
+      "active": "New",
+      "acknowledged": "Seen",
+      "resolved": "Solved",
+      "ignored": "Ignored"
+    },
+    "byLevel": "New alarms by level",
+    "countHint": "The numbers are the new alarms nobody has seen yet. Tap a level to filter.",
+    "empty": "No open alarms",
+    "emptyFilter": "No alarms for this choice",
+    "more": "Show more ({{n}})",
+    "showAll": "Show all",
+    "notFound": "The alarm does not exist or is not for you.",
+    "checked": "Checked: {{n}} new, {{closed}} closed.",
+    "photo": "Photo",
+    "photoHidden": "{{n}} photos cannot be shown",
+    "reportedBy": "Reported by: {{name}}",
+    "because": "Reason",
+    "done": "What was done",
+    "autoClosed": "Closed by itself: the cause is gone.",
+    "openRecord": "Open the record",
+    "openSite": "To the object",
+    "open": "Open",
+    "retry": "Try again",
+    "offline": "No connection to the server. Try again.",
+    "failed": "That did not work. Try again.",
+    "step": {
+      "acknowledge": {
+        "action": "Seen",
+        "ok": "Marked as seen. It stays open."
+      },
+      "resolve": {
+        "action": "Solved",
+        "title": "Is it solved?",
+        "label": "What was done (optional)",
+        "hint": "If the cause is still there, the alarm will come back.",
+        "ok": "The alarm is solved."
+      },
+      "ignore": {
+        "action": "Ignore",
+        "title": "Ignore the alarm",
+        "label": "Reason",
+        "hint": "Required, and kept in the audit log.",
+        "ok": "The alarm is ignored."
+      },
+      "reopen": {
+        "action": "Open again",
+        "title": "Open again",
+        "label": "Reason",
+        "hint": "Required, and kept in the audit log.",
+        "ok": "The alarm is open again."
+      }
+    },
+    "rules": {
+      "title": "Alarm rules",
+      "subtitle": "When the program raises an alarm, on which level and who gets it.",
+      "edit": "Change",
+      "level": "Level",
+      "who": "Who gets it",
+      "whoHint": "Owner, Admin and Accountant get it for all objects, the others only for their own.",
+      "nobody": "With no role chosen, Owner and Admin get it.",
+      "gets": "Sent to",
+      "always": "Always on",
+      "switch": "Switch on or off: {{name}}",
+      "on": "\"{{name}}\" is on.",
+      "off": "\"{{name}}\" is off.",
+      "saved": "\"{{name}}\" is saved.",
+      "number": "The threshold is a number.",
+      "range": "The threshold is from {{from}} to {{to}}.",
+      "unit": {
+        "hours": "hours",
+        "days": "days",
+        "km": "km"
+      },
+      "threshold": {
+        "delivery_unaccepted": "Delivery not accepted for more than",
+        "report_pending": "Report waiting for review more than",
+        "over_8": "Worked in a day over",
+        "tool_overdue": "The return is late by more than",
+        "oil": "Left to the oil change under",
+        "other": "Threshold"
+      },
+      "what": {
+        "delivery_unaccepted": "An unloaded delivery is not accepted for more than {{n}} hours",
+        "report_pending": "A report waits for review more than {{n}} hours",
+        "over_8": "A person has over {{n}} hours in a day, not reviewed yet",
+        "tool_overdue": "A tool is not returned more than {{n}} days after its date",
+        "oil": "Under {{n}} km left to the oil change, or it is overdue",
+        "field_problem": "Somebody on the object pressed \"Problem\"",
+        "other": "Threshold: {{n}}"
+      }
+    },
+    "bell": {
+      "open": "Notifications, unread: {{n}}",
+      "title": "Unread notifications",
+      "none": "No unread notifications",
+      "noAlarms": "none new",
+      "all": "See all"
+    },
+    "brief": {
+      "open": "Open alarms: {{n}}"
+    },
+    "problem": {
+      "title": "Problem",
+      "pickSite": "Choose an object",
+      "photo": "Take a photo of the problem",
+      "morePhoto": "Another photo",
+      "removePhoto": "Remove the photo",
+      "photoKept": "Uploaded",
+      "maxPhotos": "Up to {{n}} photos at once.",
+      "what": "What is the problem?",
+      "send": "Send",
+      "needSite": "Choose an object.",
+      "needText": "Write in a few words what the problem is.",
+      "offline": "No connection, the problem is not sent. What you wrote is kept. Press \"Send\" when there is a connection.",
+      "offlinePhoto": "No connection, the photo is not uploaded. The text is kept on the phone, the photo only while this screen is open. Press \"Send\" when there is a connection.",
+      "withoutPhoto": "Save without the photo",
+      "sent": "Sent",
+      "sentText": "The manager got a notification. The answer will appear here.",
+      "queued": "Saved on the phone",
+      "queuedText": "It will be sent by itself when there is a connection.",
+      "again": "New problem",
+      "mine": "My signals",
+      "noSites": "You have no object to report on. Call the manager.",
+      "notReporter": "People from the objects report here."
+    }
+  }
+}

@@ -112,6 +112,7 @@ export const ROUTE_TEMPLATES = [
   // === RC90 WP-15 END ===
 
   // === RC90 WP-16 BEGIN ===
+  "/alarms/rules", "/portal/problem",
   // === RC90 WP-16 END ===
 ];
 const TEMPLATE_SEGMENTS = ROUTE_TEMPLATES.map((t) => t.split("/").filter(Boolean));
