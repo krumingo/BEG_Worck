@@ -81,3 +81,47 @@ def test_04_the_finance_roles_still_see_the_pay(world):
         lst = world.get(role, "/api/employees").json()
         me = next(e for e in lst if e["id"] == UID["Worker"])
         assert me["profile"]["hourly_rate"] == SECRET_RATE
+
+
+# ═══════════════════════════════════════════ BOT5-04 — аванси и фишове
+SLIP_PATHS = ("/api/advances", "/api/payslips", "/api/payslips/slip_{u}", "/api/payment-slips",
+              "/api/payment-slips/slip_{u}", "/api/payment-slips/slip_{u}/pdf")
+
+
+def test_05_advances_and_slips_are_closed_to_the_field_even_their_own(world):
+    for role in FIELD + ("SiteManager", "Warehousekeeper", "Viewer"):
+        for whose in (UID[role], UID["Owner"]):
+            for path in SLIP_PATHS:
+                r = world.get(role, path.replace("{u}", whose))
+                assert r.status_code == 403, (role, path, whose, r.status_code)
+                assert str(SECRET_SALARY) not in r.text and str(SECRET_PRICE) not in r.text
+
+
+def test_06_the_finance_roles_still_open_advances_and_slips(world):
+    me = UID["Technician"]
+    for role in FINANCE:
+        for path in SLIP_PATHS:
+            r = world.get(role, path.replace("{u}", me))
+            assert r.status_code == 200, (role, path, r.text[:200])
+        assert any(a["user_id"] == me and a["amount"] == SECRET_PRICE
+                   for a in world.get(role, "/api/advances").json())
+        slips = world.get(role, "/api/payment-slips", params={"employee_id": me}).json()["items"]
+        assert [s["earned_amount"] for s in slips] == [SECRET_SALARY]
+
+
+def test_07_no_payroll_read_leaks_money_to_the_field(world):
+    """Всички GET маршрути на hr.py и pay_runs.py — отказ или отговор без пари."""
+    import re
+    from app.routes import hr, pay_runs
+    for router in (hr.router, pay_runs.router):
+        for route in router.routes:
+            if "GET" not in route.methods:
+                continue
+            for role in FIELD:
+                me = UID[role]
+                url = "/api" + re.sub(r"\{(\w+)\}", lambda m: "slip_" + me if m.group(1) in (
+                    "slip_id", "payslip_id") else me, route.path)
+                r = world.get(role, url, params={"period_start": "2026-12-01", "period_end": "2026-12-31"})
+                if r.status_code == 200:
+                    assert money_leaks(r.json()) == [], (role, url)
+                    assert str(SECRET_SALARY) not in r.text, (role, url)

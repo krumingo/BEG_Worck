@@ -307,10 +307,8 @@ async def list_advances(
     user_id: Optional[str] = None,
     status: Optional[str] = None,
 ):
-    # Technicians can view own advances
-    if user["role"] == "Technician":
-        user_id = user["id"]
-    elif not payroll_permission(user):
+    # Finance roles only; a field role does not see its own advances either (Р182, BOT5-04)
+    if not payroll_permission(user):
         raise HTTPException(status_code=403, detail="Insufficient permissions")
     
     tenant = TenantData.for_user(db, user)          # W0-03E-A1
@@ -687,11 +685,9 @@ async def list_payslips(
     payroll_run_id: Optional[str] = None,
     user_id: Optional[str] = None,
 ):
-    # Technicians can only view own
+    # Finance roles only — nobody sees pay from the field, not even his own (Р182, BOT5-04)
     tenant = _tenant(user)
-    if user["role"] == "Technician":
-        user_id = user["id"]
-    elif not payroll_permission(user):
+    if not payroll_permission(user):
         raise HTTPException(status_code=403, detail="Insufficient permissions")
     
     payslips = await legacy_payslips(
@@ -726,13 +722,13 @@ async def list_payslips(
 @router.get("/payslips/{payslip_id}")
 async def get_payslip(payslip_id: str, user: dict = Depends(require_m4)):
     tenant = _tenant(user)
+    # Finance roles only (Р182, BOT5-04). Before: only a Technician was limited to his own
+    # slip and every other role could open ANY slip by its id.
+    if not payroll_permission(user):
+        raise HTTPException(status_code=403, detail="Insufficient permissions")
     payslip = await legacy_payslip_one(user["org_id"], payslip_id)
     if not payslip:
         raise HTTPException(status_code=404, detail="Payslip not found")
-    
-    # Technicians can only view own
-    if user["role"] == "Technician" and payslip["user_id"] != user["id"]:
-        raise HTTPException(status_code=403, detail="Access denied")
     
     # Enrich
     u = await tenant.users.find_one({"id": payslip["user_id"]}, {"_id": 0, "name": 1, "email": 1})
