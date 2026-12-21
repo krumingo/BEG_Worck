@@ -387,6 +387,9 @@ FINANCE_READS: List[FinanceRead] = [
     # === RC90 WP-13 FINANCE_READS END ===
 
     # === RC90 WP-14 FINANCE_READS BEGIN ===
+    # FLOW-034: one inbox over the approval queues; the finance rows and every amount only for
+    # the finance roles, a SiteManager gets quantities / hours of his own projects
+    _E("GET", "/api/approvals", MONEY_VALUES_READ, R20_5, CANON_D1),
     # === RC90 WP-14 FINANCE_READS END ===
 
     # === RC90 WP-15 FINANCE_READS BEGIN ===
@@ -456,6 +459,8 @@ NOT_MONEY: Dict[tuple, str] = {
     # === RC90 WP-13 NOT_MONEY END ===
 
     # === RC90 WP-14 NOT_MONEY BEGIN ===
+    ("GET", "/api/approvals/count"): "RC90 WP-14 (FLOW-034): two COUNTS for the menu badge, "
+                                     "no amount (app/routes/approvals_inbox.py)",
     # === RC90 WP-14 NOT_MONEY END ===
 
     # === RC90 WP-15 NOT_MONEY BEGIN ===

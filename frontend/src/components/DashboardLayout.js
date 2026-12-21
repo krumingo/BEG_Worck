@@ -65,6 +65,7 @@ import { Images } from "lucide-react";
 // === RC90 WP-13 IMPORTS END ===
 
 // === RC90 WP-14 IMPORTS BEGIN ===
+import ApprovalsNavIcon from "@/components/approvals/ApprovalsNavIcon";
 // === RC90 WP-14 IMPORTS END ===
 
 // === RC90 WP-15 IMPORTS BEGIN ===
@@ -213,6 +214,8 @@ const NAV_GROUPS = [
   // === RC90 WP-13 NAV END ===
 
   // === RC90 WP-14 NAV BEGIN ===
+  // the grouped menu is only for Owner / Admin / Accountant / SiteManager (= the inbox roles)
+  { id: "approvals", to: "/approvals", icon: ApprovalsNavIcon, labelKey: "nav.approvals", standalone: true },
   // === RC90 WP-14 NAV END ===
 
   // === RC90 WP-15 NAV BEGIN ===

@@ -1,1 +1,138 @@
-{}
+{
+  "nav": {
+    "approvals": "Одобрения"
+  },
+  "wp14": {
+    "title": "Одобрения",
+    "subtitle": "Всичко, което чака решение — на едно място",
+    "refresh": "Обнови",
+    "tab": {
+      "mine": "Чака мен",
+      "all": "Всички",
+      "approved": "Одобрени, чакат изпълнение"
+    },
+    "approvedHint": "Одобреното още не е платено. Парите тръгват чак когато натиснете „Плати“.",
+    "filter": "Вид",
+    "allKinds": "Всички видове",
+    "kind": {
+      "payment": "Плащане над лимита",
+      "reversal": "Сторно над лимита",
+      "tranche_reversal": "Сторно на транш",
+      "rate": "Смяна на ставка",
+      "receipt": "Бон",
+      "report": "Отчет за проверка",
+      "late_report": "Закъснял отчет",
+      "quantity": "Акордно количество",
+      "material_request": "Заявка за материал",
+      "asset_intake": "Приемане на актив",
+      "master_data": "Предложение в Master Data"
+    },
+    "action": {
+      "hr_advance_create": "аванс / заем",
+      "finance_contract_tranche_payment_create": "транш по договор",
+      "finance_subcontractor_payment_create": "плащане към подизпълнител",
+      "finance_subcontractor_advance_create": "аванс към подизпълнител",
+      "finance_subcontractor_payment_reversal_execute": "сторно на плащане към подизпълнител",
+      "finance_subcontractor_advance_reversal_execute": "сторно на аванс към подизпълнител",
+      "finance_payment_create": "общо плащане",
+      "finance_other_expense_create": "друг разход",
+      "finance_invoice_payment_create": "плащане по фактура",
+      "finance_allocation_cancel": "отмяна на плащане по фактура",
+      "finance_payment_reverse": "сторно на плащане",
+      "accountable_reimburse_create": "изплащане на лични пари",
+      "pay_run_mark_paid": "заплати"
+    },
+    "advanceType": {
+      "advance": "Аванс",
+      "loan": "Заем"
+    },
+    "entity": {
+      "person": "човек",
+      "organization": "фирма",
+      "activity": "СМР дейност",
+      "item": "материал",
+      "asset_type": "вид актив",
+      "physical_asset": "актив",
+      "unit": "мярка",
+      "location": "място",
+      "tag": "етикет"
+    },
+    "unit": {
+      "hour": "час",
+      "day": "ден",
+      "month": "месец"
+    },
+    "fact": {
+      "employees": "{{n}} души",
+      "hours": "{{n}} ч.",
+      "tranche": "транш {{n}}",
+      "from": "от {{date}}",
+      "needed": "за {{date}}",
+      "approvedBy": "одобри: {{name}}"
+    },
+    "askedBy": "Поискал: {{name}}, {{date}}",
+    "untitled": "Без име",
+    "overdue": "над 3 дни",
+    "approve": "Одобри",
+    "reject": "Откажи",
+    "withdraw": "Оттегли",
+    "cancel": "Назад",
+    "open": "Отвори записа",
+    "openToApprove": "Отвори и реши там",
+    "executePayment": "Плати",
+    "executeReversal": "Изпълни сторното",
+    "whyReject": "Причина (задължителна)",
+    "whyApprove": "Защо се приема (задължително)",
+    "approved": "Одобрено",
+    "approvedPayment": "Одобрено. Още не е платено — чака в „Одобрени, чакат изпълнение“.",
+    "rejected": "Отказано",
+    "withdrawn": "Оттеглено",
+    "executed": "Изпълнено",
+    "waitsAgain": "Нищо не е платено — заявката чака ново одобрение",
+    "error": "Не стана. Опитайте пак.",
+    "loadFailed": "Списъкът не се зареди",
+    "truncated": "Показани са само първите записи от всяка опашка",
+    "empty": {
+      "mine": "Нищо не чака вас",
+      "all": "Няма чакащи записи",
+      "approved": "Няма одобрени, които чакат изпълнение",
+      "others": "За други хора чакат {{n}} — вижте „Всички“"
+    },
+    "blocked": {
+      "SAME_PERSON": "Одобрява друг човек — не този, който го е поискал или въвел",
+      "ROLE": "Вашата роля само го вижда",
+      "RECEIPT_CHECKS": "Има непроверени или спорни редове — решава се в самия бон",
+      "CARD_ACCOUNT": "Изберете сметката на картата в самия бон",
+      "OVER_8": "Над 8 часа — извънредните се решават в отчета",
+      "HOURS_FIRST": "Първо се одобряват часовете, после количеството"
+    },
+    "badge": {
+      "waiting": "Чакат вас: {{n}}",
+      "approved": "Одобрени, чакат изпълнение: {{n}}"
+    },
+    "intake": {
+      "why": "Защо отказвате? (задължително)",
+      "send": "Откажи",
+      "back": "Назад"
+    },
+    "subscription": {
+      "none": "няма срок"
+    },
+    "limit": {
+      "title": "Лимит за плащане с втори човек",
+      "hint": "Плащане или сторно над тази сума чака одобрение от друг човек.",
+      "now": "В момента",
+      "off": "изключен",
+      "enabled": "Искам втори човек над лимита",
+      "amount": "Сума (EUR)",
+      "bad": "Въведете сума над 0",
+      "offWarning": "Без лимит всяко плащане минава от един човек, колкото и да е голямо.",
+      "reason": "Причина за промяната (задължителна)",
+      "save": "Запази лимита",
+      "saved": "Лимитът е записан",
+      "readonly": "Променят го само Собственик и Админ.",
+      "failed": "Лимитът не се зареди",
+      "history": "Промени"
+    }
+  }
+}

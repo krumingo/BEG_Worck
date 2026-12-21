@@ -105,6 +105,7 @@ export const ROUTE_TEMPLATES = [
   // === RC90 WP-13 END ===
 
   // === RC90 WP-14 BEGIN ===
+  "/approvals",
   // === RC90 WP-14 END ===
 
   // === RC90 WP-15 BEGIN ===

@@ -438,6 +438,8 @@ api_router.include_router(rc90_vehicles_router)
 # === RC90 WP-13 ROUTERS END ===
 
 # === RC90 WP-14 ROUTERS BEGIN ===
+from app.routes.approvals_inbox import router as approvals_inbox_router
+api_router.include_router(approvals_inbox_router)
 # === RC90 WP-14 ROUTERS END ===
 
 # === RC90 WP-15 ROUTERS BEGIN ===
