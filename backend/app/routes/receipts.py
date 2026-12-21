@@ -317,9 +317,10 @@ async def approve_receipt(receipt_id: str, data: Dict[str, Any] = Body(default={
 
     async def work():
         tenant = _tenant(user)
-        out = await rc.approve(tenant, user, await rc.get_receipt(tenant, receipt_id), body, key,
-                               _fin()._ctx(user, tenant))
-        return await _with_state(tenant, user, out)
+        from app.services import payment_core
+        ctx = _fin()._ctx(user, tenant)
+        out = await rc.approve(tenant, user, await rc.get_receipt(tenant, receipt_id), body, key, ctx)
+        return {**await _with_state(tenant, user, out), **payment_core.warnings_of(ctx)}     # Р206
 
     fp = {"receipt_id": receipt_id, "body": body}
     return await _fin()._once(user, key, "receipts.approve", fp, work)
@@ -446,14 +447,15 @@ async def issue_money(data: Dict[str, Any] = Body(...), user: dict = Depends(get
         dst = await acc.ensure_accountable_account(tenant, user, holder)
         date = rc._date(body.get("date"), field="date") or rc._today()
         note = rc._text(body.get("note"), field="note", max_len=500) or ""
+        ctx = _fin()._ctx(user, tenant)
         written = await payment_core.transfer(
-            _fin()._ctx(user, tenant), source_account=src, destination_account=dst, amount=amount,
+            ctx, source_account=src, destination_account=dst, amount=amount,
             date=date, note=note or "Подотчетни пари", idempotency_key=key,
             extra={"accountable_kind": acc.KIND_ISSUE, "accountable_holder": holder})
         await acc.record_handover(tenant, user, dst, transfer_id=written["transfer_id"],
                                   amount=amount, date=date, note=note, source_account_id=src["id"])
         return {"transfer_id": written["transfer_id"], "account_id": dst["id"], "amount": amount,
-                "status": acc.HANDOVER_PENDING}
+                "status": acc.HANDOVER_PENDING, **payment_core.warnings_of(ctx)}      # Р206
 
     return await _fin()._once(user, key, "accountable.issue", {"body": body}, work)
 
@@ -505,7 +507,8 @@ async def reimburse(account_id: str, data: Dict[str, Any] = Body(default={}),
         await acc.record_handover(tenant, user, account, transfer_id=written["transfer_id"],
                                   amount=amount, date=date, note="Изплатени свои пари",
                                   source_account_id=src["id"], kind=acc.KIND_REIMBURSE)
-        return {"transfer_id": written["transfer_id"], "amount": amount, "account_id": account_id}
+        return {"transfer_id": written["transfer_id"], "amount": amount, "account_id": account_id,
+                **payment_core.warnings_of(ctx)}                                         # Р206
 
     return _fin()._approval_answer(await _fin()._once(
         user, key, "accountable.reimburse", {"account_id": account_id, "body": body}, work))

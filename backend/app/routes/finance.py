@@ -542,18 +542,7 @@ async def list_accounts(user: dict = Depends(require_m5)):
     
     # Calculate current balance for each account
     for acc in accounts:
-        inflows = await tenant.finance_payments.aggregate([
-            {"$match": active_payments({"account_id": acc["id"], "direction": "Inflow"})},
-            {"$group": {"_id": None, "total": {"$sum": "$amount"}}}
-        ]).to_list(1)
-        outflows = await tenant.finance_payments.aggregate([
-            {"$match": active_payments({"account_id": acc["id"], "direction": "Outflow"})},
-            {"$group": {"_id": None, "total": {"$sum": "$amount"}}}
-        ]).to_list(1)
-        inflow_total = inflows[0]["total"] if inflows else 0
-        outflow_total = outflows[0]["total"] if outflows else 0
-        opening = acc.get("opening_balance", acc.get("balance", 0)) or 0
-        acc["current_balance"] = round(opening + inflow_total - outflow_total, 2)
+        acc["current_balance"] = await payment_core.account_balance(tenant, acc)
         # Legacy/auto-created accounts may lack an explicit "active" flag — treat as active
         acc["active"] = acc.get("active", True)
     
@@ -584,7 +573,8 @@ async def create_transfer(data: dict, user: dict = Depends(require_m5),
             raise HTTPException(status_code=404, detail="Сметката не е намерена")
         date = data.get("date") or datetime.now(timezone.utc).strftime("%Y-%m-%d")
         note = data.get("note", "")
-        written = await payment_core.transfer(_ctx(user, tenant), source_account=src,
+        ctx = _ctx(user, tenant)
+        written = await payment_core.transfer(ctx, source_account=src,
                                               destination_account=dst, amount=amount, date=date,
                                               note=note, idempotency_key=key)
         transfer_id = written["transfer_id"]
@@ -595,7 +585,8 @@ async def create_transfer(data: dict, user: dict = Depends(require_m5),
                               date=date, note=note, source_account_id=from_id)
         await log_audit(org, user["id"], user["email"], "transfer_created", "transfer", transfer_id,
                         {"amount": amount, "from": from_id, "to": to_id})
-        return {"transfer_id": transfer_id, "amount": amount, "from_account_id": from_id, "to_account_id": to_id}
+        return {"transfer_id": transfer_id, "amount": amount, "from_account_id": from_id, "to_account_id": to_id,
+                **payment_core.warnings_of(ctx)}                # Р206
 
     return await _once(user, key, "finance.transfer.create", {"body": data}, work)
 
@@ -673,7 +664,8 @@ async def create_other_expense(data: dict, user: dict = Depends(require_m5),
             idempotency_key=key, source="other_expense", approval_id=approval_id)
         await log_audit(org, user["id"], user["email"], "other_expense_created", "payment", payment["id"],
                         {"amount": amount, "project_id": project_id})
-        return {"id": payment["id"], "amount": amount, "project_id": project_id}
+        return {"id": payment["id"], "amount": amount, "project_id": project_id,
+                **payment_core.warnings_of(ctx)}
 
     return _approval_answer(await _once(user, key, "finance.other_expense.create", {"body": data}, work))
 
@@ -1556,6 +1548,7 @@ async def add_invoice_payment(invoice_id: str, data: dict, user: dict = Depends(
             "allocation_id": ids["allocation_id"],
             "amount": amount,
             "invoice": updated_invoice,
+            **{k: ids[k] for k in ("payment_warnings",) if k in ids},      # Р205, Р206
         }
 
     return _approval_answer(await _once(user, key, "finance.invoice_payment.create",
@@ -1624,7 +1617,7 @@ async def _quick_pay_locked(tenant: TenantData, user: dict, invoice_id: str, dat
     await update_invoice_status(tenant, invoice_id)
     await log_audit(org_id, user["id"], user["email"], "invoice_payment_added", "invoice", invoice_id,
                     {"amount": amount, "payment_id": payment_id})
-    return {"payment_id": payment_id, "allocation_id": allocation_id}
+    return {"payment_id": payment_id, "allocation_id": allocation_id, **payment_core.warnings_of(ctx)}
 
 
 # ── PAY-01: reversal instead of delete (FLOW-006 §Корекции, FG-34) ──────────────

@@ -59,6 +59,14 @@ async def _ask_second_person(mw, ctx, gate, *, action: str, amount: float, curre
     return JSONResponse(status_code=202, content=mw.result_payload)
 
 
+async def _paid_answer(ctx, row_id: str) -> Optional[dict]:
+    """The stored payment / advance row and the warnings of its ledger row (Р205, Р206) —
+    the first answer and every replay of the same key alike."""
+    tenant = ctx.tenant
+    row = await tenant.subcontractor_payments.find_one({"id": row_id}, {"_id": 0})
+    return row and {**row, **await payment_core.replayed_warnings(ctx, row.get("finance_payment_id"))}
+
+
 def _replay_pending(mw) -> Optional[JSONResponse]:
     pending = mw.replay_payload()
     return JSONResponse(status_code=202, content=pending) if pending is not None else None
@@ -864,8 +872,7 @@ async def create_subcontractor_payment(
 
     mw = await MoneyWrite.begin(user, PAYMENT_ACTION, idempotency_key, data)
     if mw.replay_id:            # the same request again: the original payment, no new row
-        return _replay_pending(mw) or await tenant.subcontractor_payments.find_one(
-            {"id": mw.replay_id}, {"_id": 0})
+        return _replay_pending(mw) or await _paid_answer(ctx, mw.replay_id)
     key = idempotency_key.strip()
     if gate.must_ask:
         return await _ask_second_person(
@@ -905,7 +912,7 @@ async def create_subcontractor_payment(
         mw.result_id = payment["id"]
     # F-69-01: the STORED allocation row — a concurrent retry of the same key that lost the
     # insert answers with the same payment (same payment_no) as the one that won it.
-    return await tenant.subcontractor_payments.find_one({"id": payment["id"]}, {"_id": 0})
+    return await _paid_answer(ctx, payment["id"])
 
 
 _COMMITTED = {"$ifNull": ["$committed_paid_total", {"$ifNull": ["$paid_total", 0]}]}
@@ -1433,8 +1440,7 @@ async def create_subcontractor_advance(
     mw = await MoneyWrite.begin(user, ADVANCE_ACTION, idempotency_key,
                                 {**data, "package_id": pkg_id})
     if mw.replay_id:
-        return _replay_pending(mw) or await tenant.subcontractor_payments.find_one(
-            {"id": mw.replay_id}, {"_id": 0})
+        return _replay_pending(mw) or await _paid_answer(ctx, mw.replay_id)
     key = idempotency_key.strip()
     if gate.must_ask:
         return await _ask_second_person(
@@ -1501,7 +1507,7 @@ async def create_subcontractor_advance(
                                                                   advance["id"]))
         await _refresh_package_totals(tenant, pkg_id, now)
         mw.result_id = advance["id"]
-    return await tenant.subcontractor_payments.find_one({"id": advance["id"]}, {"_id": 0})
+    return await _paid_answer(ctx, advance["id"])
 
 
 @router.post("/subcontractor-acts/{act_id}/advance-deduction", status_code=201)

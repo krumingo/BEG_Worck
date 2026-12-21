@@ -1,6 +1,7 @@
 import axios from "axios";
 import { markNetworkFailure, markNetworkOk, isNetworkError } from "@/lib/pwa/connectivity";
 import { clearTenantLocalData } from "@/lib/pwa/clearLocalData";
+import { showPaymentWarnings } from "@/lib/paymentWarnings";
 
 const API = axios.create({
   baseURL: `${process.env.REACT_APP_BACKEND_URL}/api`,
@@ -16,6 +17,7 @@ API.interceptors.request.use((config) => {
 API.interceptors.response.use(
   (res) => {
     markNetworkOk();
+    showPaymentWarnings(res);   // Р205: every paying screen, in one place
     return res;
   },
   (err) => {
