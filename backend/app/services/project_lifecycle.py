@@ -193,7 +193,8 @@ async def stored_result(user: Dict[str, Any], key: str, action: str,
     from app.audit.idempotency import (IDEMPOTENCY_COLLECTION, IDEMPOTENCY_COMPLETED, _record_id,
                                        request_fingerprint)
     record = await db[IDEMPOTENCY_COLLECTION].find_one(
-        {"id": _record_id(user["org_id"], action, "%s:%s" % (user["id"], key))}, {"_id": 0})
+        {"id": _record_id(user["org_id"], action, "%s:%s" % (user["id"], key)),
+         "tenant_id": user["org_id"]}, {"_id": 0})
     if not record or record.get("status") != IDEMPOTENCY_COMPLETED:
         return None
     if record.get("request_fingerprint") != request_fingerprint(fingerprint):
