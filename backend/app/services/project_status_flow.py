@@ -30,6 +30,7 @@ import uuid
 from typing import Any, Dict, List, Optional
 
 from app.services import project_lifecycle as lifecycle
+from app.services.client_acts import INVOICE_CLOSED
 
 PAUSED = "Paused"
 FIN_CLOSED = "FinanciallyClosed"
@@ -214,9 +215,15 @@ async def financial_close_check(tenant, project: Dict[str, Any]) -> Dict[str, An
     acts = await tenant.client_acts.find({**in_p}, {"_id": 0}).to_list(2000)
     add("client_act_draft", "Чернови на актове към клиента",
         [{"id": a["id"], "number": a.get("act_number")} for a in acts if a.get("status") == "Draft"])
+    # BOT4-04: a cancelled invoice frees the act (client_acts.invoice_act), so the act is again
+    # accepted work nobody has billed; an invoice that no longer exists counts the same
+    act_invoices = [a["invoice_id"] for a in acts if a.get("invoice_id")]
+    live = {i["id"] for i in await tenant.invoices.find(
+        {"id": {"$in": act_invoices}, "status": {"$nin": sorted(INVOICE_CLOSED)}},
+        {"_id": 0, "id": 1}).to_list(None)} if act_invoices else set()
     add("client_act_not_invoiced", "Приети актове без фактура",
         [{"id": a["id"], "number": a.get("act_number"), "v": a.get("subtotal")} for a in acts
-         if a.get("status") == "Accepted" and not a.get("invoice_id")
+         if a.get("status") == "Accepted" and a.get("invoice_id") not in live
          and not a.get("reversed_by_act_id") and a.get("kind") != "reversal"], "v")
     invoices = await tenant.invoices.find(
         {**in_p, "status": {"$nin": ["Cancelled", "Paid", "Reversed"]}},

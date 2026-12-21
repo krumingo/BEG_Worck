@@ -180,7 +180,6 @@ def test_10_close_blocks_on_status_draft_act_open_invoices_and_reports(monkeypat
 
 
 @real
-@pytest.mark.xfail(strict=True, reason="BOT4-04")
 def test_11_close_blocks_on_accepted_act_whose_invoice_was_cancelled(monkeypatch):
     async def sc(c, op):
         act = await accepted_act(c, 40)
