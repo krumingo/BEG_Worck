@@ -96,7 +96,8 @@ def test_conflict_ignores_case_and_spaces_but_not_another_activity(monkeypatch, 
             "project_id": P, "entries": [{"worker_id": W0, "smr_type": "  шпакловка ", "hours": 1}]})
         assert r.status_code == 409, r.text
         r = await c.post("/api/technician/daily-report", headers=headers("tech"), json={
-            "project_id": P, "entries": [{"worker_id": W0, "smr_type": "Боя", "hours": 1}]})
+            "project_id": P, "over_8_confirmed": True,                          # 8 + 1 (Р182/Р183)
+            "entries": [{"worker_id": W0, "smr_type": "Боя", "hours": 1}]})
         assert r.status_code == 200, r.text
         assert sorted(x["smr_type"] for x in await lines(op, worker_id=W0)) == ["Боя", A]
     run(monkeypatch, backend, scenario)

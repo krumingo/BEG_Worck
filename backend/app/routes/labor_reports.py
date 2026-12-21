@@ -46,6 +46,7 @@ class DayReport(BaseModel):
     over_8_confirmed: bool = False
     late_request: bool = False                  # Р61(3) „Закъснял — чака офиса"
     reason: Optional[str] = None                # backdate reason (office) / why late
+    pause_reason: Optional[str] = None          # Р203: why on a paused object (else ``reason``)
 
 
 class TeamWorker(BaseModel):
@@ -67,6 +68,7 @@ class TeamReport(BaseModel):
     over_8_confirmed: bool = False
     late_request: bool = False
     reason: Optional[str] = None
+    pause_reason: Optional[str] = None          # Р203: why on a paused object (else ``reason``)
 
 
 class QuickItem(BaseModel):
@@ -81,6 +83,7 @@ class QuickManagement(BaseModel):
     over_8_confirmed: bool = False
     late_request: bool = False
     reason: Optional[str] = None
+    pause_reason: Optional[str] = None          # Р203: why on a paused object (else ``reason``)
 
 
 class Reason(BaseModel):
@@ -102,7 +105,8 @@ async def post_day_report(data: DayReport, request: Request, user: dict = Depend
     entries = [dict(e.model_dump(), worker_id=user["id"]) for e in data.entries]
     return await labor.file_day_report(user, data.date, entries, over_8_confirmed=data.over_8_confirmed,
                                        late_request=data.late_request, reason=data.reason,
-                                       idempotency_key=_idem(request), entry_mode="rc90_day_report")
+                                       idempotency_key=_idem(request), entry_mode="rc90_day_report",
+                                       pause_reason=data.pause_reason or data.reason)
 
 
 @router.post("/labor/team-report", status_code=201)
@@ -110,14 +114,16 @@ async def post_team_report(data: TeamReport, request: Request, user: dict = Depe
     return await labor.file_team_report(user, data.date, data.project_id, [w.model_dump() for w in data.workers],
                                         activity=data.activity, hours=data.hours, notes=data.notes,
                                         over_8_confirmed=data.over_8_confirmed, late_request=data.late_request,
-                                        reason=data.reason, idempotency_key=_idem(request))
+                                        reason=data.reason, idempotency_key=_idem(request),
+                                        pause_reason=data.pause_reason or data.reason)
 
 
 @router.post("/labor/quick-management", status_code=201)
 async def post_quick_management(data: QuickManagement, request: Request, user: dict = Depends(require_m4)):
     return await labor.file_quick_management(user, data.date, [i.model_dump() for i in data.items],
                                              over_8_confirmed=data.over_8_confirmed, late_request=data.late_request,
-                                             reason=data.reason, idempotency_key=_idem(request))
+                                             reason=data.reason, idempotency_key=_idem(request),
+                                             pause_reason=data.pause_reason or data.reason)
 
 
 @router.get("/labor/late-pending")

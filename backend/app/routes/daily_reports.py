@@ -14,6 +14,7 @@ from app.deps.auth import get_current_user
 from app.deps.modules import require_m4
 from app.tenancy.data_access import TenantData
 from app.services import labor_report_service as labor
+from app.services import paused_object
 
 
 def _tenant(user: dict) -> TenantData:
@@ -46,6 +47,8 @@ class DailyReportCreate(BaseModel):
     leave_to: Optional[str] = None
     notes: Optional[str] = None
     day_entries: List[DayEntryInput] = []
+    over_8_confirmed: bool = False              # RC90 WP-03 (Р182): as on the technician's report
+    pause_reason: Optional[str] = None          # Р203: why on a paused object
 
 
 # ── Validation ─────────────────────────────────────────────────────
@@ -220,15 +223,26 @@ async def _service_entries(tenant, org_id: str, worker_id: str, entries: List[di
     return out
 
 
-async def _plan_by_project(user, date, entries, *, reason=None, ignore_ids=()):
-    """plan_lines per project (one call per object), all before any write."""
+async def _plan_by_project(user, date, entries, *, reason=None, ignore_ids=(), pause_reason=None):
+    """plan_lines per project (one call per object), all before any write. The caller checks
+    the day's hours over all objects (``labor.check_day``)."""
     plans = []
     for pid in dict.fromkeys(e["project_id"] for e in entries):
         if not pid:
             raise HTTPException(status_code=400, detail="Всеки ред трябва да има обект.")
         plans.append((pid, await labor.plan_lines(user, pid, date, [e for e in entries if e["project_id"] == pid],
-                                                  reason=reason, ignore_ids=ignore_ids)))
+                                                  reason=reason, ignore_ids=ignore_ids, day_checked=True,
+                                                  pause_reason=pause_reason)))
     return plans
+
+
+async def _check_day(user, date, plans, worker_id, keep=(), removed=(), confirmed=False) -> bool:
+    """The person's day after the whole request (new + changed lines, removed ones out), all
+    objects. Over 8 h it is asked (Р182); True — confirmed, the changed lines are stamped."""
+    return worker_id in await labor.check_day(
+        _tenant(user), user["org_id"], date, plans, bool(confirmed),
+        ignore_ids=[e["line_id"] for e in keep] + [ln["id"] for ln in removed],
+        kept={worker_id: sum(e["hours"] for e in keep)})
 
 
 async def _day_view(tenant, org_id, head_id, worker_id, date):
@@ -259,9 +273,12 @@ async def create_daily_report(data: DailyReportCreate, request: Request, user: d
         entries = await _service_entries(tenant, org_id, data.employee_id,
                                          [e.model_dump() for e in data.day_entries], data.notes)
         try:
-            plans = await _plan_by_project(user, data.report_date, entries, reason=data.notes)
+            plans = await _plan_by_project(user, data.report_date, entries, reason=data.notes,
+                                           pause_reason=data.pause_reason)
         except labor.LaborLineExists as exc:
             raise labor.as_legacy_400(exc)        # this endpoint answered duplicates with 400
+        await _check_day(user, data.report_date, [p for _pid, pl in plans for p in pl], data.employee_id,
+                         confirmed=data.over_8_confirmed)
         written = []
         for pid, pl in plans:
             written += await labor.write_lines(user, pl, pid, data.report_date,
@@ -315,6 +332,16 @@ async def _update_old_format(tenant, report: dict, data: dict, user: dict):
             if float(e.get("hours_worked", 0)) < 0:
                 raise HTTPException(status_code=400, detail="hours_worked cannot be negative")
         update["total_hours"] = round(sum(float(e.get("hours_worked", 0)) for e in update["day_entries"]), 2)
+        if await labor.check_person_day(tenant, user["org_id"], report.get("employee_id"), "",
+                                        report.get("report_date"), update["total_hours"],
+                                        bool(data.get("over_8_confirmed")), ignore_ids=[report["id"]]):
+            update["over_8_confirmed"] = True
+        for pid in dict.fromkeys(e.get("project_id") for e in update["day_entries"]):
+            was, will = (sum(float(e.get("hours_worked") or 0) for e in day or [] if e.get("project_id") == pid)
+                         for day in (report.get("day_entries"), update["day_entries"]))
+            if will > was and not report.get("project_paused"):          # Р203: more hours there
+                update.update(await paused_object.check(tenant, user["org_id"], pid, report.get("report_date"),
+                                                        data.get("pause_reason")))
     now = datetime.now(timezone.utc).isoformat()
     changed = [k for k in update if k in allowed]
     update.update({"updated_at": now, "last_edited_by": user["id"], "last_edited_at": now})
@@ -364,13 +391,20 @@ async def update_daily_report(report_id: str, data: dict, user: dict = Depends(r
     for ln in removed:
         await labor.check_may_report(tenant, user, worker_id, ln.get("project_id"))
     plans = await _plan_by_project(user, date, new, reason=data.get("notes"),
-                                   ignore_ids=[ln["id"] for ln in removed]) if new else []
+                                   ignore_ids=[ln["id"] for ln in removed],
+                                   pause_reason=data.get("pause_reason")) if new else []
+    for e in keep:
+        await labor.check_paused_edit(user, by_id[e["line_id"]], e["hours"], data.get("pause_reason"))
+    over = await _check_day(user, date, [p for _pid, pl in plans for p in pl], worker_id, keep, removed,
+                            confirmed=data.get("over_8_confirmed"))
     if removed:
         await labor.void_lines(user, removed, "Премахнат от дневния отчет")
     for e in keep:
         if e["changed"]:
             await labor.update_line(user, by_id[e["line_id"]], {"hours": e["hours"], "smr_type": e["activity"],
-                                                               "notes": e["notes"]}, reason=data.get("notes"))
+                                                               "notes": e["notes"]}, reason=data.get("notes"),
+                                    day_checked=True, over_8_confirmed=over,
+                                    pause_reason=data.get("pause_reason"))
     for pid, pl in plans:
         await labor.write_lines(user, pl, pid, date, entry_mode="daily_report_form")
     return await _day_view(tenant, org_id, report_id, worker_id, date)
@@ -421,6 +455,13 @@ _APPROVE_FAIL_MSG = {
 }
 
 
+async def _require_reviewer(user, lines) -> None:
+    """The whole day at once: every line is on an object this person reviews (BOT1-06)."""
+    for ln in lines:
+        if not await labor.may_review(user, ln):
+            raise labor.not_his_object_http()
+
+
 def _reject_reason(data) -> str:
     """RC90 WP-03: a refusal carries its reason (MASTER_PLAN_90 WP-03 „причина при отказ")."""
     reason = ((data or {}).get("reason") or "").strip()
@@ -452,6 +493,7 @@ async def approve_daily_report(report_id: str, data: dict = {}, user: dict = Dep
                if (ln.get("status") or "").upper() != "APPROVED"]
         if any(labor.is_self_approval(ln, user) for ln in day):
             raise labor.four_eyes_http()
+        await _require_reviewer(user, day)
         warnings = []
         for ln in day:
             res = await approve_report_one(ln, user, block_overtime_without_override=False)
@@ -467,6 +509,8 @@ async def approve_daily_report(report_id: str, data: dict = {}, user: dict = Dep
     if res["status"] == "failed":
         if res["reason"] == "self_approval":
             raise labor.four_eyes_http()
+        if res["reason"] == "not_project_site_manager":
+            raise labor.not_his_object_http()
         raise HTTPException(status_code=400, detail=_APPROVE_FAIL_MSG.get(res["reason"], res["reason"]))
     if res["status"] == "blocked":  # not expected on single path
         raise HTTPException(status_code=409, detail="overtime_requires_override")
@@ -491,11 +535,14 @@ async def reject_daily_report(report_id: str, data: dict = {}, user: dict = Depe
         day = await labor.day_lines(tenant, user["org_id"], report["worker_id"], report["date"])
         if any((ln.get("status") or "").upper() == "APPROVED" for ln in day):
             raise HTTPException(status_code=400, detail="Отчет със статус APPROVED не може да бъде отхвърлен.")
+        await _require_reviewer(user, day)
         for ln in day:
             await reject_report_one(ln, user, reason)
         return await _day_view(tenant, user["org_id"], report_id, report["worker_id"], report["date"])
     res = await reject_report_one(report, user, reason)
     if res["status"] == "failed":
+        if res["reason"] == "not_project_site_manager":
+            raise labor.not_his_object_http()
         raise HTTPException(status_code=400, detail="Отчет със статус APPROVED не може да бъде отхвърлен.")
     # ok or skipped(already_rejected) → idempotent: return current report
     return await tenant.employee_daily_reports.find_one({"id": report_id}, {"_id": 0})
@@ -672,6 +719,17 @@ async def get_reports_table(
             "hourly_rate": hr_rate,
             "cost_basis": cost_basis,
             "entries_count": len(day_entries),
+            # RC90 WP-03 (Р183, BOT1-10): the same stamp and marks as „Всички отчети"
+            "source": r.get("source"),
+            "filed_by": r.get("filed_by"),
+            "filed_by_name": r.get("filed_by_name"),
+            "filed_by_role": r.get("filed_by_role"),
+            "over_8_confirmed": bool(r.get("over_8_confirmed")),
+            "over_8_unconfirmed": bool(r.get("over_8_unconfirmed")),
+            "late_request": bool(r.get("late_request")),
+            "backdated": bool(r.get("backdated")),
+            **{k: r.get(k) for k in paused_object.FIELDS},             # Р203
+            "moved_from_project_id": r.get("moved_from_project_id"),
         })
 
     return {"rows": rows, "total": len(rows), "currency": "EUR"}
@@ -902,7 +960,7 @@ async def get_available_smr(project_id: str, user: dict = Depends(require_m4)):
 @router.post("/daily-reports/batch-save")
 async def batch_save_daily_entries(data: dict, user: dict = Depends(require_m4)):
     """Save multiple employee entries for a project+date in one call.
-    Input: { project_id, report_date, entries: [{ employee_id, smr_id, work_description, hours_worked, note, line_id? }] }
+    Input: { project_id, report_date, over_8_confirmed?, pause_reason?, entries: [{ employee_id, smr_id, work_description, hours_worked, note, line_id? }] }
     LAB-R96 adapter (Р100): every entry is a flat labor line written through the "Отчет на труда"
     service. An entry carrying ``line_id`` (the screen loaded it) updates that line; an entry
     without one is a NEW line — if the person already has a line for that day / project /
@@ -947,18 +1005,24 @@ async def batch_save_daily_entries(data: dict, user: dict = Depends(require_m4))
                 raise HTTPException(status_code=400, detail="Одобрен ред е заключен — поправката е с история.")
         for ln in removed:
             await labor.check_may_report(tenant, user, emp_id, project_id)
-        plans = await labor.plan_lines(user, project_id, report_date, new,
-                                       ignore_ids=[ln["id"] for ln in removed]) if new else []
-        steps.append((emp_id, by_id, keep, removed, plans))
+        plans = await labor.plan_lines(user, project_id, report_date, new, day_checked=True,
+                                       ignore_ids=[ln["id"] for ln in removed],
+                                       pause_reason=data.get("pause_reason")) if new else []
+        for e in keep:
+            await labor.check_paused_edit(user, by_id[e["line_id"]], e["hours"], data.get("pause_reason"))
+        over = await _check_day(user, report_date, plans, emp_id, keep, removed,
+                                confirmed=data.get("over_8_confirmed"))
+        steps.append((emp_id, by_id, keep, removed, plans, over))
 
     saved = 0
-    for emp_id, by_id, keep, removed, plans in steps:
+    for emp_id, by_id, keep, removed, plans, over in steps:
         if removed:
             await labor.void_lines(user, removed, "Премахнат от дневния отчет на обекта")
         for e in keep:
             if e["changed"]:
                 await labor.update_line(user, by_id[e["line_id"]], {"hours": e["hours"], "smr_type": e["activity"],
-                                                                   "notes": e["notes"]})
+                                                                   "notes": e["notes"]}, day_checked=True,
+                                        over_8_confirmed=over, pause_reason=data.get("pause_reason"))
         if plans:
             await labor.write_lines(user, plans, project_id, report_date, entry_mode="object_daily_report")
         saved += 1

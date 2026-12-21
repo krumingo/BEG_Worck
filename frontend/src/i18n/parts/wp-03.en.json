@@ -17,7 +17,13 @@
     "badge": {
       "backdated": "backdated",
       "over8": "over 8 h — confirmed",
-      "moved": "moved"
-    }
+      "moved": "moved",
+      "over8Unconfirmed": "over 8 h — NOT confirmed (offline)",
+      "paused": "the object is paused",
+      "pausedNoReason": "the object is paused — no reason, for review"
+    },
+    "pausedAsk": "Reason (required):",
+    "over8Ask": "The day is over 8 h. I confirm — the report goes to review.",
+    "over8Line": "{{name}}: {{hours}} h for the day"
   }
 }

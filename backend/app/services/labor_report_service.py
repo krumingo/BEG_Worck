@@ -62,6 +62,7 @@ from fastapi import HTTPException
 from pymongo.errors import DuplicateKeyError
 
 from app.db import db
+from app.services import paused_object
 from app.tenancy import project_team
 from app.tenancy.data_access import TenantData
 
@@ -76,7 +77,11 @@ EDITABLE = ("Draft", "Submitted", "REJECTED", "Rejected")
 ERR_EXISTS = "LABOR_LINE_EXISTS"
 ERR_FORBIDDEN = "LABOR_REPORT_FORBIDDEN"
 ERR_BACKDATE = "LABOR_BACKDATE_FORBIDDEN"
+ERR_FUTURE = "LABOR_FUTURE_DATE"
+ERR_WORKER = "WORKER_NOT_FOUND"
 ERR_SELF = "FOUR_EYES"
+ERR_NOT_REVIEWER = "NOT_PROJECT_SITE_MANAGER"
+NOT_REVIEWER_MSG = "Одобрява или отказва само ръководителят на този обект, администратор или собственик."
 SELF_APPROVAL_MSG = "Не можете да одобрите отчет, който сте създали или поправили — одобрява друг човек."
 
 
@@ -142,25 +147,59 @@ async def check_may_report(tenant: TenantData, actor: dict, worker_id: str, proj
     raise _forbidden("Можете да отчитате само собствения си труд.")
 
 
+async def check_workers_exist(tenant: TenantData, actor: dict, worker_ids: Iterable[str],
+                              names: Optional[Dict[str, str]] = None, what: str = "отчет") -> None:
+    """BOT1-05 (Р183): the person reported is a user / employee of THIS company — no labor and
+    no presence for somebody who does not exist (it could reach a pay run). ``names`` / ``what``:
+    who and what the refusal names (the site attendance list carries typed names)."""
+    ids = {w for w in worker_ids if w != actor.get("id")}
+    if not ids:
+        return
+    flt = {"org_id": actor["org_id"]}
+    known = {u["id"] for u in await tenant.users.find({**flt, "id": {"$in": list(ids)}},
+                                                      {"_id": 0, "id": 1}).to_list(None)}
+    if ids - known:
+        known |= {p["user_id"] for p in await tenant.employee_profiles.find(
+            {**flt, "user_id": {"$in": list(ids - known)}}, {"_id": 0, "user_id": 1}).to_list(None)}
+    for wid in sorted(ids - known, key=str):
+        raise HTTPException(status_code=404, detail={
+            "error_code": ERR_WORKER, "worker_id": wid,
+            "message": "%s не е намерен сред хората на фирмата — %s за него не се записва."
+                       % ((names or {}).get(wid) or "Човекът", what)})
+
+
 # ═══════════════════════════════════════════════════════════════════ backdate (FLOW-014)
-async def local_today(actor: dict) -> str:
-    """The earlier of the tenant's local day and the UTC day — a report for either is "today"."""
+async def today_range(actor: dict) -> tuple:
+    """The tenant's local day and the UTC day, (earlier, later) — a report for either is "today"."""
     from app.services.offline_sync import local_day, tenant_zone
     now = datetime.now(timezone.utc)
     try:
         local = local_day(now, await tenant_zone(actor))
     except Exception:                                          # noqa: BLE001 — no org row / tz
         local = now.strftime("%Y-%m-%d")
-    return min(local, now.strftime("%Y-%m-%d"))
+    utc = now.strftime("%Y-%m-%d")
+    return min(local, utc), max(local, utc)
+
+
+async def local_today(actor: dict) -> str:
+    return (await today_range(actor))[0]
 
 
 async def check_backdate(actor: dict, date: str, reason: Optional[str],
                          late_request: bool = False) -> Optional[str]:
-    """None — today (or later); ``"backdated"`` — a past date by an office role with a reason
+    """None — today; a future day → 400 for everybody (BOT1-04: a report is for work done);
+    ``"backdated"`` — a past date by an office role with a reason
     (В4); ``"late"`` — RC90 WP-03 (Р61(3)): a technician / worker asked explicitly
     (``late_request``) to send a past day as „Закъснял — чака офиса" — the line is NOT a report
     until the office confirms it. Anything else → 400 (the technician never backdates)."""
-    if not date or date >= await local_today(actor):
+    if not date:
+        return None
+    first, last = await today_range(actor)
+    if date > last:
+        raise HTTPException(status_code=400, detail={
+            "error_code": ERR_FUTURE, "message": "Отчет за бъдеща дата (%s) не се приема — отчита се свършена "
+                                                 "работа." % date})
+    if date >= first:
         return None
     if actor.get("role") not in BACKDATE_ROLES:
         if late_request:
@@ -309,9 +348,15 @@ class LinePlan(dict):
 async def plan_lines(actor: dict, project_id: str, date: str, entries: List[dict], *,
                      reason: Optional[str] = None, sync: bool = False, allow_auto_presence: bool = True,
                      ignore_ids: Iterable[str] = (), skip_presence_for: Iterable[str] = (),
-                     late_request: bool = False) -> List[LinePlan]:
+                     late_request: bool = False,
+                     over_8_confirmed: Optional[bool] = None, day_checked: bool = False,
+                     pause_reason: Optional[str] = None, pause_missing_ok: bool = False) -> List[LinePlan]:
     """Run every check for every entry BEFORE anything is written (all or nothing).
 
+    ``over_8_confirmed`` (Р182 / Р183, BOT1-01): True / False — the path asks its author about
+    a day over 8 h (False → 400 ``OVER_8_CONFIRM_REQUIRED``); None — the path cannot ask. The day of a person never exceeds 24 h on any path (BOT1-03);
+    ``day_checked`` — the caller runs ``check_day`` for the whole request itself (several objects,
+    or changed lines next to the new ones).
     ``entries``: ``{"worker_id", "worker_name", "activity", "hours", ...extra}``.
     ``ignore_ids``: lines this request replaces (they do not conflict with themselves).
     RC90 WP-03: ``allow_auto_presence`` is on for every path (В1 — the tenant flag still decides);
@@ -328,10 +373,14 @@ async def plan_lines(actor: dict, project_id: str, date: str, entries: List[dict
     date_mode = None
     if not sync:
         date_mode = await check_backdate(actor, date, reason, late_request)
+    # Р203: a paused object takes the day only with a reason (offline → kept, marked)
+    paused = await paused_object.check(tenant, org_id, project_id, date, pause_reason,
+                                       missing_ok=sync or pause_missing_ok)
     plans, seen = [], {}
     for e in entries:
         wid = e["worker_id"]
         await check_may_report(tenant, actor, wid, project_id)
+    await check_workers_exist(tenant, actor, [e["worker_id"] for e in entries])
     missing = await _names(tenant, [e["worker_id"] for e in entries if not e.get("worker_name")])
     for e in entries:
         if not e.get("worker_name"):
@@ -342,6 +391,8 @@ async def plan_lines(actor: dict, project_id: str, date: str, entries: List[dict
         if wid not in set(skip_presence_for) and date_mode != "late":
             auto = await check_presence(tenant, org_id, wid, e.get("worker_name"), date, project_id,
                                         allow_auto=allow_auto_presence)
+            if auto:
+                auto["paused"] = paused              # the presence takes the report's reason
         k = labor_key(wid, date, project_id, e.get("activity"))
         if k in seen:
             raise LaborLineExists({**seen[k], "same_request": True})
@@ -352,7 +403,10 @@ async def plan_lines(actor: dict, project_id: str, date: str, entries: List[dict
                    "project_id": project_id, "project_name": project.get("name", ""),
                    "activity": e.get("activity"), "hours": e.get("hours"), "status": "Draft",
                    "entered_by": actor["id"]}
-        plans.append(LinePlan(entry=e, key=k, auto_presence=auto, date_mode=date_mode, reason=reason))
+        plans.append(LinePlan(entry=e, key=k, auto_presence=auto, date_mode=date_mode, reason=reason,
+                              paused=paused))
+    if not day_checked:
+        await check_day(tenant, org_id, date, plans, over_8_confirmed, ignore_ids=ignore_ids, sync=sync)
     return plans
 
 
@@ -449,9 +503,14 @@ def check_not_paid(doc: dict) -> None:
 
 
 # ═══════════════════════════════════════════════════════════════════ update / submit / void
-async def update_line(actor: dict, line: dict, changes: Dict[str, Any], reason: Optional[str] = None) -> dict:
+async def update_line(actor: dict, line: dict, changes: Dict[str, Any], reason: Optional[str] = None,
+                      over_8_confirmed: Optional[bool] = None, day_checked: bool = False,
+                      pause_reason: Optional[str] = None) -> dict:
     """Edit a Draft / Submitted / Rejected line. A new activity is a new key → conflict check.
-    The editor is recorded (``last_edited_by``, ``correctors``) for four-eyes."""
+    The editor is recorded (``last_edited_by``, ``correctors``) for four-eyes.
+    ``over_8_confirmed`` / ``day_checked`` as in ``plan_lines``: the day's hours are checked when
+    the edit adds hours to it. With ``day_checked`` the caller says it for this line: True — his
+    ``check_day`` found the day over 8 h, confirmed."""
     tenant, org_id = _tenant(actor), actor["org_id"]
     check_not_paid(line)                                         # LAB-R96 step 4
     if line.get("status") not in EDITABLE:
@@ -460,12 +519,19 @@ async def update_line(actor: dict, line: dict, changes: Dict[str, Any], reason: 
     upd = {k: v for k, v in changes.items() if v is not None}
     if "hours" in upd:
         upd["hours"] = round(float(upd["hours"]), 2)
+    paused = await check_paused_edit(actor, line, upd.get("hours"), pause_reason)
+    over_8 = bool(over_8_confirmed) if day_checked else await check_person_day(
+        tenant, org_id, line.get("worker_id"), line.get("worker_name") or "", line.get("date"),
+        upd.get("hours", line.get("hours")), over_8_confirmed, ignore_ids=[line["id"]])
+    if over_8:
+        upd.update({"over_8_confirmed": True, "over_8_confirmed_at": _now()})
     if "smr_type" in upd and norm_activity(upd["smr_type"]) != norm_activity(line.get("smr_type")):
         found = await find_existing(tenant, org_id, line["worker_id"], line["date"], line["project_id"],
                                     upd["smr_type"], ignore_ids=[line["id"]])
         if found:
             raise LaborLineExists(found)
         upd["labor_key"] = labor_key(line["worker_id"], line["date"], line["project_id"], upd["smr_type"])
+    upd.update(paused)
     before = {k: line.get(k) for k in upd}
     if line.get("status") in ("REJECTED", "Rejected"):
         upd["status"] = "Draft"
@@ -477,7 +543,18 @@ async def update_line(actor: dict, line: dict, changes: Dict[str, Any], reason: 
     after = await tenant.employee_daily_reports.find_one({"id": line["id"], "org_id": org_id}, {"_id": 0})
     await audit(actor, "labor_line.updated", after, {"before": before, "after": {k: after.get(k) for k in before}},
                 reason=reason)
+    if paused:
+        await audit_paused(actor, after)
     return after
+
+
+async def check_paused_edit(actor: dict, line: dict, hours: Any, pause_reason: Optional[str]) -> dict:
+    """Р203 for an edit: more hours on a paused object are new labor there — a reason, unless the
+    line already stands with its mark. Callers with several writes run it before the first one."""
+    if hours is None or float(hours) <= float(line.get("hours") or 0) or line.get("project_paused"):
+        return {}
+    return await paused_object.check(_tenant(actor), actor["org_id"], line.get("project_id"), line.get("date"),
+                                     pause_reason)
 
 
 async def submit_lines(actor: dict, lines: List[dict]) -> List[str]:
@@ -508,9 +585,11 @@ async def void_lines(actor: dict, lines: List[dict], reason: str) -> List[str]:
 
 # ═══════════════════════════════════════════════════════════════════ four-eyes
 def self_approval_ids(report: dict) -> set:
-    """Everyone who may NOT approve this line: its worker, authors and correctors (#75)."""
+    """Everyone who may NOT approve this line: its worker, authors and correctors (#75), and
+    who moved it to another object (О3 „ново одобрение" — by another person, BOT1-02)."""
     ids = {report.get(k) for k in ("worker_id", "employee_id", "submitted_by", "created_by",
-                                   "last_edited_by", "corrected_by")}
+                                   "last_edited_by", "corrected_by", "moved_by")}
+    ids |= {h.get("by") for h in report.get("move_history") or []}
     ids |= set(report.get("correctors") or [])
     return {i for i in ids if i}
 
@@ -521,6 +600,27 @@ def is_self_approval(report: dict, actor: dict) -> bool:
 
 def four_eyes_http() -> HTTPException:
     return _forbidden(SELF_APPROVAL_MSG, ERR_SELF)
+
+
+async def may_review(actor: dict, report: dict) -> bool:
+    """BOT1-06 (FLOW-002 / FLOW-037): Admin / Owner review every line; a SiteManager — only the
+    lines of his objects (the same rule as quantities and downtime). An old-format day counts
+    all its objects; a day without work (leave, no object) stays as it was."""
+    if actor.get("role") != "SiteManager":
+        return actor.get("role") in APPROVER_ROLES
+    from app.services.labor_quantity_service import is_project_site_manager
+    if report.get("worker_id") or report.get("project_id"):
+        projects = {report.get("project_id")}
+    else:
+        projects = {e.get("project_id") for e in report.get("day_entries") or []}
+    for pid in projects:
+        if not await is_project_site_manager(actor, pid):
+            return False
+    return True
+
+
+def not_his_object_http() -> HTTPException:
+    return _forbidden(NOT_REVIEWER_MSG, ERR_NOT_REVIEWER)
 
 
 # ═══════════════════════════════════════════════════════════════════ approve / reject
@@ -556,6 +656,8 @@ async def approve_report_one(report: dict, actor: dict, override: dict | None = 
         return {"status": "failed", "report_id": rid, "reason": "already_approved"}
     if status == LATE_STATUS:                                    # RC90 WP-03 — Р61(3)
         return {"status": "failed", "report_id": rid, "reason": "late_pending_office"}
+    if not allow_r190 and not await may_review(actor, report):
+        return {"status": "failed", "report_id": rid, "reason": "not_project_site_manager"}
     r190 = r190_exception(report, actor) if allow_r190 else False
     if is_self_approval(report, actor) and not r190:            # Р100 four-eyes (Р190: ⚡ of the Owner)
         return {"status": "failed", "report_id": rid, "reason": "self_approval"}
@@ -747,6 +849,8 @@ async def reject_report_one(report: dict, actor: dict, reason: str = "") -> dict
         return {"status": "failed", "report_id": rid, "reason": "cannot_reject_approved"}
     if status == "REJECTED":
         return {"status": "skipped", "report_id": rid, "reason": "already_rejected"}
+    if not await may_review(actor, report):
+        return {"status": "failed", "report_id": rid, "reason": "not_project_site_manager"}
     await tenant.employee_daily_reports.update_one({"id": rid}, {"$inc": {"version": 1}, "$set": {
         "approval_status": "REJECTED", "status": "REJECTED",
         "reject_reason": reason, "rejected_by": actor["id"], "updated_at": now,
@@ -825,7 +929,7 @@ async def audit(actor: dict, action: str, line: dict, diff: dict, *, reason: Opt
 #
 # New fields on ``employee_daily_reports`` lines (no new collection):
 #   filed_by, filed_by_name, filed_by_role, source (SOURCES), over_8_confirmed,
-#   over_8_confirmed_at, late_request, late_requested_at, late_reason, late_confirmed_by,
+#   over_8_confirmed_at, over_8_unconfirmed (offline), late_request, late_requested_at, late_reason, late_confirmed_by,
 #   late_confirmed_at, late_confirm_reason, backdated, backdate_reason, entered_at,
 #   r190_self_approved, review_required, moved_from_project_id, moved_by, moved_at,
 #   move_reason, move_history[], side_activity, side_activity_type, file_ids[],
@@ -849,6 +953,8 @@ SYSTEM_ACTIVITIES = ({"code": "RC90-MGMT", "name": ACTIVITY_MANAGEMENT},
                      {"code": "RC90-DELIVERY", "name": ACTIVITY_DELIVERY})
 OVER_8 = 8.0
 ERR_OVER_8 = "OVER_8_CONFIRM_REQUIRED"
+ERR_DAY_LIMIT = "DAY_HOURS_LIMIT"
+ERR_SIDE_TYPE = "SIDE_ACTIVITY_TYPE_REQUIRED"
 ERR_LATE = "LATE_PENDING_OFFICE"
 R190_REASON = "Р190: ⚡ „Управление“ на собственика — записва се направо като проверен"
 LATE_CONFIRM_ROLES = BACKDATE_ROLES
@@ -878,6 +984,9 @@ def rc90_fields(actor: dict, plan: LinePlan, now: str) -> dict:
            "source": e.get("source") or derive_source(actor, e["worker_id"])}
     if e.get("over_8_confirmed"):
         out.update({"over_8_confirmed": True, "over_8_confirmed_at": now})
+    elif e.get("over_8_unconfirmed"):                  # an offline record nobody can ask any more
+        out["over_8_unconfirmed"] = True
+    out.update(plan.get("paused") or {})               # Р203: the object is paused
     mode = plan.get("date_mode")
     if mode == "late":
         out.update({"status": LATE_STATUS, "late_request": True, "late_requested_at": now,
@@ -888,13 +997,15 @@ def rc90_fields(actor: dict, plan: LinePlan, now: str) -> dict:
 
 
 # ─────────────────────────────────────────────── presence from the report (В1)
-def auto_presence_doc(actor: dict, project_id: str, date: str, worker_id: str, now: str) -> dict:
+def auto_presence_doc(actor: dict, project_id: str, date: str, worker_id: str, now: str,
+                      paused: Optional[dict] = None) -> dict:
     """The presence В1 creates: ``source=report``, on THIS object, for that day."""
     from app.routes.attendance import attendance_day_key
     return {"id": str(uuid.uuid4()), "org_id": actor["org_id"], "date": date, "project_id": project_id,
             "user_id": worker_id, "status": "Present", "note": "Автоматично от отчет",
             "auto_from_report": True, "marked_at": now, "marked_by_user_id": actor["id"],
-            "source": "report", "attendance_day_key": attendance_day_key(actor["org_id"], worker_id, project_id, date)}
+            "source": "report", "attendance_day_key": attendance_day_key(actor["org_id"], worker_id, project_id, date),
+            **(paused or {})}
 
 
 async def write_auto_presence(actor: dict, plans: List[LinePlan], project_id: str, date: str, now: str) -> List[dict]:
@@ -908,7 +1019,8 @@ async def write_auto_presence(actor: dict, plans: List[LinePlan], project_id: st
                                                      "user_id": ap["worker_id"]}, {"_id": 0, "id": 1}):
             continue
         try:
-            await tenant.attendance_entries.insert_one(auto_presence_doc(actor, project_id, date, ap["worker_id"], now))
+            await tenant.attendance_entries.insert_one(
+                auto_presence_doc(actor, project_id, date, ap["worker_id"], now, ap.get("paused")))
         except DuplicateKeyError:
             continue                               # a concurrent request marked it first
         out.append(ap)
@@ -928,10 +1040,19 @@ async def audit_auto_presence(actor: dict, project_id: str, date: str, ap: dict)
                          "source": "report"},
         effective_role_assignments=[actor.get("role") or ""], idempotency_key=None,
         source_channel="daily_report"))
+    await paused_object.audit_presence(actor, project_id, date, ap["worker_id"], ap.get("paused"), "daily_report")
+
+
+async def audit_paused(actor: dict, doc: dict) -> None:
+    if doc.get("project_paused"):
+        await audit(actor, "labor_line.on_paused_object", doc, {
+            "after": {**line_summary(doc), **paused_object.fields_of(doc)}}, reason=doc.get("pause_reason") or None)
 
 
 async def audit_date_mode(actor: dict, doc: dict) -> None:
-    """В4 / Р61(3): a backdated line and a late request each leave their own AuditEvent."""
+    """В4 / Р61(3): a backdated line and a late request each leave their own AuditEvent; so does
+    a line on a paused object (Р203)."""
+    await audit_paused(actor, doc)
     if doc.get("late_request"):
         await audit(actor, "labor_line.late_requested", doc, {"after": line_summary(doc)},
                     reason=doc.get("late_reason") or None)
@@ -940,21 +1061,40 @@ async def audit_date_mode(actor: dict, doc: dict) -> None:
                     reason=doc.get("backdate_reason") or None)
 
 
-# ─────────────────────────────────────────────── over 8 h (Р182 / Р183)
-async def day_hours(tenant: TenantData, org_id: str, worker_id: str, date: str) -> float:
-    """The person's live hours that day (voided lines are hidden by the data layer)."""
-    rows = await tenant.employee_daily_reports.find(
-        {"org_id": org_id, "worker_id": worker_id, "date": date}, {"_id": 0, "hours": 1, "status": 1}).to_list(None)
-    return round(sum(float(r.get("hours") or 0) for r in rows
-                     if (r.get("status") or "").upper() not in ("REJECTED", "VOIDED")), 2)
+# ─────────────────────────────────────────────── the day of a person: 24 h, over 8 h (Р182 / Р183)
+async def day_hours(tenant: TenantData, org_id: str, worker_id: str, date: str) -> Dict[str, float]:
+    """``{line_id: hours}`` — the person's live hours that day, flat lines and old-format
+    entries (voided rows are hidden by the data layer, rejected ones do not count)."""
+    out: Dict[str, float] = {}
+    for r in await tenant.employee_daily_reports.find(
+            {"org_id": org_id, "$or": [{"worker_id": worker_id, "date": date},
+                                       {"employee_id": worker_id, "report_date": date}]},
+            {"_id": 0, "id": 1, "hours": 1, "status": 1, "approval_status": 1, "day_entries": 1}).to_list(None):
+        if (r.get("approval_status") or r.get("status") or "").upper() in ("REJECTED", "VOIDED"):
+            continue
+        hours = float(r.get("hours") or 0) + sum(float(e.get("hours_worked") or 0) for e in r.get("day_entries") or [])
+        out[r["id"]] = out.get(r["id"], 0) + hours
+    return out
 
 
-async def check_over_8(tenant: TenantData, org_id: str, worker_id: str, worker_name: str, date: str,
-                       new_hours: float, confirmed: bool) -> bool:
-    """Over 8 h for the day → the author must confirm („Потвърждавам", Р182); returns True when
-    the day is over 8 h (the lines then carry ``over_8_confirmed``)."""
-    total = round(await day_hours(tenant, org_id, worker_id, date) + float(new_hours or 0), 2)
-    if total <= OVER_8:
+async def check_person_day(tenant: TenantData, org_id: str, worker_id: str, worker_name: str, date: str,
+                           new_hours: Any, confirmed: Optional[bool], ignore_ids: Iterable[str] = ()) -> bool:
+    """The day of one person after the request: ``new_hours`` + his other lines (``ignore_ids`` —
+    the lines the request replaces). Over 24 h is impossible — refused, confirmed or not
+    (BOT1-03). Over 8 h → the author must confirm („Потвърждавам", Р182); ``confirmed`` None —
+    the path does not ask. A request that does not add hours to the day is never refused (an old
+    wrong day can be lowered). True — over 8 h, confirmed: the lines carry ``over_8_confirmed``."""
+    day, ignore = await day_hours(tenant, org_id, worker_id, date), set(ignore_ids or ())
+    before = round(sum(day.values()), 2)
+    total = round(sum(h for i, h in day.items() if i not in ignore) + float(new_hours or 0), 2)
+    if total <= OVER_8 or total <= before:
+        return False
+    if total > MAX_DAY_HOURS:
+        raise HTTPException(status_code=400, detail={
+            "error_code": ERR_DAY_LIMIT, "worker_id": worker_id, "date": date, "total_hours": total,
+            "message": "%s: %s ч. за %s — едно денонощие има 24 часа. Поправете часовете."
+                       % (worker_name or worker_id, total, date)})
+    if confirmed is None:
         return False
     if not confirmed:
         raise HTTPException(status_code=400, detail={
@@ -962,6 +1102,30 @@ async def check_over_8(tenant: TenantData, org_id: str, worker_id: str, worker_n
             "message": "%s: %s ч. за %s — над 8 ч. Потвърдете („Потвърждавам“), отчетът отива при "
                        "Крум за проверка." % (worker_name or worker_id, total, date)})
     return True
+
+
+async def check_day(tenant: TenantData, org_id: str, date: str, plans: List[LinePlan], confirmed: Optional[bool],
+                    *, ignore_ids: Iterable[str] = (), kept: Optional[Dict[str, float]] = None,
+                    sync: bool = False) -> set:
+    """``check_person_day`` for every person of the request, before any write: his planned lines
+    of ALL objects, the lines the request changes in place (``kept``: worker → new hours, their
+    ids in ``ignore_ids``) and what he already has that day. An offline record (``sync``) was
+    made on the phone and cannot be asked any more: it is not lost — its lines carry
+    ``over_8_unconfirmed`` for the review. Returns the people whose day is over 8 h (confirmed) —
+    the caller stamps the lines it changes in place (``update_line``)."""
+    over = set()
+    per_worker: Dict[str, List[LinePlan]] = {wid: [] for wid in kept or {}}
+    for p in plans:
+        per_worker.setdefault(p["entry"]["worker_id"], []).append(p)
+    ask = True if sync and confirmed is not None else confirmed
+    for wid, mine in per_worker.items():
+        hours = (kept or {}).get(wid, 0) + sum(float(p["entry"].get("hours") or 0) for p in mine)
+        name = mine[0]["entry"].get("worker_name") if mine else (await _names(tenant, [wid])).get(wid)
+        if await check_person_day(tenant, org_id, wid, name or "", date, hours, ask, ignore_ids):
+            over.add(wid)
+            for p in mine:
+                p["entry"]["over_8_confirmed" if confirmed else "over_8_unconfirmed"] = True
+    return over
 
 
 # ─────────────────────────────────────────────── activities „Управление" / „Доставка (курс)"
@@ -997,7 +1161,11 @@ def _clean_entry(e: dict) -> dict:
         raise HTTPException(status_code=400, detail="Часовете трябва да са между 0 и 24.")
     extra = {}
     if e.get("side_activity"):                                   # FLOW-014 странична дейност
-        extra.update({"side_activity": True, "side_activity_type": e.get("side_activity_type") or ""})
+        kind = re.sub(r"\s+", " ", str(e.get("side_activity_type") or "").strip())
+        if not kind:                                             # „време, място, причина и класификация"
+            raise HTTPException(status_code=400, detail={
+                "error_code": ERR_SIDE_TYPE, "message": "Страничната дейност иска вид (класификация)."})
+        extra.update({"side_activity": True, "side_activity_type": kind})
     if e.get("file_ids"):                                        # снимки към реда (File Registry)
         extra["file_ids"] = [str(f) for f in e["file_ids"] if f]
     for k in ("delivery_ids", "driver_split"):
@@ -1010,9 +1178,10 @@ def _clean_entry(e: dict) -> dict:
 
 async def file_day_report(actor: dict, date: Optional[str], entries: List[dict], *,
                           over_8_confirmed: bool = False, late_request: bool = False,
-                          reason: Optional[str] = None, submit: bool = True, skip_over_8: bool = False,
+                          reason: Optional[str] = None, submit: bool = True,
                           idempotency_key: Optional[str] = None, entry_mode: str = "rc90_portal",
-                          source_channel: str = "api") -> dict:
+                          source_channel: str = "api", pause_reason: Optional[str] = None,
+                          pause_missing_ok: bool = False) -> dict:
     """The ONE write of a day report for any role (worker, technician for his people, driver,
     owner): several objects and activities, every check before any write, then (``submit``)
     straight to „Проверка" (Submitted). ``entries``: ``{worker_id, project_id, activity, hours,
@@ -1031,18 +1200,10 @@ async def file_day_report(actor: dict, date: Optional[str], entries: List[dict],
         by_project.setdefault(e["project_id"], []).append(e)
     plans = []
     for pid, ents in by_project.items():
-        plans.append((pid, await plan_lines(actor, pid, date, ents, reason=reason, late_request=late_request)))
-    if not skip_over_8:
-        per_worker: Dict[str, float] = {}
-        for e in clean:
-            per_worker[e["worker_id"]] = per_worker.get(e["worker_id"], 0) + e["hours"]
-        names = {e["worker_id"]: e.get("worker_name") for e in clean}
-        for wid, hrs in per_worker.items():
-            if await check_over_8(tenant, org_id, wid, names.get(wid) or "", date, hrs, over_8_confirmed):
-                for _pid, pl in plans:
-                    for p in pl:
-                        if p["entry"]["worker_id"] == wid:
-                            p["entry"]["over_8_confirmed"] = True
+        plans.append((pid, await plan_lines(actor, pid, date, ents, reason=reason, late_request=late_request,
+                                            day_checked=True, pause_reason=pause_reason,
+                                            pause_missing_ok=pause_missing_ok)))
+    await check_day(tenant, org_id, date, [p for _pid, pl in plans for p in pl], over_8_confirmed)
     written = []
     for pid, pl in plans:
         written += await write_lines(actor, pl, pid, date, entry_mode=entry_mode,
@@ -1060,7 +1221,7 @@ async def file_team_report(actor: dict, date: Optional[str], project_id: str, wo
                            activity: Optional[str] = None, hours: Optional[float] = None,
                            notes: Optional[str] = None, over_8_confirmed: bool = False,
                            late_request: bool = False, reason: Optional[str] = None,
-                           idempotency_key: Optional[str] = None) -> dict:
+                           idempotency_key: Optional[str] = None, pause_reason: Optional[str] = None) -> dict:
     """Р183: the technician files for the people he is responsible for — one or several at once,
     the same work (each person may carry own hours / activity). Every line is stamped
     „отчетен от техник <име>" (``filed_by`` / ``filed_by_name``, ``source`` technician[_bulk])
@@ -1079,7 +1240,8 @@ async def file_team_report(actor: dict, date: Optional[str], project_id: str, wo
                         "source": derive_source(actor, wid, bulk=bulk)})
     return await file_day_report(actor, date, entries, over_8_confirmed=over_8_confirmed,
                                  late_request=late_request, reason=reason,
-                                 idempotency_key=idempotency_key, entry_mode="rc90_team_report")
+                                 idempotency_key=idempotency_key, entry_mode="rc90_team_report",
+                                 pause_reason=pause_reason)
 
 
 # ─────────────────────────────────────────────── ⚡ „Управление" (Р190)
@@ -1098,18 +1260,20 @@ def r190_exception(report: dict, actor: dict) -> bool:
 
 async def file_quick_management(actor: dict, date: Optional[str], items: List[dict], *,
                                 over_8_confirmed: bool = False, late_request: bool = False,
-                                reason: Optional[str] = None, idempotency_key: Optional[str] = None) -> dict:
+                                reason: Optional[str] = None, idempotency_key: Optional[str] = None,
+                                pause_reason: Optional[str] = None) -> dict:
     """⚡ „Управление" (Р190(1)): the person picks the objects and the hours for each, one send.
-    Technician / any role → normal review, over-8 confirmation. The Owner → saved as checked
-    (approved at once, AuditEvent with the Р190 reason), no over-8 confirmation."""
+    Over 8 h for the day → every role confirms, the Owner too (Р182 / Р190(1), BOT1-08).
+    Technician / any role → normal review. The Owner → saved as checked (approved at once,
+    AuditEvent with the Р190 reason), also for a past day with a reason (В4)."""
     await ensure_system_activities(actor)
     is_owner = actor.get("role") == "Owner"
     entries = [{"worker_id": actor["id"], "worker_name": actor_name(actor), "project_id": it.get("project_id"),
                 "activity": ACTIVITY_MANAGEMENT, "hours": it.get("hours"), "notes": it.get("notes") or "",
                 "source": SOURCE_QUICK_MGMT} for it in (items or [])]
     res = await file_day_report(actor, date, entries, over_8_confirmed=over_8_confirmed, late_request=late_request,
-                                reason=reason, skip_over_8=is_owner, idempotency_key=idempotency_key,
-                                entry_mode="rc90_quick_management")
+                                reason=reason, idempotency_key=idempotency_key,
+                                entry_mode="rc90_quick_management", pause_reason=pause_reason)
     if is_owner and not res.get("idempotent_replay"):
         approved = []
         for ln in res["lines"]:
@@ -1157,10 +1321,15 @@ async def confirm_late(actor: dict, line_id: str, reason: str) -> dict:
     await check_project_writable(line["project_id"], org_id, "отчети")
     auto = await check_presence(tenant, org_id, line["worker_id"], line.get("worker_name"), line["date"],
                                 line["project_id"], allow_auto=True)
+    # Р203: the reason of the request stays; paused after it was sent → the office's reason
+    paused = paused_object.fields_of(line) or await paused_object.check(
+        tenant, org_id, line["project_id"], line["date"], reason, missing_ok=True)
+    if auto:
+        auto["paused"] = paused
     await tenant.employee_daily_reports.update_one({"id": line_id, "org_id": org_id}, {"$inc": {"version": 1}, "$set": {
         "status": "Submitted", "submitted_at": now, "updated_at": now, "late_confirmed_by": actor["id"],
         "late_confirmed_at": now, "late_confirm_reason": reason, "backdated": True,
-        "backdate_reason": reason, "entered_at": line.get("late_requested_at") or now}})
+        "backdate_reason": reason, "entered_at": line.get("late_requested_at") or now, **paused}})
     if auto:
         plan = LinePlan(entry={"worker_id": line["worker_id"]}, auto_presence=auto)
         for ap in await write_auto_presence(actor, [plan], line["project_id"], line["date"], now):
@@ -1216,8 +1385,8 @@ async def void_line_links(actor: dict, report: dict, why: str) -> None:
 # ─────────────────────────────────────────────── move to another object (О3)
 async def move_line(actor: dict, line_id: str, new_project_id: str, reason: str,
                     new_activity: Optional[str] = None) -> dict:
-    """О3: the office (Admin / Owner / Accountant) or the approver (SiteManager of the new
-    object) moves a report line to the right object BEFORE payment. The new object needs a
+    """О3: the office (Admin / Owner / Accountant) or the approver (SiteManager of BOTH
+    objects) moves a report line to the right object BEFORE payment. The new object needs a
     presence (В1 may create it), the slot there must be free, and the line needs a NEW approval
     (an approved line is reset: work_session flagged, budget, downtime and akord voided)."""
     from app.services.project_guards import check_project_writable
@@ -1232,6 +1401,8 @@ async def move_line(actor: dict, line_id: str, new_project_id: str, reason: str,
         raise HTTPException(status_code=404, detail="Report not found")
     if not line.get("worker_id"):
         raise HTTPException(status_code=400, detail="Старият формат на отчет не се мести — отвори деня.")
+    if actor.get("role") not in OFFICE_ROLES:                    # BOT1-07: the object it leaves, too
+        await check_may_report(tenant, actor, "", line.get("project_id"))
     check_not_paid(line)
     if line.get("status") == LATE_STATUS:
         raise HTTPException(status_code=400, detail={"error_code": ERR_LATE,
@@ -1252,6 +1423,10 @@ async def move_line(actor: dict, line_id: str, new_project_id: str, reason: str,
         raise LaborLineExists(found)
     auto = await check_presence(tenant, org_id, line["worker_id"], line.get("worker_name"), line["date"],
                                 new_project_id, allow_auto=True)
+    # Р203: on a paused object the reason of the move is the reason
+    paused = await paused_object.check(tenant, org_id, new_project_id, line["date"], reason, missing_ok=True)
+    if auto:
+        auto["paused"] = paused
     was = (line.get("approval_status") or line.get("status") or "").upper()
     if was == "APPROVED":
         await reverse_approval_effects(actor, line, "move")
@@ -1262,12 +1437,14 @@ async def move_line(actor: dict, line_id: str, new_project_id: str, reason: str,
     upd = {"project_id": new_project_id, "smr_type": activity,
            "labor_key": labor_key(line["worker_id"], line["date"], new_project_id, activity),
            "moved_from_project_id": line.get("project_id"), "moved_by": actor["id"], "moved_at": now,
-           "move_reason": reason, "updated_at": now}
+           "move_reason": reason, "updated_at": now, "last_edited_by": actor["id"], "last_edited_at": now,
+           **paused_object.moved(line, paused)}
     if was in ("APPROVED", "SUBMITTED"):
         upd.update({"status": "Submitted", "approval_status": "SUBMITTED", "approved_by": None, "approved_at": None,
                     "payroll_ready": False, "sessions_created": 0})
     await tenant.employee_daily_reports.update_one({"id": line_id, "org_id": org_id},
-                                                   {"$inc": {"version": 1}, "$set": upd, "$push": {"move_history": hist}})
+                                                   {"$inc": {"version": 1}, "$set": upd, "$push": {"move_history": hist},
+                                                    "$addToSet": {"correctors": actor["id"]}})
     if auto:
         plan = LinePlan(entry={"worker_id": line["worker_id"]}, auto_presence=auto)
         for ap in await write_auto_presence(actor, [plan], new_project_id, line["date"], now):
@@ -1275,7 +1452,7 @@ async def move_line(actor: dict, line_id: str, new_project_id: str, reason: str,
     after = await tenant.employee_daily_reports.find_one({"id": line_id, "org_id": org_id}, {"_id": 0})
     await audit(actor, "labor_line.moved", after, {
         "before": {"project_id": hist["from_project_id"], "smr_type": hist["from_activity"], "status": line.get("status")},
-        "after": {"project_id": new_project_id, "smr_type": activity, "status": after.get("status")}}, reason=reason)
+        "after": {"project_id": new_project_id, "smr_type": activity, "status": after.get("status"), **paused}}, reason=reason)
     return after
 
 
@@ -1364,6 +1541,6 @@ async def create_driver_day_report(driver: dict, date: Optional[str], deliveries
     res = await file_day_report(actor, date, entries, over_8_confirmed=over_8_confirmed,
                                 late_request=True, reason="Автоматичен отчет от курсовете",
                                 idempotency_key=idempotency_key, entry_mode="rc90_driver_day",
-                                source_channel="driver_day")
+                                source_channel="driver_day", pause_missing_ok=True)   # nobody to ask (Р203)
     res["split"] = split
     return res

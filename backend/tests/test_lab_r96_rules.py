@@ -188,7 +188,7 @@ def run(monkeypatch, backend, scenario, present=(W0, W1, W2)):
 # ═══════════════════════════════════════════════════════════════════ the paths
 async def tech_report(c, wid=W0, hours=8, day=TODAY, who="tech", project=P):
     return await c.post("/api/technician/daily-report", headers=headers(who), json={
-        "project_id": project, "date": day,
+        "project_id": project, "date": day, "over_8_confirmed": hours > 8,     # Р182/Р183 (BOT1-01)
         "entries": [{"worker_id": wid, "worker_name": wid.upper(), "smr_type": A, "hours": hours}]})
 
 

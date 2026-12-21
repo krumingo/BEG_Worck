@@ -13,6 +13,7 @@ import { useTranslation } from "react-i18next";
 import { useSearchParams, useNavigate } from "react-router-dom";
 import { useActiveProject } from "@/contexts/ProjectContext";
 import API from "@/lib/api";
+import { sendLabor } from "@/lib/pausedObject";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -196,14 +197,16 @@ export default function DailyLogsPage() {
     }
     
     try {
-      await API.post("/daily-logs", {
+      const sent = await sendLabor((extra) => API.post("/daily-logs", {
         site_id: selectedSite,
         date: selectedDate,
         work_type_id: selectedWorkType,
         entries: selectedEntries,
         notes: notes || null,
         attachments: [],
-      });
+        ...extra,
+      }), t);                                               // Р182, Р203
+      if (!sent) return;
       
       toast.success("Дневният отчет е записан");
       
