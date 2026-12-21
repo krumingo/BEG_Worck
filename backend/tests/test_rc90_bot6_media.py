@@ -227,7 +227,6 @@ def test_receipt_photo_linked_to_the_receipt_is_visible_in_both_places(monkeypat
     run(monkeypatch, tmp_path, scenario)
 
 
-@pytest.mark.xfail(strict=True, reason="BOT6-03")
 def test_a_colleagues_receipt_photo_is_not_in_the_project_gallery_for_other_workers(monkeypatch, tmp_path):
     """Р200 В8 / R20: a technician sees only the sums of HIS receipts. A receipt photo shows the
     sum. Uploaded the field way (project context, category receipt) and linked to its receipt,

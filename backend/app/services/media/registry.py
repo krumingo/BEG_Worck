@@ -128,6 +128,28 @@ def in_use(row: Dict[str, Any]) -> bool:
     return any(r.get("type") not in tx.FREE_RELATIONS for r in active_relations(row))
 
 
+async def with_money(tenant: TenantData, rows: Iterable[Dict[str, Any]],
+                     session=None) -> List[Dict[str, Any]]:
+    """Copies of the rows with ``_money``: does the file show the sum of a receipt or an
+    invoice (BOT6-03, В8)? One query per money collection for all rows — an old photo that
+    carries no mark is recognised by the record that holds it. ``_money`` is never stored
+    and never leaves the server (``file_view`` drops it)."""
+    rows = [dict(r) for r in rows]
+    ids = [r["id"] for r in rows if r.get("id")]
+    held: Set[str] = set()
+    kw = {} if session is None else {"session": session}
+    if ids:
+        for coll in tx.MONEY_HOLDERS:
+            async for doc in tenant.collection(coll).find(
+                    {"media_id": {"$in": ids}}, {"_id": 0, "media_id": 1}, **kw):
+                held.add(doc["media_id"])
+    for r in rows:
+        r["_money"] = (r.get("id") in held or r.get("category") in tx.MONEY_CATEGORIES
+                       or r.get("context_type") in tx.MONEY_CONTEXTS
+                       or any(x.get("type") in tx.MONEY_RELATIONS for x in active_relations(r)))
+    return rows
+
+
 def uploaders(row: Dict[str, Any]) -> Set[str]:
     out = {row.get("owner_user_id")} | set(row.get("also_uploaded_by") or [])
     out.discard(None)
@@ -136,7 +158,7 @@ def uploaders(row: Dict[str, Any]) -> Set[str]:
 
 def file_view(row: Dict[str, Any], *, full: bool = True) -> Dict[str, Any]:
     """The row as the API shows it: the new fields filled for an old row too."""
-    out = {k: v for k, v in row.items() if k != "_id"}
+    out = {k: v for k, v in row.items() if not k.startswith("_")}
     out["file_id"] = file_id_of(row)
     out["sha256"] = row.get("sha256")
     out["mime_type"] = row.get("mime_type") or row.get("content_type")
