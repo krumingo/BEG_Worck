@@ -48,6 +48,15 @@ export function stepHours(value, delta, max = MAX_LINE_HOURS) {
 
 export const normActivity = (s) => String(s || "").trim().replace(/\s+/g, " ").toLowerCase();
 
+/**
+ * Risky works (FLOW-014 §Снимки и документи): hidden work, waterproofing, a defect, a delivery,
+ * additional work — without a photo the person is warned (never stopped). The same words are in
+ * backend/app/services/report_photos.py, which marks the line for „Проверка“ (`photo_missing`).
+ */
+export const RISKY_WORDS = Object.freeze(["скрит", "хидроизол", "дефект", "доставк", "допълнител"]);
+export const isRisky = (activity) => RISKY_WORDS.some((w) => normActivity(activity).includes(w));
+export const needsPhoto = (item) => isRisky(item?.activity) && !(item?.file_ids || []).length;
+
 // ── status of a line: submitted | approved | rejected | draft | late ────────────────────
 export function lineStatus(line) {
   const s = String((line && line.status) || "").toUpperCase();

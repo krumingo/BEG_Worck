@@ -536,10 +536,10 @@ async def _claim(user: Dict[str, Any], env: Dict[str, Any], device_id: str,
 
 
 async def _finish(user: Dict[str, Any], receipt: Dict[str, Any], status: str,
-                  result: Dict[str, Any]) -> Dict[str, Any]:
+                  result: Dict[str, Any], **extra) -> Dict[str, Any]:
     await _tenant(user).sync_receipts.update_one(
         {"org_id": user["org_id"], "id": receipt["id"]},
-        {"$set": {"status": status, "result": result, "finished_at": iso(now_utc())}})
+        {"$set": {"status": status, "result": result, "finished_at": iso(now_utc()), **extra}})
     return _answer(receipt, status, result, replay=False)
 
 
@@ -644,6 +644,8 @@ async def _process_item(user: Dict[str, Any], raw: Any, device_id: str, revoked:
 
     ctx = {"device_id": device_id, "received_at": iso(received), "tz": tz,
            "captured_date": capture_day(env, received, tz)}
+    # fix-03d: what was refused stays with the refusal — the person may remove it from the phone
+    refused = {"payload": env["payload"], "project_id": env.get("project_id")}
     try:
         result = await handler(user, env, ctx)
     except SyncConflict as c:
@@ -656,7 +658,7 @@ async def _process_item(user: Dict[str, Any], raw: Any, device_id: str, revoked:
                     reason=None, key=env["idempotency_key"])
         return await _finish(user, receipt, CONFLICT, {"conflict_id": doc["id"], "kind": c.kind})
     except SyncRejected as r:
-        return await _finish(user, receipt, REJECTED, {"error_code": r.code, "message": r.message})
+        return await _finish(user, receipt, REJECTED, {"error_code": r.code, "message": r.message}, **refused)
     except SyncWaitingFile as w:
         await audit(user, action="sync.item_waiting_file", entity_type="sync_file",
                     entity_id=env["local_id"], diff={"op_type": env["op_type"], **w.result},
@@ -666,7 +668,7 @@ async def _process_item(user: Dict[str, Any], raw: Any, device_id: str, revoked:
         detail = h.detail if isinstance(h.detail, dict) else {"message": str(h.detail)}
         return await _finish(user, receipt, REJECTED, {
             "error_code": detail.get("error_code") or "HTTP_%d" % h.status_code,
-            "message": detail.get("message") or str(h.detail), "http_status": h.status_code})
+            "message": detail.get("message") or str(h.detail), "http_status": h.status_code}, **refused)
     await audit(user, action="sync.item_synced", entity_type=result.get("entity_type") or env["op_type"],
                 entity_id=str(result.get("entity_id") or env["local_id"]),
                 diff={"op_type": env["op_type"], "device_id": device_id,
@@ -713,6 +715,17 @@ async def console(user: Dict[str, Any]) -> Dict[str, Any]:
     quarantine = await tenant.sync_quarantine.find({"org_id": org, "status": "open"}, proj).sort(
         "created_at", -1).to_list(200)
     since = iso(now_utc() - timedelta(days=30))
+    # fix-03d: refused by the server (not by the office — those are decided records). Read-only:
+    # the person corrects them on the phone, or removes them there and they stay here.
+    rejected = await tenant.sync_receipts.find(
+        {"org_id": org, "status": REJECTED, "received_at": {"$gte": since}, "settled_by": {"$exists": False}},
+        {"_id": 0, "id": 1, "user_id": 1, "op_type": 1, "captured_at": 1, "received_at": 1, "device_id": 1,
+         "result": 1, "payload": 1, "project_id": 1}).sort("received_at", -1).to_list(200)
+    names = {u["id"]: _user_name(u) for u in await tenant.users.find(
+        {"org_id": org, "id": {"$in": list({r["user_id"] for r in rejected})}},
+        {"_id": 0, "id": 1, "first_name": 1, "last_name": 1}).to_list(None)} if rejected else {}
+    for r in rejected:
+        r["author_name"] = names.get(r["user_id"], "")
     pipeline = [{"$match": {"org_id": org, "received_at": {"$gte": since}}},
                 {"$group": {"_id": {"device_id": "$device_id", "status": "$status"},
                             "n": {"$sum": 1}}}]
@@ -723,9 +736,10 @@ async def console(user: Dict[str, Any]) -> Dict[str, Any]:
         d["receipts_30d"] = per_device.get(d["id"], {})
     return {"enabled": await is_enabled(user), "server_time": iso(now_utc()),
             "devices": devices, "conflicts": conflicts, "late": late, "quarantine": quarantine,
+            "rejected": rejected,
             "counts": {"devices": len(devices),
                        "revoked": sum(1 for d in devices if d.get("revoked_at")),
-                       "conflicts": len(conflicts), "late": len(late),
+                       "conflicts": len(conflicts), "late": len(late), "rejected": len(rejected),
                        "quarantine": len(quarantine)}}
 
 

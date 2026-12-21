@@ -25,7 +25,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { toastLaborConflict, apiErrorText } from "@/lib/laborConflict";
-import { PORTAL, PORTAL_HOME_ROLES, quickLink } from "@/lib/portal/registry";
+import { fieldHome, PORTAL, quickLink } from "@/lib/portal/registry";
 import { refusalText } from "@/lib/portal/api";
 import { ReasonSheet } from "@/pages/portal/ui";
 import { over8People } from "@/lib/over8";
@@ -53,9 +53,9 @@ export function refusedReasonText(r) {
 export default function TechnicianDashboard() {
   const { user } = useAuth();
   const { search } = useLocation();
-  if (PORTAL_HOME_ROLES.includes(user?.role) && !new URLSearchParams(search).has("panel")) {
-    return <Navigate to={PORTAL.home} replace />;
-  }
+  // glue-02: the driver has his own home (/portal/driver) and no use for the panel
+  const home = fieldHome(user?.role);
+  if (home !== "/tech" && !new URLSearchParams(search).has("panel")) return <Navigate to={home} replace />;
   return <TechnicianPanel />;
 }
 

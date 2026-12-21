@@ -302,6 +302,8 @@ async def media_upload(user: Dict[str, Any], env: Dict[str, Any], ctx: Dict[str,
 
 
 def register_all() -> None:
+    from app.services import labor_offline                     # the reports of the portal (fix-03c)
+    labor_offline.register()
     sync.register("attendance.mark", attendance_mark, confirm=attendance_confirm)
     sync.register("technician.daily_report", daily_report, confirm=daily_report_confirm)
     sync.register("media.upload", media_upload, confirm=media_upload)

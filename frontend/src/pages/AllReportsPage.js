@@ -7,6 +7,7 @@ import { payTypeLabel } from "@/lib/payTypes";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import DayReportPdf from "@/components/reports/DayReportPdf";
 import PausedObjectMark from "@/components/PausedObjectMark";
 import ProjectContextBar from "@/components/ProjectContextBar";
 import {
@@ -60,6 +61,7 @@ export default function AllReportsPage() {
   const [sortBy, setSortBy] = useState("date");
   const [sortDir, setSortDir] = useState("desc");
   const [detail, setDetail] = useState(null);
+  const [pdf, setPdf] = useState(null);              // BOT1-19: the day of one object as a PDF
   const bulk = useBulkSelection();
   const [bulkLoading, setBulkLoading] = useState(false);
   const [overrideOpen, setOverrideOpen] = useState(false);
@@ -387,6 +389,7 @@ export default function AllReportsPage() {
                       {(r.backdated || r.over_8_confirmed || r.over_8_unconfirmed || r.moved_from_project_id || r.project_paused) && (
                         <div className="flex flex-wrap gap-1 mt-0.5">
                           <PausedObjectMark r={r} />
+                          {r.photo_missing && <Badge variant="outline" className="text-[8px] px-1 py-0 bg-amber-500/10 text-amber-400 border-amber-500/30" data-testid="no-photo-badge">{t("wp02.risky.badge")}</Badge>}
                           {r.backdated && <Badge variant="outline" className="text-[8px] px-1 py-0 bg-amber-500/10 text-amber-400 border-amber-500/30">{t("wp03.badge.backdated")}</Badge>}
                           {r.over_8_confirmed && <Badge variant="outline" className="text-[8px] px-1 py-0">{t("wp03.badge.over8")}</Badge>}
                           {r.over_8_unconfirmed && <Badge variant="outline" className="text-[8px] px-1 py-0 bg-red-500/10 text-red-400 border-red-500/30">{t("wp03.badge.over8Unconfirmed")}</Badge>}
@@ -583,6 +586,13 @@ export default function AllReportsPage() {
                 </div>
               )}
 
+              {detail.project_id && detail.date && (
+                <Button variant="outline" size="sm" data-testid="day-pdf-open"
+                  onClick={() => { setPdf({ projectId: detail.project_id, siteName: detail.site_name, date: detail.date }); setDetail(null); }}>
+                  <FileText className="w-3.5 h-3.5 mr-1.5" />{t("wp02.pdf.open")}
+                </Button>
+              )}
+
               {/* Value disclaimer */}
               <div className="rounded-lg bg-muted/30 p-3 text-[10px] text-muted-foreground">
                 {t("allReports.valueDisclaimer")}
@@ -593,6 +603,8 @@ export default function AllReportsPage() {
       </Dialog>
       </>
       )}
+
+      {pdf && <DayReportPdf {...pdf} onClose={() => setPdf(null)} />}
 
       <OvertimeOverrideModal
         open={overrideOpen}

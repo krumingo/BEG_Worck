@@ -114,6 +114,7 @@ import PlatformMobileSettingsPage from "@/pages/PlatformMobileSettingsPage";
 // === RC90 WP-01 IMPORTS END ===
 
 // === RC90 WP-02 IMPORTS BEGIN ===
+import { fieldHome } from "@/lib/portal/registry";
 import PortalTodayPage from "@/pages/portal/TodayPage";
 import PortalReportPage from "@/pages/portal/ReportPage";
 import PortalHoursPage from "@/pages/portal/HoursPage";
@@ -206,7 +207,7 @@ const ADMIN_ROLES = ["Admin", "Owner", "SiteManager", "Accountant"];
 
 function RoleLanding({ children }) {
   const { user } = useAuth();
-  if (user && !ADMIN_ROLES.includes(user.role)) return <Navigate to="/tech" replace />;
+  if (user && !ADMIN_ROLES.includes(user.role)) return <Navigate to={fieldHome(user.role)} replace />;
   return children;
 }
 // PWA-02: the offline-sync console is Owner/Admin only (R61-2/3/6).

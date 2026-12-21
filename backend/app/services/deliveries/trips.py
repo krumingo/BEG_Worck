@@ -634,7 +634,7 @@ async def day_close(tenant, user, data: Dict[str, Any], op: KeyedOp) -> Dict:
     report = await driver_day.close_day(
         tenant, driver, date, [t for t in trips if not t.get("day_closed_at")], closed,
         over_8_confirmed=bool(data.get("over_8_confirmed")),
-        idempotency_key=op.ref(), actor=user)
+        idempotency_key=op.ref(), actor=user, pause_reason=data.get("pause_reason"))
     now = now_iso()
     for t in trips:         # every trip shows the report of the whole day
         await save_trip(tenant, t, {"day_closed_at": t.get("day_closed_at") or now,

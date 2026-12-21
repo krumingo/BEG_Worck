@@ -24,6 +24,34 @@
     },
     "pausedAsk": "Reason (required):",
     "over8Ask": "The day is over 8 h. I confirm — the report goes to review.",
-    "over8Line": "{{name}}: {{hours}} h for the day"
+    "over8Line": "{{name}}: {{hours}} h for the day",
+    "offline": {
+      "saved": "Saved on the phone, will be sent when there is a connection",
+      "waiting": "Reports waiting: {{n}}",
+      "photos": "Photos are not kept on the phone. Add them to the report after it is sent.",
+      "photoLost": "The photo is NOT saved: no connection. The report can be saved without it; add the photo when there is a connection.",
+      "written": "written {{at}}",
+      "late": "It reached the office on another day. Not a report until the office confirms it.",
+      "conflict": "There is another record for this day. The office decides.",
+      "stuck": "It could not be sent. Open “My unsent” and try again.",
+      "refused": "{{what}} was not accepted",
+      "fix": "Correct",
+      "fixing": "You are correcting a report that was not accepted. The old one stays on the phone until you send the new one.",
+      "fixingPast": "You are correcting a report for {{day}} that was not accepted. The day has passed, so a reason is needed.",
+      "lateTitle": "Report for a past day",
+      "sentLate": "Sent to the office",
+      "fixReason": "Written on the phone at {{at}}, corrected after a refusal",
+      "kept": "No connection, data from {{at}}",
+      "sentUnknown": "Reports sent earlier for the day cannot be seen without a connection and are not in the total.",
+      "teamUnknown": "Without a connection it is not known who already has a report for today.",
+      "teamAll": "The whole team ({{n}})",
+      "addPerson": "Without a connection only people from the team of the object can be chosen.",
+      "discard": "Remove from the phone",
+      "discardTitle": "Remove this record?",
+      "discardText": "The record is deleted from the phone and will not become a report. This cannot be undone.",
+      "discardOffice": "The refusal stays with the office, in the console.",
+      "discardNowhere": "The server does not keep this record. After the deletion it is nowhere.",
+      "discardKeep": "Keep it"
+    }
   }
 }

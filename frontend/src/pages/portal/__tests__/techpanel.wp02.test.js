@@ -47,6 +47,10 @@ test("/tech sends the field roles to the portal; the office stays", () => {
   const { unmount } = render(<TechnicianDashboard />);
   expect(screen.getByTestId("redirect").textContent).toBe("/portal");
   unmount();
+  mockUser = { id: "d1", role: "Driver", first_name: "Име" };
+  const driver = render(<TechnicianDashboard />);
+  expect(screen.getByTestId("redirect").textContent).toBe("/portal/driver");
+  driver.unmount();
   mockUser = { id: "a1", role: "Admin", first_name: "Име" };
   render(<TechnicianDashboard />);
   expect(screen.queryByTestId("redirect")).toBeNull();

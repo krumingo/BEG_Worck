@@ -15,6 +15,22 @@ export const SESSION_KEYS = ["bw_token", "bw_user"];
 export const DEVICE_KEYS = ["lang", "allReports.viewMode", "offer_grouping_enabled", "bw_platform_token", "bw_platform_user"];
 export const CLEARED_EVENT = "bw:tenant-data-cleared";
 
+// fix-03d: what else holds tenant data on the phone (the kept lists in IndexedDB) goes with it.
+// A cleaner never blocks a logout for longer than CLEANER_WAIT_MS.
+const cleaners = new Set();
+const CLEANER_WAIT_MS = 2000;
+export function registerCleaner(fn) {
+  cleaners.add(fn);
+  return () => cleaners.delete(fn);
+}
+function runCleaners() {
+  if (!cleaners.size) return null;
+  const jobs = [...cleaners].map(async (fn) => fn());        // each starts now, before the first await
+  let timer;
+  return Promise.race([Promise.allSettled(jobs), new Promise((r) => { timer = setTimeout(r, CLEANER_WAIT_MS); })])
+    .finally(() => clearTimeout(timer));
+}
+
 function storageKeys(storage) {
   const keys = [];
   for (let i = 0; i < storage.length; i += 1) keys.push(storage.key(i));
@@ -31,6 +47,7 @@ export async function clearTenantLocalData({
 } = {}) {
   const keep = new Set([...DEVICE_KEYS, ...(keepSession ? [...SESSION_KEYS, TENANT_MARKER_KEY] : [])]);
   const removed = [];
+  const cleaned = runCleaners();
   try {
     if (local) {
       storageKeys(local).forEach((k) => {
@@ -73,6 +90,7 @@ export async function clearTenantLocalData({
       );
     }
   } catch { /* ignore */ }
+  if (cleaned) await cleaned;
   return { removed, deletedCaches };
 }
 

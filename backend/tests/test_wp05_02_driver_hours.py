@@ -50,9 +50,10 @@ def test_adapter_signature_and_stub_writes_nothing(monkeypatch):
     """The adapter has WP-03's exact signature (notes master-plan/wp-03.md)."""
     params = inspect.signature(dd.create_driver_day_report).parameters
     assert list(params) == ["driver", "date", "deliveries", "total_hours",
-                            "over_8_confirmed", "idempotency_key", "actor"]
+                            "over_8_confirmed", "idempotency_key", "actor", "pause_reason"]
     assert all(params[n].kind is inspect.Parameter.KEYWORD_ONLY
-               for n in ("total_hours", "over_8_confirmed", "idempotency_key", "actor"))
+               for n in ("total_hours", "over_8_confirmed", "idempotency_key", "actor",
+                         "pause_reason"))
     monkeypatch.setattr(dd, "resolve", lambda: (dd._stub, "stub"))
     trips = [{"id": "TR-1", "departed_at": "t0", "ended_at": "t1",
               "allocation": [{"project_id": "A", "minutes": 61},
@@ -91,12 +92,13 @@ def test_adapter_prefers_wp03_function(monkeypatch):
     seen = {}
 
     async def wp03(driver, date, deliveries, *, total_hours=None, over_8_confirmed=False,
-                   idempotency_key=None, actor=None):
-        seen["args"] = (driver["id"], date, len(deliveries), total_hours, idempotency_key)
+                   idempotency_key=None, actor=None, pause_reason=None):
+        seen["args"] = (driver["id"], date, len(deliveries), total_hours, idempotency_key,
+                        pause_reason)
         return {"lines": [{"id": "l1"}], "split": {"A": 1.5}, "total_hours": 1.5}
     monkeypatch.setattr(dd, "resolve", lambda: (wp03, "wp03"))
     out = asyncio.run(dd.create_driver_day_report(
         {"id": "d"}, "2026-12-20", [{"project_id": "A"}], total_hours=1.5,
-        idempotency_key="k"))
-    assert seen["args"] == ("d", "2026-12-20", 1, 1.5, "k")
+        idempotency_key="k", pause_reason="why"))
+    assert seen["args"] == ("d", "2026-12-20", 1, 1.5, "k", "why")
     assert out["impl"] == "wp03" and out["lines"] == [{"id": "l1"}]

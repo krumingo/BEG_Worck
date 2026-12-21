@@ -50,6 +50,7 @@ export function AuthProvider({ children }) {
       if (sessionRejected(err)) {
         localStorage.removeItem("bw_token");
         localStorage.removeItem("bw_user");
+        await clearTenantLocalData();   // an ended session is a logout (403 has no interceptor)
         setUser(null);
         setOrg(null);
       } else {

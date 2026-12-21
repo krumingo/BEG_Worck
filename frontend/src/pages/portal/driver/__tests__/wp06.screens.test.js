@@ -337,6 +337,19 @@ describe("Шофьор: Днес и Свободни (Р189, Р190, Р192)", () 
     expect(mockNavigate).toHaveBeenCalledWith("/portal/car", { state: { from: "/portal/driver" } });
     await tap("tile-trip");
     expect(mockNavigate).toHaveBeenCalledWith("/portal/trip");
+    // glue-02: this is the driver's home — tools, receipts, own money, absence and projects are cards too
+    for (const id of ["tech-tools", "my-day", "portal-receipts", "portal-money", "portal-projects"]) expect(screen.getByTestId(`tile-more-${id}`)).toBeInTheDocument();
+    expect(screen.queryByTestId("tile-more-portal-hours")).toBeNull();          // one card for the hours
+    await tap("tile-more-tech-tools");
+    expect(mockNavigate).toHaveBeenLastCalledWith("/tech/tools", { state: { from: "/portal/driver" } });
+  });
+
+  test("a tool handed to the driver waits on his home screen (WP-11)", async () => {
+    routes["/deliveries/my"] = my(null);
+    routes["/deliveries/pool"] = pool;
+    routes["/assets/custody/my-pending"] = { items: [{ id: "c1", unit_name: "Къртач", given_by_name: "Човек 1" }] };
+    await open(<DriverTodayScreen />, DRIVER, "tile-trip");
+    expect(screen.getByTestId("pending-c1")).toBeInTheDocument();
   });
 
   test("✋ one article, the whole request, and a line somebody took meanwhile", async () => {
@@ -579,6 +592,42 @@ describe("🏁 Приключвам за днес (Р188(5), Р189, WP-03)", () 
     await tap("tile-day-close");
     expect(screen.getByTestId("day-unfinished")).toBeInTheDocument();
     expect(screen.queryByTestId("confirm-day-close")).toBeNull();
+  });
+
+  test("more hours on a paused object → the reason is asked, kept with „над 8 ч.“ (Р203)", async () => {
+    await open(<DriverTodayScreen />, DRIVER, "tile-day-close");
+    await tap("tile-day-close");
+    refuse(422, { error_code: "PROJECT_PAUSED_REASON_REQUIRED", project_id: "p1", message: "Обектът е временно спрян от 21.12.2026." });
+    await tap("confirm-day-close");
+    expect(screen.getByTestId("day-paused")).toHaveTextContent("Обект А");
+    expect(screen.getByTestId("day-paused")).toHaveTextContent("временно спрян от 21.12.2026");
+    expect(screen.getByTestId("confirm-day-close")).toBeDisabled();
+    fireEvent.change(screen.getByTestId("pause-reason"), { target: { value: " взех материала обратно " } });
+    refuse(400, { error_code: "OVER_8_CONFIRM_REQUIRED", message: "x" });
+    await tap("confirm-day-close");
+    expect(posted().body).toEqual({ pause_reason: "взех материала обратно" });
+    API.post.mockResolvedValueOnce({ data: { report: { total_hours: 9 } } });
+    await tap("confirm-over-8");
+    expect(posted().body).toEqual({ pause_reason: "взех материала обратно", over_8_confirmed: true });
+    expect(screen.getByTestId("day-closed")).toBeInTheDocument();
+  });
+
+  test("two paused objects at the first close → one question names both (fix-03e)", async () => {
+    await open(<DriverTodayScreen />, DRIVER, "tile-day-close");
+    await tap("tile-day-close");
+    refuse(422, { error_code: "PROJECT_PAUSED_REASON_REQUIRED", project_id: "p1", message: "Обектът е временно спрян от 21.12.2026.",
+      paused_projects: [{ project_id: "p1", message: "Обектът е временно спрян от 21.12.2026." }, { project_id: "p2", message: "Обектът е временно спрян от 18.12.2026." }] });
+    await tap("confirm-day-close");
+    const box = screen.getByTestId("day-paused");
+    expect(box).toHaveTextContent("Обект А");
+    expect(box).toHaveTextContent("от 21.12.2026");
+    expect(box).toHaveTextContent("от 18.12.2026");
+    expect(screen.getAllByTestId("pause-reason")).toHaveLength(1);
+    fireEvent.change(screen.getByTestId("pause-reason"), { target: { value: "прибрах скелето" } });
+    API.post.mockResolvedValueOnce({ data: { report: { total_hours: 3 } } });
+    await tap("confirm-day-close");
+    expect(posted().body).toEqual({ pause_reason: "прибрах скелето" });
+    expect(screen.getByTestId("day-closed")).toBeInTheDocument();
   });
 
   test("Часове, Минали доставки, Фактури", async () => {

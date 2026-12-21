@@ -14,11 +14,24 @@ const dec = { decode: (b) => new TextDecoder().decode(b) };
 
 export const ownerOf = (tenantId, userId) => `${tenantId}:${userId}`;
 
+// fix-03d: the FIRST use may come from two places at once (a report and a kept list). Two keys
+// would leave one of the records unreadable, so the same key is being made only once.
+const making = new WeakMap(); // store → Map(owner → promise)
+
 export async function ownerKey(store, owner, subtle = globalThis.crypto && globalThis.crypto.subtle) {
   if (!subtle) throw new Error("WebCrypto unavailable");
+  if (!making.has(store)) making.set(store, new Map());
+  const busy = making.get(store);
+  if (!busy.has(owner)) busy.set(owner, makeKey(store, owner, subtle).finally(() => busy.delete(owner)));
+  return busy.get(owner);
+}
+
+async function makeKey(store, owner, subtle) {
   const existing = await store.get("keys", owner);
   if (existing) return existing;
   const key = await subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+  const other = await store.get("keys", owner); // another tab was first
+  if (other) return other;
   await store.put("keys", owner, key);
   return key;
 }

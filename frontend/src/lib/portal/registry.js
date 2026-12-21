@@ -15,7 +15,7 @@
  * Nothing here grants access; the server decides.
  */
 import {
-  AlertTriangle, BarChart3, Building2, CalendarX, ClipboardCheck, ClipboardPen, Clock, HardHat, LayoutDashboard,
+  AlertTriangle, BarChart3, Building2, CalendarX, Car, ClipboardCheck, ClipboardPen, Clock, HardHat, LayoutDashboard,
   Package, Receipt, Truck, Users, Wrench, Zap, ClipboardList, Route as RouteIcon, Wallet
 } from "lucide-react";
 import { ROUTE_TEMPLATES } from "@/lib/analytics";
@@ -54,7 +54,7 @@ export const PORTAL = Object.freeze({
 
 // The name of a screen for the bar „‹ Назад — към <екран>“ (Р191).
 const TITLES = [
-  [/^\/portal\/?$/, "home"], [/^\/portal\/report/, "report"], [/^\/portal\/hours/, "hours"],
+  [/^\/portal\/?$/, "home"], [/^\/portal\/driver\/?$/, "home"], [/^\/portal\/report/, "report"], [/^\/portal\/hours/, "hours"],
   [/^\/portal\/team/, "team"], [/^\/portal\/management/, "management"],
   [/^\/portal\/projects\/[^/]+/, "project"], [/^\/portal\/projects/, "projects"],
   [/^\/portal\/check/, "check"], [/^\/portal\/stats/, "stats"], [/^\/portal\/people/, "people"],
@@ -86,10 +86,13 @@ const WP02_TILES = [
 const WP02_HOME_ROLES = ["Worker", "Technician"];
 
 // === RC90 WP-06 PORTAL BEGIN ===
+export const DRIVER_HOME = "/portal/driver";       // „Днес“ of the driver (Р192)
 const WP06_TILES = [
-  { to: "/portal/trip", icon: RouteIcon, labelKey: "wp02.tile.trip", roles: ["driver"], tone: "primary", wide: true },
-  { to: "/portal/requests", icon: Package, labelKey: "wp02.tile.requests", roles: ["worker", "technician", "driver", "manager"] },
-  { to: "/portal/delivery", icon: Truck, labelKey: "wp02.tile.delivery", roles: ["technician"] },
+  { to: DRIVER_HOME, icon: RouteIcon, labelKey: "wp02.tile.trip", roles: ["driver"], tone: "primary", wide: true },
+  // who may do it: backend/app/services/deliveries/constants.py — CREATOR_ROLES (never the
+  // driver) and ACCEPTOR_ROLES (never the worker or the driver, Р186)
+  { to: "/portal/requests", icon: Package, labelKey: "wp02.tile.requests", roles: ["worker", "technician", "manager"] },
+  { to: "/portal/delivery", icon: Truck, labelKey: "wp02.tile.delivery", roles: ["technician", "manager"] },
 ];
 const WP06_HOME_ROLES = [];
 // === RC90 WP-06 PORTAL END ===
@@ -105,12 +108,23 @@ const WP08_TILES = [
 
 // === RC90 WP-16 PORTAL BEGIN ===
 const WP16_TILES = [
-  { to: "/portal/problem", icon: AlertTriangle, labelKey: "wp16.tile", roles: ["worker", "technician", "driver", "manager"] },
+  { to: "/portal/problem", icon: AlertTriangle, labelKey: "wp16.tile", roles: ["worker", "technician", "driver", "manager"], badge: "alarms" },
 ];
 // === RC90 WP-16 PORTAL END ===
 
-export const PORTAL_TILES = Object.freeze([...WP02_TILES, ...WP06_TILES, ...WP08_TILES, ...WP16_TILES]);
+// WP-11 „Колата“ (Р193): the card shows as soon as WP-11 registers its /portal/car route.
+const WP11_TILES = [
+  { to: "/portal/car", icon: Car, labelKey: "wp02.tile.car", roles: ["technician", "driver", "manager"] },
+];
+
+export const PORTAL_TILES = Object.freeze([...WP02_TILES, ...WP06_TILES, ...WP08_TILES, ...WP16_TILES, ...WP11_TILES]);
 export const PORTAL_HOME_ROLES = Object.freeze([...WP02_HOME_ROLES, ...WP06_HOME_ROLES]);
+
+/** Where a field role lands after the login (App.js RoleLanding, /tech without ?panel). */
+export function fieldHome(role) {
+  if (role === "Driver") return DRIVER_HOME;
+  return PORTAL_HOME_ROLES.includes(role) ? PORTAL.home : "/tech";
+}
 
 const pathOnly = (to) => String(to || "").split("?")[0];
 /** Is there a screen on this address in this build? */

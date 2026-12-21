@@ -3,14 +3,15 @@
 // from a blocked device, and „Блокирай устройство“. A projection of the server's sync
 // collections, never a second source of truth.
 import { useCallback, useEffect, useState } from "react";
-import { Smartphone, ShieldOff, AlertTriangle, Clock, Inbox, RefreshCw } from "lucide-react";
+import { Smartphone, ShieldOff, AlertTriangle, Clock, Inbox, RefreshCw, XCircle } from "lucide-react";
 import API from "@/lib/api";
+import { LABOR_LABELS, summaryOf } from "@/lib/offline/laborReports";
 
 const fmt = (iso) => (iso ? new Date(iso).toLocaleString("bg-BG") : "—");
 const newKey = () => (globalThis.crypto && globalThis.crypto.randomUUID ? globalThis.crypto.randomUUID()
   : `${Date.now()}-${Math.random().toString(16).slice(2)}`);
 
-const OP_LABELS = { "attendance.mark": "Присъствие", "technician.daily_report": "Дневен отчет", "media.upload": "Снимка" };
+const OP_LABELS = { "attendance.mark": "Присъствие", "technician.daily_report": "Дневен отчет", "media.upload": "Снимка", ...LABOR_LABELS };
 const LATE_REASONS = { previous_day: "записано в предишен ден", clock_skew: "часовникът на телефона е разминат" };
 const KIND_LABELS = { version: "офисът е променил записа", approved: "записът е одобрен", paid: "записът е платен",
   already_recorded: "вече записано от офиса", closed: "денят е затворен (заплати/подаден отчет)" };
@@ -235,7 +236,21 @@ export default function SyncConsolePage() {
             <li key={x.id} className="rounded-lg border border-border p-3 text-sm" data-testid="console-late-item">
               <p className="font-medium">{OP_LABELS[x.op_type] || x.op_type} · {LATE_REASONS[x.reason] || x.reason}</p>
               <p className="text-xs text-muted-foreground">{x.author_name} · записано {fmt(x.captured_at)} · получено {fmt(x.received_at)}</p>
+              {summaryOf(x.op_type, x.payload) && <p className="mt-1 text-xs" data-testid="console-late-summary">{summaryOf(x.op_type, x.payload)}</p>}
               <LateDecision item={x} onDone={load} />
+            </li>
+          ))}</ul>
+        )}
+      </Section>
+
+      {/* fix-03d: a refusal stays here even after the person removes the record from the phone */}
+      <Section icon={XCircle} title="Отказани от сървъра (30 дни)" count={c.rejected || 0} testId="console-rejected">
+        {!(data.rejected || []).length ? <Empty text="Няма отказани записи." /> : (
+          <ul className="space-y-2">{data.rejected.map((x) => (
+            <li key={x.id} className="rounded-lg border border-border p-3 text-sm" data-testid="console-rejected-item">
+              <p className="font-medium">{OP_LABELS[x.op_type] || x.op_type} · {(x.result && (x.result.message || x.result.error_code)) || "—"}</p>
+              <p className="text-xs text-muted-foreground">{x.author_name || "—"} · записано {fmt(x.captured_at)} · получено {fmt(x.received_at)} · не е отчет</p>
+              {summaryOf(x.op_type, x.payload) && <p className="mt-1 text-xs">{summaryOf(x.op_type, x.payload)}</p>}
             </li>
           ))}</ul>
         )}

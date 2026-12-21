@@ -1,5 +1,5 @@
 // RC90 WP-02 — the big, few-words building blocks of the portal (Р196(5): big icons, 1–2 words).
-import { AlertTriangle, ArrowDownLeft, Check, Clock, Loader2, Minus, Plus, X } from "lucide-react";
+import { AlertTriangle, ArrowDownLeft, Camera, Check, Clock, Loader2, Minus, Plus, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { useBackCloses } from "@/lib/portal/navigation";
@@ -70,6 +70,22 @@ export function Over8Pill() {
   return <span className="inline-flex shrink-0 items-center rounded-full bg-orange-500/15 px-2.5 py-1 text-xs font-bold text-orange-600 dark:text-orange-400" data-testid="over8-pill">{t("wp02.over8.badge")}</span>;
 }
 
+export function NoPhotoPill() {
+  const { t } = useTranslation();
+  return <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-500/15 px-2.5 py-1 text-xs font-medium text-amber-600 dark:text-amber-400" data-testid="no-photo-pill"><Camera className="h-3 w-3" aria-hidden />{t("wp02.risky.badge")}</span>;
+}
+
+/** Р203: work on a paused object — with the reason, or marked for a check (an offline record). */
+export function PausedPill({ line }) {
+  const { t } = useTranslation();
+  const none = !!line.pause_reason_missing;
+  return (
+    <span className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium ${none ? "bg-red-500/15 text-red-600 dark:text-red-400" : "bg-amber-500/15 text-amber-600 dark:text-amber-400"}`} data-testid="paused-pill">
+      {none ? t("wp02.paused.noReason") : [t("wp02.paused.badge"), line.pause_reason].filter(Boolean).join(": ")}
+    </span>
+  );
+}
+
 /** One sent line: object, activity, hours, status and — when somebody else filed it — the stamp (Р183). */
 export function ReportLine({ line, children, showPerson }) {
   const { t } = useTranslation();
@@ -87,6 +103,8 @@ export function ReportLine({ line, children, showPerson }) {
       <div className="mt-2 flex flex-wrap items-center gap-2">
         <StatusPill status={lineStatus(line)} />
         {line.over_8_confirmed && <Over8Pill />}
+        {line.photo_missing && <NoPhotoPill />}
+        {line.project_paused && <PausedPill line={line} />}
         {by && <span className="text-xs text-muted-foreground" data-testid="filed-stamp">{t(by.technician ? "wp02.stamp.technician" : "wp02.stamp.other", { name: by.name })}</span>}
       </div>
       {line.notes ? <p className="mt-2 text-xs text-muted-foreground">{line.notes}</p> : null}

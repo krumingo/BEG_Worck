@@ -246,6 +246,8 @@ export function createQueue({ store, api, subtle = globalThis.crypto && globalTh
         await update(fresh, { status: "pending", next_at: now() + 1000 });
         continue;
       }
+      // fix-03d: a receipt exists, so the office console holds this record too
+      fresh.on_server = !!res.received_at;
       if (res.status === "synced") await update(fresh, { status: "synced", result: res.result, last_error: null });
       else if (res.status === "processing") {
         // another sender has it right now: look again shortly (the receipt answers then)
@@ -332,10 +334,36 @@ export function createQueue({ store, api, subtle = globalThis.crypto && globalTh
     await refresh();
   }
 
+  // fix-03c — „Поправи“: a refused record is read back into its form …
+  const own = async (localId) => {
+    const r = localId ? await store.get("queue", localId) : null;
+    return r && r.owner === owner() ? r : null;
+  };
+  const refusedByServer = (r) => r.status === "needs_review" && r.sub !== "late" && !!(r.result && r.result.error_code);
+
+  async function read(localId) {
+    const r = await own(localId);
+    if (!r || !r.sealed) return null;
+    const env = await open(await ownerKey(store, owner(), subtle), owner(), r.sealed, subtle);
+    return { local_id: r.local_id, op_type: r.op_type, status: r.status, captured_at: env.captured_at, payload: env.payload };
+  }
+
+  // … and leaves the phone after the corrected one took its place, or when the person removes it
+  // (fix-03d, asked first). Nothing else can be thrown away here: what waits, is late or in
+  // conflict stays.
+  async function discard(localId) {
+    const r = await own(localId);
+    if (!r || !refusedByServer(r)) return false;
+    await store.del("queue", localId);
+    await refresh();
+    return true;
+  }
+
   return {
-    state, start, enqueue, flush, retry, wipe, refresh, deviceId, refreshReceipts,
+    state, start, enqueue, flush, retry, read, discard, wipe, refresh, deviceId, refreshReceipts,
     unsentCount: async () => (await rows()).filter((r) => r.status !== "synced").length,
     isEnabled: () => enabled,
+    session: () => session,
     _clockOffset: () => clockOffsetMs,
   };
 }

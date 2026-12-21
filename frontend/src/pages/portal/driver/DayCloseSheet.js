@@ -1,9 +1,11 @@
 // RC90 WP-06 — "🏁 Приключвам за днес" (Р188(5), Р189). The report is made by the server from the
 // trips; the driver only confirms. Refusals said plainly: an unfinished trip, no presence on an
-// object (FLOW-013, WP-03), a day over 8 hours (Р182: "Потвърждавам").
+// object (FLOW-013, WP-03), a day over 8 hours (Р182: "Потвърждавам"), hours on a paused
+// object, the first ones too (Р203: a reason, as in the report).
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { CheckCircle2, Flag } from "lucide-react";
+import { pausedRefusal } from "@/lib/pausedObject";
 import { driverDay, fmtQty, refusalCode, tripsApi } from "@/lib/portal/deliveries";
 import { BigButton, BottomSheet, Notice } from "../delivery/ui";
 import { useSend } from "../delivery/hooks";
@@ -14,16 +16,23 @@ export default function DayCloseSheet({ open, onClose, trips, active, label, onC
   const duration = useDuration();
   const { run, busy, error, clearError } = useSend(t);
   const [result, setResult] = useState(null);
-  useEffect(() => { if (open) { setResult(null); clearError(); } }, [open, clearError]);
+  const [answers, setAnswers] = useState({});        // what the driver already confirmed
+  const [reason, setReason] = useState("");
+  useEffect(() => { if (open) { setResult(null); setAnswers({}); setReason(""); clearError(); } }, [open, clearError]);
   const day = driverDay(trips);
   const code = error && refusalCode(error.err);
   const over8 = code === "OVER_8_CONFIRM_REQUIRED";
   const noPresence = code === "PRESENCE_REQUIRED_ON_OBJECT";
+  const paused = error && pausedRefusal(error.err);
+  // one question for all paused objects of the day; the reason stays only on their lines
+  const pausedRows = !paused ? [] : paused.paused_projects?.length ? paused.paused_projects : [paused];
   const report = (result && result.report) || day.report;
   const closed = !!result || day.closed;
 
-  const close = async (confirmed) => {
-    const r = await run("close", tripsApi.dayCloseUrl, confirmed ? { over_8_confirmed: true } : {});
+  const close = async (more = {}) => {
+    const body = { ...answers, ...more };
+    setAnswers(body);
+    const r = await run("close", tripsApi.dayCloseUrl, body);
     if (r) { setResult(r); onClosed(); }
   };
 
@@ -60,10 +69,22 @@ export default function DayCloseSheet({ open, onClose, trips, active, label, onC
             </Notice>
           )}
           {over8 && <Notice tone="warn" testId="over-8">{t("wp06.day.over8")}</Notice>}
-          {error && !noPresence && !over8 && <Notice tone="bad" testId="day-error">{error.text}</Notice>}
+          {paused && (
+            <Notice tone="warn" testId="day-paused">
+              {pausedRows.map((p) => (
+                <div key={p.project_id}><p className="font-semibold">{label(p.project_id)}</p><p className="my-1.5">{p.message}</p></div>
+              ))}
+              <label className="block text-sm">{t("wp03.pausedAsk")}
+                <textarea rows={2} maxLength={500} value={reason} onChange={(ev) => setReason(ev.target.value)} data-testid="pause-reason"
+                  className="mt-1 w-full rounded-xl border border-border bg-background p-3 text-base text-foreground" />
+              </label>
+            </Notice>
+          )}
+          {error && !noPresence && !over8 && !paused && <Notice tone="bad" testId="day-error">{error.text}</Notice>}
           {over8
-            ? <BigButton busy={busy === "close"} onClick={() => close(true)} data-testid="confirm-over-8">{t("wp06.day.confirm_over8")}</BigButton>
-            : <BigButton icon={Flag} busy={busy === "close"} onClick={() => close(false)} data-testid="confirm-day-close">{noPresence ? t("wp06.retry") : t("wp06.day.confirm")}</BigButton>}
+            ? <BigButton busy={busy === "close"} onClick={() => close({ over_8_confirmed: true })} data-testid="confirm-over-8">{t("wp06.day.confirm_over8")}</BigButton>
+            : <BigButton icon={Flag} busy={busy === "close"} disabled={!!paused && !reason.trim()}
+                onClick={() => close(paused ? { pause_reason: reason.trim() } : {})} data-testid="confirm-day-close">{noPresence ? t("wp06.retry") : t("wp06.day.confirm")}</BigButton>}
         </>
       )}
     </BottomSheet>

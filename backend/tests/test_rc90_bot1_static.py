@@ -90,12 +90,13 @@ def test_a_frontend_screen_calls_the_new_report_endpoints(endpoint):
     assert any_file_contains(FE, endpoint, (".js", ".jsx"))
 
 
-@pytest.mark.xfail(strict=True, reason="BOT1-15 FLOW-037 / Р184 / WP-02 + WP-12: проектът няма полета за описание на мястото и координати (карта на обекта, бутон „Навигация“)")
 def test_project_has_site_description_and_coordinates_for_the_site_map():
-    for needle in ("latitude", "geo_lat", "site_lat", "access_description", "site_description"):
-        if any_file_contains(BE, needle, (".py",)):
-            return
-    raise AssertionError("no coordinates / site description fields")
+    # WP-12: ``location.lat`` / ``location.lng`` and ``access_notes`` on the object's card (Р184)
+    server = text(BE / "services" / "project_site.py")
+    screen = text(FE / "pages" / "portal" / "SiteMapPage.js")
+    for needle in ("access_notes", "lat", "lng", "navigation_url"):
+        assert needle in server, needle
+        assert needle in screen, needle
 
 
 def test_field_roles_have_no_money_button():
@@ -115,18 +116,19 @@ def test_daily_report_has_the_investor_wish_button():
     assert any_file_contains(FE, "Желание", (".js", ".json"))
 
 
-@pytest.mark.xfail(strict=True, reason="BOT1-19 FLOW-014 / WP-02 + WP-10: няма PDF / експорт на дневния отчет")
 def test_daily_report_pdf_export_exists():
-    for name in ("AllReportsPage.js", "WorkReportReviewPage.js"):
-        if re.search(r"pdf|exportReport|window\.print", text(FE / "pages" / name), re.I):
-            return
-    assert re.search(r"daily-reports/.*/pdf|report.*pdf", text(BE / "routes" / "daily_reports.py"), re.I)
+    # glue-02: „PDF на деня“ in „Отчети“ → the print window of the browser
+    assert "<DayReportPdf" in text(FE / "pages" / "AllReportsPage.js")
+    assert "window.print()" in text(FE / "components" / "reports" / "DayReportPdf.js")
 
 
-@pytest.mark.xfail(strict=True, reason="BOT1-20 FLOW-014 / WP-02 + WP-10: няма предупреждение за рисково СМР (скрито, хидроизолация, дефект, доставка) без снимка")
 def test_risky_smr_without_photo_warns():
-    hay = text(BE / "services" / "labor_report_service.py") + text(BE / "routes" / "technician.py")
-    assert re.search(r"скрито СМР|risky|photo_required|без снимка", hay, re.I)
+    # glue-02: the phone warns before the send, the review list marks the line — the same words
+    words = lambda src: re.search(r"RISKY_WORDS = [^\n]*?([\[(])([^\])]+)[\])]", src).group(2)    # noqa: E731
+    phone, server = text(FE / "lib" / "portal" / "rules.js"), text(BE / "services" / "report_photos.py")
+    assert re.findall(r'"([^"]+)"', words(phone)) == re.findall(r'"([^"]+)"', words(server))
+    assert "needsPhoto(it)" in text(FE / "pages" / "portal" / "WorkRows.js")
+    assert "mark_missing_photos(" in text(BE / "routes" / "all_reports.py")
 
 
 # ═══════════════════════════════════════════════════════════════════ FLOW-013 / 019

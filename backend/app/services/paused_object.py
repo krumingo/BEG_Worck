@@ -7,15 +7,16 @@ temporarily paused object (project status ``Paused``, FLOW-001 P-04A; ``project_
   pause are unchanged. Every other status keeps its behaviour (``project_guards``).
 * The record carries ``project_paused``, ``paused_from`` and ``pause_reason`` (the mark in the
   review lists), leaves an AuditEvent and goes through the usual approval.
-* A record nobody can ask any more (offline, the automatic driver day) is never lost: it is
-  written with ``pause_reason_missing`` — „без причина – за проверка" (as over 8 h, Р182).
+* The driver's „🏁 Приключвам за днес" asks him like any report (fix-03e): nothing is written
+  without the reason, one answer for all paused objects of the day.
+* A record nobody can ask any more (offline) is never lost: it is written with ``pause_reason_missing`` — „без причина – за проверка" (as over 8 h, Р182).
 * The pause day: ``pause.pause_date`` → the moment of the pause → the status history (AuditEvent)
   → unknown: the object counts as paused from today (``known`` False).
 """
 from __future__ import annotations
 
 from datetime import date as _date, datetime, timezone
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Iterable, Optional
 
 from fastapi import HTTPException
 
@@ -99,6 +100,23 @@ async def check(tenant, org_id: str, project_id: Optional[str], day: str, reason
         "paused_from": since["from"], "paused_from_known": since["known"],
         "message": since["message"] + (" Причината е до %d знака." % MAX_REASON if reason else
                                        " Присъствие и отчет за този ден се приемат само с причина.")})
+
+
+async def check_all(tenant, org_id: str, project_ids: Iterable[str], day: str,
+                    reason: Optional[str]) -> None:
+    """One question for a write to several objects: refuses like ``check`` for the first one, and
+    ``paused_projects`` names every paused object the reason will stand on."""
+    refusals = []
+    for pid in dict.fromkeys(project_ids):
+        try:
+            await check(tenant, org_id, pid, day, reason)
+        except HTTPException as exc:
+            refusals.append(exc)
+    if refusals:
+        first = refusals[0]
+        raise HTTPException(status_code=first.status_code, detail={
+            **first.detail, "paused_projects": [{"project_id": x.detail["project_id"],
+                                                 "message": x.detail["message"]} for x in refusals]})
 
 
 def fields_of(record: Dict[str, Any]) -> Dict[str, Any]:

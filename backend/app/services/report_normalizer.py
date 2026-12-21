@@ -110,6 +110,7 @@ async def fetch_normalized_report_lines(
             "backdated": bool(d.get("backdated")),
             **{k: d.get(k) for k in paused_object.FIELDS},   # Р203: the object is paused
             "moved_from_project_id": d.get("moved_from_project_id"),
+            "file_ids": d.get("file_ids") or [],   # the photos of the line (File Registry ids)
         })
 
     # ── B) Old-style (structured with employee_id + day_entries) ───

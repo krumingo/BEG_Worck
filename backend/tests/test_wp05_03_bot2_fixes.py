@@ -336,6 +336,92 @@ def test_a_day_close_repeated_after_a_failure_adds_nothing_twice(w, monkeypatch)
     assert _day_hours(w) == {P1: 3, P2: 1}
 
 
+# ═══════════════ fix-05b — the second close with the rules of fix-03b (Р182, Р203)
+def _pause(w, project):
+    w.db.projects.update_one({"id": project}, {"$set": {
+        "status": "Paused", "pause": {"pause_date": today()}}})
+
+
+def _two_trips_after_the_close(w):
+    """P1 has a reported line; then one more trip to P1 and one to P2 (a new line)."""
+    w.presence("drv", P1, P2)
+    _driven(w)
+    _ok(w.post("drv", "/deliveries/day-close"))
+    return _driven(w, minutes=60), _driven(w, P2, 60, who="tech2")
+
+
+def _report_rows(w):
+    return sorted(str({k: v for k, v in d.items() if k != "_id"})
+                  for d in w.db.employee_daily_reports.find())
+
+
+def test_a_paused_object_asks_for_the_reason_before_anything_is_written(w):
+    trips = _two_trips_after_the_close(w)
+    _pause(w, P1)                                             # stopped after the first close
+    before = _report_rows(w)
+    r = w.post("drv", "/deliveries/day-close")
+    assert r.status_code == 422 and code(r) == "PROJECT_PAUSED_REASON_REQUIRED", r.text
+    assert r.json()["detail"]["project_id"] == P1
+    assert _report_rows(w) == before                          # P2 is not written either
+    assert w.db.deliveries.count_documents({"id": {"$in": list(trips)},
+                                            "day_closed_at": None}) == 2
+    assert w.post("drv", "/deliveries/day-close", {"pause_reason": 5}).status_code == 422
+    _ok(w.post("drv", "/deliveries/day-close", {"pause_reason": "връщане на материал"}))
+    assert _day_hours(w) == {P1: 3, P2: 1}
+    line = w.db.employee_daily_reports.find_one({"worker_id": "drv", "project_id": P1})
+    assert line["project_paused"] and line["pause_reason"] == "връщане на материал"
+    _driven(w, P2, 60, who="tech2")
+    _ok(w.post("drv", "/deliveries/day-close"))               # P1 is not touched → not asked
+    assert _day_hours(w) == {P1: 3, P2: 2}
+
+
+def test_over_8_is_asked_once_for_the_whole_day_and_a_day_has_24_hours(w):
+    w.presence("drv", P1, P2)
+    _driven(w, minutes=300)
+    _ok(w.post("drv", "/deliveries/day-close"))
+    _driven(w, minutes=120)                                   # 5 + 2 — still under 8 …
+    _driven(w, P2, 120, who="tech2")                          # … 9 with the new line
+    before = _report_rows(w)
+    r = w.post("drv", "/deliveries/day-close")
+    assert code(r) == "OVER_8_CONFIRM_REQUIRED" and r.json()["detail"]["total_hours"] == 9
+    assert _report_rows(w) == before
+    _ok(w.post("drv", "/deliveries/day-close", {"over_8_confirmed": True}))
+    assert _day_hours(w) == {P1: 7, P2: 2}
+    line = w.db.employee_daily_reports.find_one({"worker_id": "drv", "project_id": P1})
+    assert line["over_8_confirmed"] is True and line["over_8_confirmed_at"]
+    w.db.employee_daily_reports.update_one({"project_id": P2}, {"$set": {"hours": 16}})
+    _driven(w, minutes=120)                                   # 7 + 16 + 2 = 25
+    before = _report_rows(w)
+    r = w.post("drv", "/deliveries/day-close", {"over_8_confirmed": True})
+    assert r.status_code == 400 and r.json()["detail"]["total_hours"] == 25, r.text
+    assert _report_rows(w) == before
+
+
+@pytest.mark.parametrize("step", ["create_driver_day_report", "update_line"])
+def test_a_refusal_in_either_write_is_finished_by_a_repeat(w, monkeypatch, step):
+    """The new line refused → the old one is untouched. The change of the old line refused all
+    the same (the office was faster) → the trips stay open and a repeat adds only what is
+    missing, even when the day is at the limit of 8 hours."""
+    from fastapi import HTTPException
+    from app.services import labor_report_service as lab
+    w.presence("drv", P1, P2)
+    _driven(w, minutes=240)
+    _ok(w.post("drv", "/deliveries/day-close"))
+    late = [_driven(w, minutes=120), _driven(w, P2, 120, who="tech2")]        # 4 + 4 = 8
+    before, real = _day_hours(w), getattr(lab, step)
+
+    async def refused(*_a, **_kw):
+        raise HTTPException(status_code=409, detail={"error_code": "REFUSED"})
+    monkeypatch.setattr(lab, step, refused)
+    assert code(w.post("drv", "/deliveries/day-close")) == "REFUSED"
+    assert _day_hours(w) == (before if step == "create_driver_day_report"
+                             else dict(before, **{P2: 2}))
+    assert w.db.deliveries.count_documents({"id": {"$in": late}, "day_closed_at": None}) == 2
+    monkeypatch.setattr(lab, step, real)
+    _ok(w.post("drv", "/deliveries/day-close"))
+    assert _day_hours(w) == {P1: 6, P2: 2}
+
+
 # ═══════════════ BOT2-09 — the driver dispatches only with his trip (Р186)
 def _raw_dispatch(w, who, **extra):
     return w.post(who, "/warehouse/canonical/movements", dict({

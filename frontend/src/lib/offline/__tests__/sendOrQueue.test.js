@@ -7,7 +7,7 @@ jest.mock("@/lib/offline/queue", () => {
   return { ...actual, createQueue: () => ({ enqueue: (...a) => mockEnqueue(...a), isEnabled: () => mockEnabled, state: actual.createQueue({ store: { all: async () => [] } }).state }) };
 });
 jest.mock("@/lib/api", () => ({ __esModule: true, default: {} }));
-jest.mock("@/lib/pwa/clearLocalData", () => ({ __esModule: true, clearTenantLocalData: async () => ({}) }));
+jest.mock("@/lib/pwa/clearLocalData", () => ({ __esModule: true, clearTenantLocalData: async () => ({}), registerCleaner: () => {} }));
 
 import { sendOrQueue } from "@/lib/offline";
 

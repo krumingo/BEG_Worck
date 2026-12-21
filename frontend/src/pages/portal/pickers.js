@@ -31,6 +31,7 @@ export function SiteTiles({ sites, chosen = [], onTap, testId = "site" }) {
               <span className="w-full">
                 <span className="line-clamp-2 text-sm font-semibold">{x.name || x.code}</span>
                 {x.is_subproject && x.parent_name ? <span className={`block truncate text-xs ${on ? "" : "text-muted-foreground"}`}>{x.parent_name}</span> : null}
+                {x.paused ? <span className={`block text-xs font-semibold ${on ? "" : "text-amber-600 dark:text-amber-400"}`} data-testid={`${testId}-${x.project_id}-paused`}>{t("wp02.paused.badge")}</span> : null}
               </span>
             </button>
           );
