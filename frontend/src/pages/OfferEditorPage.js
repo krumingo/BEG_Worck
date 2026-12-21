@@ -54,6 +54,7 @@ import {
 import ActivityTypeSelect, { ACTIVITY_TYPES } from "@/components/ActivityTypeSelect";
 import { canManageProjects, canReadAllProjects, canWriteOffers } from "@/lib/screenAccess";
 import OfferVersionsPanel from "@/components/OfferVersionsPanel";
+import OfferAcceptDialog from "@/components/OfferAcceptDialog";
 import AIPricingBreakdown from "@/components/AIPricingBreakdown";
 import { Switch } from "@/components/ui/switch";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -477,23 +478,8 @@ export default function OfferEditorPage() {
   };
 
   // OFF-01: accept / new version are contractual writes — one Idempotency-Key per click
-  const acceptKey = useMemo(() => createKeyHolder(), []);
   const newVersionKey = useMemo(() => createKeyHolder(), []);
-
-  const handleAccept = async () => {
-    setSaving(true);
-    let failure = null;
-    try {
-      await API.post(`/offers/${offerId}/accept`, undefined, idempotencyHeaders(acceptKey.get()));
-      await fetchData();
-    } catch (err) {
-      failure = err;
-      alert(apiErrorText(err, t("toast.errorOccurred")));
-    } finally {
-      acceptKey.settle(failure);
-      setSaving(false);
-    }
-  };
+  const [acceptOpen, setAcceptOpen] = useState(false);   // BOT4-20: accepted only with the signed PDF
 
   const rejectKey = useMemo(() => createKeyHolder(), []);
 
@@ -627,7 +613,7 @@ export default function OfferEditorPage() {
           })()}
           {offer?.status === "Sent" && canAcceptReject && (
             <>
-              <Button variant="outline" className="text-emerald-400 border-emerald-500/30" onClick={handleAccept} disabled={saving} data-testid="accept-btn">
+              <Button variant="outline" className="text-emerald-400 border-emerald-500/30" onClick={() => setAcceptOpen(true)} disabled={saving} data-testid="accept-btn">
                 <Check className="w-4 h-4 mr-1" /> {t("common.accept")}
               </Button>
               <Button variant="outline" className="text-red-400 border-red-500/30" onClick={handleReject} disabled={saving} data-testid="reject-btn">
@@ -1172,6 +1158,8 @@ export default function OfferEditorPage() {
       </div>
 
       {/* Activity Picker Dialog */}
+      <OfferAcceptDialog offer={offer} open={acceptOpen} onOpenChange={setAcceptOpen} onAccepted={fetchData} />
+
       <Dialog open={activityDialogOpen} onOpenChange={setActivityDialogOpen}>
         <DialogContent className="sm:max-w-[500px] bg-card border-border" data-testid="activity-picker-dialog">
           <DialogHeader>

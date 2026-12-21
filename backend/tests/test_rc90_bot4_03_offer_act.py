@@ -280,7 +280,6 @@ def test_14_client_view_hides_cost_split(monkeypatch):
 
 
 @real
-@pytest.mark.xfail(strict=True, reason="BOT4-20")
 def test_15_offer_is_not_accepted_without_a_written_carrier(monkeypatch):
     """FLOW-003 „Interim Approval Receipt“: без подписан PDF / имейл / страница — не."""
     async def sc(c, op):

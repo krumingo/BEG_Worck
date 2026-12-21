@@ -158,7 +158,7 @@ def test_03_admin_only_transitions_strip_for_a_caller_without_the_finance_right(
     money; the response goes through the same SEC-02 strip as GET (enforce: the Permission
     Service decides, not the role name)."""
     async def scenario(c, op):
-        for name, path, body in (("accept", "accept", None), ("reject", "reject", {"reason": "x"}),
+        for name, path, body in (("accept", "accept", T.SIGNED), ("reject", "reject", {"reason": "x"}),
                                  ("cancel", "cancel", {"reason": "x"})):
             oid = "tr-" + name
             await op.offers.insert_one(offer_doc(oid, token="ttr" + name[:3] + "w" * 18))
@@ -291,7 +291,7 @@ def test_06_r67_owner_admin_accountant_may_write_offers(monkeypatch, backend, mo
                             json={"lines": [dict(LINE, qty=12)]})).status_code == 200
         s = await c.post("/api/offers/%s/send" % oid, headers=T.hdr("acct-a"))
         assert s.status_code == 200, s.text
-        a = await c.post("/api/offers/%s/accept" % oid, headers=T.hdr("acct-a"))
+        a = await c.post("/api/offers/%s/accept" % oid, headers=T.hdr("acct-a"), json=T.SIGNED)
         assert a.status_code == 200 and a.json()["status"] == "Accepted", a.text
         assert "total" in a.json()                                # a finance role sees money
     run(monkeypatch, backend, mode, scenario)

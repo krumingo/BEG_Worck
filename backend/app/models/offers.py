@@ -47,7 +47,8 @@ class OfferReject(BaseModel):
     reason: Optional[str] = None
 
 # OFF-01 / FLOW-003 „Interim Approval Receipt“: the carrier of an internal acceptance.
-# "internal_unspecified" is what the plain „Приеми“ button records (no carrier named).
+# "internal_unspecified" (no carrier named) is only READ now — on offers accepted before BOT4-20
+# or imported (Р172); a new acceptance with it is refused (422 APPROVAL_CARRIER_REQUIRED).
 OFFER_APPROVAL_METHODS = ("signed_pdf", "verified_email", "internal_unspecified")
 
 

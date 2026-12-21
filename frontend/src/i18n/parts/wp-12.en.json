@@ -112,6 +112,16 @@
         "no_price": "No price"
       }
     },
+    "offerAccept": {
+      "title": "Accept offer {{no}}, version {{version}}",
+      "hint": "An offer is accepted only with a written approval. A verbal yes is not enough.",
+      "file": "Offer signed by the client (PDF)",
+      "linkHint": "If the client will approve it themselves, send them the review link — no file is needed then.",
+      "fileRequired": "Attach the signed PDF",
+      "pdfOnly": "The file must be a PDF",
+      "tooBig": "The file is larger than {{mb}} MB",
+      "uploadFailed": "The upload failed — try again"
+    },
     "acts": {
       "layers": "Act deductions",
       "retentionPercent": "Retention %",
