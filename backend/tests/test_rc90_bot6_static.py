@@ -132,7 +132,6 @@ def test_the_old_ai_vendor_is_gone_from_the_requirements():
 
 
 # ═════════════════════════════════════════ config consistency
-@pytest.mark.xfail(strict=True, reason="BOT6-11")
 def test_one_upload_folder_setting_for_media_ai_and_the_old_receipt_route():
     """Three different ways to name the folder of the originals: MEDIA_UPLOAD_DIR (media),
     BEG_UPLOAD_DIR (AI reader), a literal /app/backend/uploads (ocr_invoice route + its OCR).
