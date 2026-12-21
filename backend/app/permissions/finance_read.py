@@ -409,6 +409,7 @@ FINANCE_READS: List[FinanceRead] = [
     # === RC90 WP-16 FINANCE_READS BEGIN ===
     _E("PUT", "/api/alarms/{event_id}/ignore", MONEY_VALUES_READ, R20_5M, CANON_B + "; FG-111"),
     _E("PUT", "/api/alarms/{event_id}/reopen", MONEY_VALUES_READ, R20_5M, CANON_B + "; FG-111"),
+    _E("PUT", "/api/alarms/{event_id}/assignee", MONEY_VALUES_READ, R20_5M, CANON_B + "; FG-111"),
     # === RC90 WP-16 FINANCE_READS END ===
 ]
 
@@ -638,7 +639,7 @@ _TEXT_KEYS = ("message", "text", "title", "detail", "description", "label")
 # severity is the band: allowed with 2+ paid workers on the site (R31), else the alarm is
 # not shown at all (SEC71-04, money_write.money_alarm_exclusion).
 MONEY_ALARM_TYPES: FrozenSet[str] = frozenset(
-    {"budget", "overhead", "pricing", "procurement", "custom"})
+    {"budget", "overhead", "pricing", "procurement", "custom", "cash_negative"})   # Р206
 GENERIC_ALARM_RULE_NAME = "Бюджетна аларма"
 _ALARM_CONTEXT_HIDDEN = ("metric_value", "threshold", "details")
 

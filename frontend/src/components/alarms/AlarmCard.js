@@ -5,7 +5,7 @@
  */
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ArrowRight, Check, Eye, EyeOff, Loader2, RotateCcw } from "lucide-react";
+import { ArrowRight, Check, Clock, Eye, EyeOff, Loader2, RotateCcw, UserCog } from "lucide-react";
 import API from "@/lib/api";
 import { LEVEL_LOOK, levelOf, moment, OPEN, refusal } from "@/lib/alarms";
 import { getMedia, fetchObjectUrl } from "@/components/media/mediaApi";
@@ -23,6 +23,16 @@ export function LevelBadge({ level }) {
   return (
     <span className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-semibold ${box} ${color}`} data-testid={`level-${code}`}>
       <Icon className="h-3.5 w-3.5" aria-hidden />{t(`wp16.level.${code}`)}
+    </span>
+  );
+}
+
+/** Past its term and still open — said with a word, not only with a colour. */
+export function OverdueBadge({ id }) {
+  const { t } = useTranslation();
+  return (
+    <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-red-600 px-2 py-0.5 text-xs font-semibold text-white" data-testid={`overdue-${id}`}>
+      <Clock className="h-3.5 w-3.5" aria-hidden />{t("wp16.overdue")}
     </span>
   );
 }
@@ -99,6 +109,60 @@ function StepDialog({ alarm, step, onClose, onDone }) {
   );
 }
 
+/** Another answerable person — Owner and Admin; the server checks the person and writes the audit row. */
+function AssignDialog({ alarm, onClose, onDone }) {
+  const { t } = useTranslation();
+  const [people, setPeople] = useState(null);
+  const [who, setWho] = useState(alarm.assignee_id || "");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let live = true;
+    API.get("/users")
+      .then((r) => { if (live) setPeople((r.data?.items || r.data || []).filter((u) => u.is_active !== false)); })
+      .catch((err) => { if (live) setError(refusal(err, { offline: t("wp16.offline"), fallback: t("wp16.failed") })); });
+    return () => { live = false; };
+  }, [t]);
+  const nameOf = (u) => `${u.first_name || ""} ${u.last_name || ""}`.trim() || t("wp16.assign.noName");
+  const send = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      const r = await API.put(`/alarms/${encodeURIComponent(alarm.id)}/assignee`, { user_id: who });
+      onDone(r.data);
+    } catch (err) {
+      setError(refusal(err, { offline: t("wp16.offline"), fallback: t("wp16.failed") }));
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog open onOpenChange={(v) => { if (!v && !busy) onClose(); }}>
+      <DialogContent data-testid="dialog-assign">
+        <DialogHeader>
+          <DialogTitle>{t("wp16.assign.title")}</DialogTitle>
+          <DialogDescription>{alarm.message}</DialogDescription>
+        </DialogHeader>
+        <label className="block text-sm font-medium" htmlFor="alarm-assignee">{t("wp16.assign.label")}</label>
+        <select id="alarm-assignee" value={people ? who : ""} disabled={!people || busy} onChange={(e) => setWho(e.target.value)} data-testid="assign-who"
+          className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          <option value="">{people || error ? t("wp16.assign.choose") : t("common.loading")}</option>
+          {[...(people || [])].sort((a, b) => nameOf(a).localeCompare(nameOf(b), "bg")).map((u) => (
+            <option key={u.id} value={u.id}>{nameOf(u)} · {t(`users.roles.${String(u.role || "").toLowerCase()}`, u.role)}</option>
+          ))}
+        </select>
+        <p className="text-xs text-muted-foreground">{t("wp16.assign.hint")}</p>
+        {error && <p className="text-sm text-red-600 dark:text-red-400" role="alert" data-testid="assign-error">{error}</p>}
+        <DialogFooter className="gap-2">
+          <Button variant="outline" onClick={onClose} disabled={busy}>{t("common.cancel")}</Button>
+          <Button onClick={send} disabled={busy || !people || !who || who === alarm.assignee_id} data-testid="assign-send">
+            {busy && <Loader2 className="mr-1 h-4 w-4 animate-spin" aria-hidden />}{t("common.save")}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 export default function AlarmCard({ alarm, onChanged, onOpen, highlight = false }) {
   const { t } = useTranslation();
   const [dialog, setDialog] = useState(null);
@@ -123,12 +187,17 @@ export default function AlarmCard({ alarm, onChanged, onOpen, highlight = false 
     <article className={`rounded-xl border p-4 ${alarm.status === "active" ? box : "border-border bg-card"} ${highlight ? "ring-2 ring-primary" : ""}`} data-testid={`alarm-row-${alarm.id}`}>
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
         <LevelBadge level={alarm.severity} />
+        {alarm.overdue && <OverdueBadge id={alarm.id} />}
         <span className="rounded-full border border-border bg-background px-2 py-0.5 font-medium" data-testid="alarm-status">{t(`wp16.status.${alarm.status}`)}</span>
         <span>{alarm.rule_name}</span>
         <time dateTime={alarm.triggered_at}>{moment(alarm.triggered_at)}</time>
       </div>
       <p className="mt-2 break-words text-sm font-medium text-foreground">{alarm.message}</p>
       {alarm.note && alarm.note.length > 160 && <p className="mt-2 whitespace-pre-wrap break-words text-sm text-foreground">{alarm.note}</p>}
+      <p className="mt-1 text-xs text-muted-foreground" data-testid={`answers-${alarm.id}`}>
+        {alarm.assignee_id ? t("wp16.answers", { name: alarm.assignee_name || t("wp16.assign.noName") }) : t("wp16.noAnswers")}
+        {alarm.due_at && <> · <time dateTime={alarm.due_at} className={alarm.overdue ? "font-semibold text-red-600 dark:text-red-400" : ""}>{t("wp16.due", { when: moment(alarm.due_at) })}</time></>}
+      </p>
       {alarm.reported_by_name && <p className="mt-1 text-xs text-muted-foreground">{t("wp16.reportedBy", { name: alarm.reported_by_name })}</p>}
       <AlarmPhotos ids={alarm.file_ids} />
       {said && <p className="mt-2 text-xs text-muted-foreground">{t(alarm.status === "ignored" ? "wp16.because" : "wp16.done")}: {said}</p>}
@@ -139,10 +208,13 @@ export default function AlarmCard({ alarm, onChanged, onOpen, highlight = false 
         {!record && site && onOpen && <Button size="sm" variant="outline" onClick={() => onOpen(`/projects/${encodeURIComponent(alarm.site_id)}`)} data-testid={`open-${alarm.id}`}>{t("wp16.openSite")}<ArrowRight className="ml-1 h-4 w-4" aria-hidden /></Button>}
         {alarm.can_act && alarm.status === "active" && <Button size="sm" variant="outline" disabled={busy} onClick={seen} data-testid={`ack-${alarm.id}`}><Eye className="mr-1 h-4 w-4" aria-hidden />{t("wp16.step.acknowledge.action")}</Button>}
         {alarm.can_act && open && <Button size="sm" disabled={busy} onClick={() => setDialog("resolve")} data-testid={`resolve-${alarm.id}`}><Check className="mr-1 h-4 w-4" aria-hidden />{t("wp16.step.resolve.action")}</Button>}
-        {alarm.can_act && open && <Button size="sm" variant="ghost" disabled={busy} onClick={() => setDialog("ignore")} data-testid={`ignore-${alarm.id}`}><EyeOff className="mr-1 h-4 w-4" aria-hidden />{t("wp16.step.ignore.action")}</Button>}
-        {alarm.can_act && !open && <Button size="sm" variant="ghost" onClick={() => setDialog("reopen")} data-testid={`reopen-${alarm.id}`}><RotateCcw className="mr-1 h-4 w-4" aria-hidden />{t("wp16.step.reopen.action")}</Button>}
+        {alarm.can_ignore && open && <Button size="sm" variant="ghost" disabled={busy} onClick={() => setDialog("ignore")} data-testid={`ignore-${alarm.id}`}><EyeOff className="mr-1 h-4 w-4" aria-hidden />{t("wp16.step.ignore.action")}</Button>}
+        {alarm.can_assign && open && <Button size="sm" variant="ghost" disabled={busy} onClick={() => setDialog("assign")} data-testid={`assign-${alarm.id}`}><UserCog className="mr-1 h-4 w-4" aria-hidden />{t("wp16.assign.action")}</Button>}
+        {alarm.can_reopen && !open && <Button size="sm" variant="ghost" onClick={() => setDialog("reopen")} data-testid={`reopen-${alarm.id}`}><RotateCcw className="mr-1 h-4 w-4" aria-hidden />{t("wp16.step.reopen.action")}</Button>}
       </div>
-      {dialog && <StepDialog alarm={alarm} step={dialog} onClose={() => setDialog(null)} onDone={(a, s) => { setDialog(null); onChanged(a, s); }} />}
+      {open && alarm.can_act && !alarm.can_ignore && alarm.severity === "blocking" && <p className="mt-2 text-xs text-muted-foreground" data-testid={`blocking-${alarm.id}`}>{t("wp16.blockingHint")}</p>}
+      {dialog === "assign" && <AssignDialog alarm={alarm} onClose={() => setDialog(null)} onDone={(a) => { setDialog(null); onChanged(a, "assign"); }} />}
+      {dialog && dialog !== "assign" && <StepDialog alarm={alarm} step={dialog} onClose={() => setDialog(null)} onDone={(a, s) => { setDialog(null); onChanged(a, s); }} />}
     </article>
   );
 }

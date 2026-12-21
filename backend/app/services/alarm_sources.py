@@ -9,11 +9,13 @@ per (rule, entity_id) and closes it when the finding is gone.
     over_8               a person and a day, while a line of that day still waits for review
     tool_overdue         a custody record past its return date (``custody.overdue_returns``)
     oil                  a car near or past its oil change (``vehicles.oil_due``, Р193)
+    cash_negative        a cash desk below zero (``accountable.balance_of``, Р206)
 """
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Awaitable, Callable, Dict, Iterable, List, Optional
+from urllib.parse import urlencode
 
 from app.services import alarm_rules as ar
 
@@ -85,7 +87,11 @@ async def deliveries(tenant, org_id: str, rule: Dict[str, Any], now: datetime) -
         out.append(finding(
             "%s:%s" % (r.get("trip_id") or r["request_id"], r["project_id"]), "delivery",
             "%s: доставка%s чака приемане от %s" % (name, " %s" % no if no else "", waited(hours)),
-            round(hours, 1), site_id=r["project_id"], site_name=name, link="/portal/delivery"))
+            round(hours, 1), site_id=r["project_id"], site_name=name,
+            # the exact delivery (WP-06): the screen reads trip | request and project
+            link="/portal/delivery?" + urlencode({
+                "trip" if r.get("trip_id") else "request": r.get("trip_id") or r["request_id"],
+                "project": r["project_id"]})))
     return out
 
 
@@ -193,6 +199,38 @@ async def oil(tenant, org_id: str, rule: Dict[str, Any], now: datetime) -> List[
     return out
 
 
+# ─────────────────────────────────────────────────────────────── cash (Р206)
+def euro(value: float) -> str:
+    return ("%.2f" % value).replace(".", ",")
+
+
+async def cash(tenant, org_id: str, rule: Dict[str, Any], now: datetime) -> List[Dict[str, Any]]:
+    """One finding per cash desk below zero, by the existing balance (the one of GET
+    /finance/accounts: opening + active inflows − active outflows). Not the bank accounts, and
+    not the personal accountable ones: there „below zero“ means the company owes the person
+    (Р194, Р123), which is not a mistake."""
+    from app.services.accountable import balance_of, is_accountable
+    from app.services.payment_state import active_payments
+    desks = [a for a in await tenant.financial_accounts.find({"type": "Cash"}, {"_id": 0}).to_list(None)
+             if not is_accountable(a)]
+    if not desks:
+        return []
+    moves: Dict[str, List[dict]] = {}
+    for p in await tenant.finance_payments.find(
+            active_payments({"account_id": {"$in": [a["id"] for a in desks]}}),
+            {"_id": 0, "account_id": 1, "direction": 1, "amount": 1}).to_list(None):
+        moves.setdefault(p["account_id"], []).append(p)
+    out = []
+    for a in desks:
+        balance = balance_of(a, moves.get(a["id"], []))
+        if balance < 0:
+            out.append(finding(
+                a["id"], "financial_account",
+                "Каса „%s“ е на минус: %s €. Провери движенията ѝ." % (a.get("name") or "Каса", euro(balance)),
+                balance, link="/finance/payments?" + urlencode({"accountId": a["id"]})))
+    return out
+
+
 SOURCES: Dict[str, Callable[..., Awaitable[List[Dict[str, Any]]]]] = {
     ar.DELIVERY: deliveries, ar.REPORT_PENDING: reports_waiting, ar.OVER_8: over_8,
-    ar.TOOL_OVERDUE: tools, ar.OIL: oil}
+    ar.TOOL_OVERDUE: tools, ar.OIL: oil, ar.CASH: cash}

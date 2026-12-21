@@ -20,10 +20,18 @@ export const UNITS = Object.freeze({
   hours_since_unload: "hours", hours_waiting: "hours", day_hours: "hours", days_overdue: "days", km_to_oil: "km",
 });
 const roleKey = (r) => `users.roles.${r.toLowerCase()}`;
+/** „SiteManager“ here is the manager of the object the alarm is about. */
+const assignLabel = (t, r) => (r === "SiteManager" ? t("wp16.rules.siteManager") : t(roleKey(r), r));
 
-/** The body of the change, or a problem code when the number is not good. */
+/** Mirror of backend services/alarm_rules.py MAX_DUE_HOURS. */
+export const MAX_DUE_HOURS = 2160;
+
+/** The body of the change, or a problem code when a number is not good. An empty term = by level (0). */
 export function ruleBody(form, limits) {
-  const body = { severity: form.severity, notify_roles: form.roles };
+  const due = String(form.due ?? "").trim();
+  if (due && !/^\d+$/.test(due)) return { problem: "dueNumber" };
+  if (Number(due) > MAX_DUE_HOURS) return { problem: "dueRange" };
+  const body = { severity: form.severity, notify_roles: form.roles, assign_to: form.assign, due_hours: Number(due) };
   if (form.threshold === null) return { body };
   const text = String(form.threshold).trim().replace(",", ".");
   const n = Number(text);
@@ -36,14 +44,19 @@ function RuleForm({ rule, meta, onSaved, onCancel }) {
   const { t } = useTranslation();
   const has = rule.condition && rule.condition.threshold !== undefined && rule.condition.threshold !== null;
   const [form, setForm] = useState({ threshold: has ? String(rule.condition.threshold) : null,
-    severity: levelOf(rule.severity), roles: rule.notify_roles || [] });
+    severity: levelOf(rule.severity), roles: rule.notify_roles || [],
+    assign: rule.assign_to || "Owner", due: rule.due_hours ? String(rule.due_hours) : "" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const limits = (meta.limits || {})[rule.type];
   const unit = UNITS[(rule.condition || {}).metric];
   const save = async () => {
     const { body, problem } = ruleBody(form, limits);
-    if (problem) { setError(t(`wp16.rules.${problem}`, { from: limits ? limits[0] : "", to: limits ? limits[1] : "" })); return; }
+    if (problem) {
+      setError(problem.startsWith("due") ? t(`wp16.rules.${problem}`, { to: MAX_DUE_HOURS })
+        : t(`wp16.rules.${problem}`, { from: limits ? limits[0] : "", to: limits ? limits[1] : "" }));
+      return;
+    }
     // a rule a person made keeps the rest of its condition
     if (body.condition && !limits) body.condition = { ...rule.condition, ...body.condition };
     setBusy(true);
@@ -90,6 +103,25 @@ function RuleForm({ rule, meta, onSaved, onCancel }) {
         </div>
         {!form.roles.length && <p className="mt-2 text-xs text-amber-600 dark:text-amber-400">{t("wp16.rules.nobody")}</p>}
       </fieldset>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div>
+          <label className="mb-1 block text-sm font-medium" htmlFor={`who-${rule.id}`}>{t("wp16.rules.answers")}</label>
+          <select id={`who-${rule.id}`} value={form.assign} onChange={(e) => setForm({ ...form, assign: e.target.value })} data-testid="rule-assign"
+            className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            {(meta.assign_roles || []).map((r) => <option key={r} value={r}>{assignLabel(t, r)}</option>)}
+          </select>
+          <p className="mt-1 text-xs text-muted-foreground">{t("wp16.rules.answersHint")}</p>
+        </div>
+        <div>
+          <label className="mb-1 block text-sm font-medium" htmlFor={`due-${rule.id}`}>{t("wp16.rules.due")}</label>
+          <div className="flex items-center gap-2">
+            <Input id={`due-${rule.id}`} className="w-28" inputMode="numeric" value={form.due} placeholder={String((meta.due_by_level || {})[form.severity] || "")}
+              onChange={(e) => setForm({ ...form, due: e.target.value })} data-testid="rule-due" />
+            <span className="text-sm text-muted-foreground">{t("wp16.rules.unit.hours")}</span>
+          </div>
+          <p className="mt-1 text-xs text-muted-foreground">{t("wp16.rules.dueHint", { n: (meta.due_by_level || {})[form.severity] })}</p>
+        </div>
+      </div>
       {error && <p className="text-sm text-red-600 dark:text-red-400" role="alert" data-testid="rule-error">{error}</p>}
       <div className="flex gap-2">
         <Button onClick={save} disabled={busy} data-testid="rule-save">{busy && <Loader2 className="mr-1 h-4 w-4 animate-spin" aria-hidden />}{t("common.save")}</Button>
@@ -156,6 +188,7 @@ export default function AlarmRulesPage() {
                 <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                   <LevelBadge level={r.severity} />
                   <span>{t("wp16.rules.gets")}: {(r.notify_roles && r.notify_roles.length ? r.notify_roles : ["Owner", "Admin"]).map((x) => t(roleKey(x), x)).join(", ")}</span>
+                  <span data-testid={`rule-answers-${r.type}`}>{t("wp16.rules.answersLine", { who: assignLabel(t, r.assign_to || "Owner"), n: r.due_hours || (data.due_by_level || {})[levelOf(r.severity)] })}</span>
                 </div>
               </div>
               {always

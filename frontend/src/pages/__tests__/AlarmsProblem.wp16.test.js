@@ -68,7 +68,8 @@ beforeEach(() => {
 
 const alarm = (over = {}) => ({ id: "a1", type: "delivery_unaccepted", rule_name: "Доставка неприета", severity: "problem",
   status: "active", message: "Обект Едно: доставка К-1 чака приемане", site_id: "p1", site_name: "Обект Едно",
-  triggered_at: "2026-12-20T08:00:00+00:00", link: "/portal/delivery", can_act: true, ...over });
+  triggered_at: "2026-12-20T08:00:00+00:00", link: "/portal/delivery", can_act: true, can_ignore: true, can_reopen: true,
+  assignee_id: "u-2", assignee_name: "Мария Тест", due_at: "2026-12-21T08:00:00+00:00", ...over });
 const offline = () => new Error("Network Error");
 
 test("both languages have the same keys and every key of the screens exists", () => {
@@ -104,6 +105,50 @@ describe("/alarms", () => {
     expect(await screen.findByTestId("alarms-message")).toHaveTextContent("игнорирана");
   });
 
+  test("who answers, the term and the overdue sign; the two filters", async () => {
+    list([alarm({ overdue: true }), alarm({ id: "a2", assignee_id: null, assignee_name: null, due_at: null })]);
+    answers["/alarms/count"].overdue = 1;
+    render(<AlarmsDashboardPage />);
+    expect(await screen.findByTestId("answers-a1")).toHaveTextContent(/Отговаря: Мария Тест · срок 21\.12/);
+    expect(screen.getByTestId("overdue-a1")).toHaveTextContent("Просрочена");
+    expect(screen.getByTestId("answers-a2")).toHaveTextContent("Няма отговорник");   // an old alarm
+    expect(screen.queryByTestId("overdue-a2")).toBeNull();
+    expect(screen.getByTestId("only-overdue")).toHaveTextContent("Просрочени: 1");
+    fireEvent.click(screen.getByTestId("only-overdue"));
+    await waitFor(() => expect(mockApi.get).toHaveBeenCalledWith("/alarms", { params: { status: "open", page_size: 50, overdue: true } }));
+    fireEvent.click(screen.getByTestId("only-me"));
+    await waitFor(() => expect(mockApi.get).toHaveBeenCalledWith("/alarms", { params: { status: "open", page_size: 50, assigned: "me" } }));
+    fireEvent.click(screen.getByTestId("only-overdue"));
+    fireEvent.click(screen.getByTestId("status-resolved"));                          // a solved one is not overdue
+    await waitFor(() => expect(mockApi.get).toHaveBeenCalledWith("/alarms", { params: { status: "resolved", page_size: 50 } }));
+  });
+
+  test("the answerable person solves but does not ignore; a blocking alarm says why", async () => {
+    list([alarm({ can_ignore: false, can_reopen: false }), alarm({ id: "a2", severity: "blocking", can_ignore: false })]);
+    render(<AlarmsDashboardPage />);
+    expect(await screen.findByTestId("resolve-a1")).toBeInTheDocument();
+    for (const id of ["ignore-a1", "assign-a1", "ignore-a2", "blocking-a1"]) expect(screen.queryByTestId(id)).toBeNull();
+    expect(screen.getByTestId("blocking-a2")).toHaveTextContent("не се игнорира");
+  });
+
+  test("another answerable person is chosen from the active people", async () => {
+    list([alarm({ can_assign: true })]);
+    answers["/users"] = [{ id: "u-2", first_name: "Мария", last_name: "Тест", role: "SiteManager" },
+      { id: "u-3", first_name: "Боян", last_name: "Тест", role: "Technician" }, { id: "u-4", first_name: "Бивш", role: "Worker", is_active: false }];
+    render(<AlarmsDashboardPage />);
+    fireEvent.click(await screen.findByTestId("assign-a1"));
+    const pick = await screen.findByTestId("assign-who");
+    await waitFor(() => expect(within(pick).getAllByRole("option").map((o) => o.value)).toEqual(["", "u-3", "u-2"]));
+    expect(screen.getByTestId("assign-send")).toBeDisabled();                        // the same person
+    fireEvent.change(pick, { target: { value: "u-3" } });
+    mockApi.put.mockRejectedValueOnce(refuse(422, { error_code: "ALARM_ASSIGNEE_MONEY", message: "Само на офиса." }));
+    fireEvent.click(screen.getByTestId("assign-send"));
+    expect(await screen.findByTestId("assign-error")).toHaveTextContent("Само на офиса.");
+    fireEvent.click(screen.getByTestId("assign-send"));
+    await waitFor(() => expect(mockApi.put).toHaveBeenLastCalledWith("/alarms/a1/assignee", { user_id: "u-3" }));
+    expect(await screen.findByTestId("alarms-message")).toHaveTextContent("Отговорникът е сменен");
+  });
+
   test("a refused step stays open with the server's words", async () => {
     list([alarm()]);
     mockApi.put.mockRejectedValue(refuse(409, { error_code: "ALARM_CHANGED", message: "Променена от друг." }));
@@ -114,7 +159,7 @@ describe("/alarms", () => {
   });
 
   test("no buttons without the right, reopen on a closed one, the record opens", async () => {
-    list([alarm({ can_act: false }), alarm({ id: "a2", status: "ignored", ignore_reason: "Няма нужда" })]);
+    list([alarm({ can_act: false, can_ignore: false, can_reopen: false }), alarm({ id: "a2", status: "ignored", ignore_reason: "Няма нужда" })]);
     render(<AlarmsDashboardPage />);
     const row = await screen.findByTestId("alarm-row-a1");
     expect(within(row).queryByTestId("ack-a1")).toBeNull();
@@ -152,10 +197,12 @@ describe("/alarms", () => {
 
 describe("/alarms/rules", () => {
   const rule = (over = {}) => ({ id: "r-oil", type: "oil", name: "Смяна на масло", severity: "warning", is_active: true,
-    notify_roles: ["Owner"], condition: { metric: "km_to_oil", operator: "<", threshold: 1000 }, ...over });
+    notify_roles: ["Owner"], assign_to: "Owner", due_hours: null, condition: { metric: "km_to_oil", operator: "<", threshold: 1000 }, ...over });
   beforeEach(() => {
-    answers["/alarm-rules"] = { items: [rule(), rule({ id: "r-p", type: "field_problem", name: "Проблем от обекта", condition: {} })],
-      levels: [], roles: ["Owner", "Admin", "SiteManager"], limits: { oil: [0, 1000], field_problem: null } };
+    answers["/alarm-rules"] = { items: [rule(), rule({ id: "r-p", type: "field_problem", name: "Проблем от обекта", condition: {} }),
+      rule({ id: "r-c", type: "cash_negative", name: "Каса на минус", condition: {} })],
+      levels: [], roles: ["Owner", "Admin", "SiteManager"], assign_roles: ["SiteManager", "Owner", "Admin"],
+      due_by_level: { info: 168, warning: 72, problem: 24, critical: 8, blocking: 4 }, limits: { oil: [0, 1000], field_problem: null } };
   });
 
   test("threshold, level and who gets it are saved; out of range is told before sending", async () => {
@@ -169,9 +216,15 @@ describe("/alarms/rules", () => {
     fireEvent.change(screen.getByTestId("rule-threshold"), { target: { value: "800" } });
     fireEvent.click(screen.getByTestId("rule-level-problem"));
     fireEvent.click(screen.getByTestId("rule-role-Admin"));
+    expect(screen.getByTestId("rule-due")).toHaveAttribute("placeholder", "24");       // by the chosen level
+    fireEvent.change(screen.getByTestId("rule-due"), { target: { value: "2 дни" } });
+    fireEvent.click(screen.getByTestId("rule-save"));
+    expect(screen.getByTestId("rule-error")).toHaveTextContent("цяло число");
+    fireEvent.change(screen.getByTestId("rule-due"), { target: { value: "48" } });
+    fireEvent.change(screen.getByTestId("rule-assign"), { target: { value: "Admin" } });
     fireEvent.click(screen.getByTestId("rule-save"));
     await waitFor(() => expect(mockApi.put).toHaveBeenCalledWith("/alarm-rules/r-oil",
-      { severity: "problem", notify_roles: ["Owner", "Admin"], condition: { threshold: 800 } }));
+      { severity: "problem", notify_roles: ["Owner", "Admin"], assign_to: "Admin", due_hours: 48, condition: { threshold: 800 } }));
     expect(await screen.findByTestId("rules-message")).toHaveTextContent("запазено");
     expect(screen.getByTestId("rule-oil")).toHaveTextContent("под 800 км");
   });
@@ -179,18 +232,25 @@ describe("/alarms/rules", () => {
   test("a rule is switched off; the field problem has no switch", async () => {
     mockApi.put.mockResolvedValue({ data: rule({ is_active: false }) });
     render(<AlarmRulesPage />);
+    expect(await screen.findByTestId("rule-answers-oil")).toHaveTextContent("Отговаря: Собственик, срок 72 ч.");
     fireEvent.click(await screen.findByTestId("rule-toggle-oil"));
     await waitFor(() => expect(mockApi.put).toHaveBeenCalledWith("/alarm-rules/r-oil/toggle"));
     expect(await screen.findByTestId("rules-message")).toHaveTextContent("изключено");
     expect(screen.queryByTestId("rule-toggle-field_problem")).toBeNull();
     expect(screen.getByTestId("rule-always")).toBeInTheDocument();
+    // Р206: „каса на минус“ has no threshold, only level, who gets it, who answers and the term
+    expect(screen.getByTestId("rule-cash_negative")).toHaveTextContent("Салдото на каса е под нула");
+    fireEvent.click(screen.getByTestId("rule-edit-cash_negative"));
+    expect(screen.queryByTestId("rule-threshold")).toBeNull();
   });
 
   test("ruleBody", () => {
-    const f = { severity: "info", roles: [], threshold: "1,5" };
+    const f = { severity: "info", roles: [], assign: "Owner", due: "", threshold: "1,5" };
     expect(ruleBody(f, [0, 2]).body.condition).toEqual({ threshold: 1.5 });
     expect(ruleBody({ ...f, threshold: "" }, [0, 2])).toEqual({ problem: "number" });
-    expect(ruleBody({ ...f, threshold: null }, null)).toEqual({ body: { severity: "info", notify_roles: [] } });
+    expect(ruleBody({ ...f, threshold: null }, null)).toEqual({ body: { severity: "info", notify_roles: [], assign_to: "Owner", due_hours: 0 } });
+    expect(ruleBody({ ...f, due: "2.5" }, null)).toEqual({ problem: "dueNumber" });
+    expect(ruleBody({ ...f, due: "2161" }, null)).toEqual({ problem: "dueRange" });
   });
 });
 
@@ -203,6 +263,7 @@ describe("notifications", () => {
     expect(to("alarm", { link: "//evil.example", alarm_id: "a1" })).toBe("/alarms?alarm=a1");
     expect(to("alarm", { link: "https://evil.example", alarm_id: "a1" })).toBe("/alarms?alarm=a1");
     expect(to("delivery_to_accept", { link: "/deliveries/t1" }, "Technician")).toBe("/portal/delivery");
+    expect(to("delivery_to_accept", { link: "/deliveries/t1", trip_id: "t 1", project_id: "p1" }, "Technician")).toBe("/portal/delivery?trip=t%201&project=p1");
     expect(to("dq_issue_assigned", { link: "/data-quality" })).toBe("/data-quality");
     expect(to("material_receipt_needs_invoice", {})).toBe("/material-matching");
     expect(to("MissingAttendance", {})).toBe("/my-day");
@@ -253,9 +314,11 @@ describe("notifications", () => {
 
 test("the morning briefing lists the open alarms and opens each", async () => {
   answers["/morning-briefing"] = { headline: "1 отворен проблем", summary: {}, top_risks: [], payments: [], missing_reports: [],
-    open_alarms: { open_count: 1, new_count: 1, by_level: { problem: 1 }, items: [alarm()] } };
+    open_alarms: { open_count: 1, new_count: 1, overdue_count: 1, by_level: { problem: 1 }, items: [alarm({ overdue: true })] } };
   render(<MorningBriefingPanel />);
   expect(await screen.findByTestId("briefing-levels")).toHaveTextContent("1 Проблем");
+  expect(screen.getByTestId("briefing-overdue")).toHaveTextContent("Просрочени: 1");
+  expect(screen.getByTestId("overdue-a1")).toBeInTheDocument();
   fireEvent.click(screen.getByTestId("briefing-alarm-a1"));
   expect(mockNavigate).toHaveBeenCalledWith("/alarms?alarm=a1");
 });
@@ -341,6 +404,19 @@ describe("„⚠️ Проблем“", () => {
       payload: { project_id: "p1", text: "Паднала ограда" } });
   });
 
+  test("an alarm given to a field role is there with its term, and is solved from the phone", async () => {
+    answers["/alarms"] = { items: [alarm({ can_ignore: false, can_reopen: false, note: "Счупена врата", overdue: true })], total: 1 };
+    render(<ProblemPage />);
+    const box = await screen.findByTestId("problem-given");
+    expect(mockApi.get).toHaveBeenCalledWith("/alarms", { params: { assigned: "me", status: "open", page_size: 20 } });
+    expect(within(box).getByTestId("overdue-a1")).toBeInTheDocument();
+    expect(within(box).queryByTestId("ignore-a1")).toBeNull();
+    expect(screen.queryByTestId("problem-mine")).toBeNull();                         // the same one is not listed twice
+    fireEvent.click(within(box).getByTestId("resolve-a1"));
+    fireEvent.click(screen.getByTestId("step-send"));
+    await waitFor(() => expect(mockApi.put).toHaveBeenCalledWith("/alarms/a1/resolve", { notes: null }));
+  });
+
   test("the server's refusal is shown and nothing is lost", async () => {
     answers["/field-problems/sites"] = { items: [SITES[0]] };
     mockApi.post.mockRejectedValue(refuse(404, { error_code: "PROBLEM_SITE_NOT_FOUND", message: "Обектът не е сред твоите обекти." }));
@@ -355,7 +431,9 @@ describe("„⚠️ Проблем“", () => {
   test("the answer from a notification and my signals are below; a role that does not report has no form", async () => {
     mockSearch = "alarm=a7";
     answers["/alarms/a7"] = alarm({ id: "a7", type: "field_problem", status: "resolved", resolve_notes: "Спряна вода", can_act: false, link: "/alarms?alarm=a7" });
-    answers["/alarms"] = { items: [alarm({ id: "a8", can_act: false, link: "/alarms?alarm=a8" })], total: 1 };
+    const signals = mockApi.get.getMockImplementation();
+    mockApi.get.mockImplementation((url, cfg) => (url === "/alarms" ? Promise.resolve({ data: { items: cfg.params.mine
+      ? [alarm({ id: "a8", can_act: false, link: "/alarms?alarm=a8" })] : [] } }) : signals(url)));
     const { unmount } = render(<ProblemPage />);
     await waitFor(() => expect(screen.getByTestId("problem-wanted")).toHaveTextContent("Спряна вода"));
     expect(await screen.findByTestId("problem-mine")).toBeInTheDocument();

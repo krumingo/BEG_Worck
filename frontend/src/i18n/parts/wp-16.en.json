@@ -104,9 +104,18 @@
         "over_8": "A person has over {{n}} hours in a day, not reviewed yet",
         "tool_overdue": "A tool is not returned more than {{n}} days after its date",
         "oil": "Under {{n}} km left to the oil change, or it is overdue",
+        "cash_negative": "The balance of a cash desk is below zero. Bank and accountable accounts are not included.",
         "field_problem": "Somebody on the object pressed \"Problem\"",
         "other": "Threshold: {{n}}"
-      }
+      },
+      "answers": "Who answers",
+      "answersHint": "An object without a site manager: the Owner answers.",
+      "siteManager": "The site manager of the object",
+      "due": "Time to solve",
+      "dueHint": "Empty = by the level ({{n}} hours).",
+      "answersLine": "Answers: {{who}}, term {{n}} h",
+      "dueNumber": "The term is a whole number of hours.",
+      "dueRange": "The term is up to {{to}} hours."
     },
     "bell": {
       "open": "Notifications, unread: {{n}}",
@@ -140,7 +149,25 @@
       "again": "New problem",
       "mine": "My signals",
       "noSites": "You have no object to report on. Call the manager.",
-      "notReporter": "People from the objects report here."
+      "notReporter": "People from the objects report here.",
+      "given": "Assigned to me"
+    },
+    "overdue": "Overdue",
+    "answers": "Answers: {{name}}",
+    "noAnswers": "Nobody answers for it",
+    "due": "due {{when}}",
+    "blockingHint": "A blocking alarm cannot be ignored. It closes when its cause is gone.",
+    "only": "More filters",
+    "onlyOverdue": "Overdue: {{n}}",
+    "onlyMe": "Assigned to me",
+    "assign": {
+      "action": "Change who answers",
+      "title": "Who answers for the alarm",
+      "label": "Answerable person",
+      "choose": "Choose a person",
+      "noName": "No name",
+      "hint": "The person gets a notification and sees this alarm. The term does not change. The change is kept in the audit log.",
+      "ok": "The answerable person is changed."
     }
   }
 }

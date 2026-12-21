@@ -9,7 +9,10 @@ nothing) and :func:`evaluate_all_rules` compares what it found with the open ala
 * the cause is there   → the same alarm, refreshed; a higher level tells people again;
 * the cause is gone    → closed („auto“), or kept when an old rule has no ``auto_resolve``;
 * ignored              → stays quiet until the cause is gone, then the next one is new;
-* closed by a person while the cause is there → comes back after ``cooldown_hours``.
+* closed by a person while the cause is there → comes back after ``cooldown_hours``;
+* blocking             → no pause and no ignoring: it goes away only with its cause;
+* every alarm has an answerable person and a term (services/alarm_owner.py); past the term the
+  Owner is told once.
 
 An event is never deleted. The old three levels are read as they are.
 """
@@ -21,6 +24,7 @@ import uuid
 from pymongo.errors import DuplicateKeyError
 
 from app.db import db
+from app.services import alarm_owner as owner
 from app.services import alarm_rules as ar
 from app.services import notify as notices
 from app.tenancy.data_access import TenantData
@@ -229,7 +233,9 @@ async def recipients(tenant, rule: Dict[str, Any], ev: Dict[str, Any]) -> List[s
     if ev.get("holder_ids"):
         people = await notices.active_people(tenant, ev["holder_ids"])
         out += [i for i, u in people.items() if u.get("role") in roles and i not in out]
-    direct = (ev.get("direct") or {}).get("user_ids") or []
+    direct = list((ev.get("direct") or {}).get("user_ids") or [])
+    if ev.get("assignee_id"):
+        direct.append(ev["assignee_id"])
     if direct:
         out += [i for i in await notices.active_people(tenant, direct) if i not in out]
     return out
@@ -243,7 +249,7 @@ async def tell(tenant, ev: Dict[str, Any], user_ids: List[str], *, step: str = "
     for uid, u in (await notices.active_people(tenant, user_ids)).items():
         if u.get("role") not in ar.OFFICE_SCREEN_ROLES:
             to = direct.get("link") if uid in (direct.get("user_ids") or []) else \
-                link if link.startswith("/portal/") else None
+                link if link.startswith("/portal/") and uid != ev.get("assignee_id") else None
             groups.setdefault(to or own, []).append(uid)
         else:
             groups.setdefault(link, []).append(uid)
@@ -259,7 +265,10 @@ async def tell(tenant, ev: Dict[str, Any], user_ids: List[str], *, step: str = "
 
 async def open_alarm(tenant, rule: Dict[str, Any], ev: Dict[str, Any], session=None) -> Optional[Dict[str, Any]]:
     """Store ``ev`` and tell its people; ``None`` when the same source already has an alarm."""
-    ev = {**ev, "org_id": tenant.org_id, "recipient_ids": await recipients(tenant, rule, ev)}
+    ev = {**ev, "org_id": tenant.org_id, **await owner.pick(tenant, rule, ev),
+          "assigned_at": ev["triggered_at"], "overdue_told_at": None,
+          "due_at": owner.due_from(rule, ev["severity"], datetime.fromisoformat(ev["triggered_at"]))}
+    ev["recipient_ids"] = await recipients(tenant, rule, ev)
     try:
         await tenant.alarm_events.insert_one(ev, **({"session": session} if session is not None else {}))
     except DuplicateKeyError:
@@ -274,35 +283,70 @@ def _legacy_or_key(e: Dict[str, Any]) -> str:
 
 
 async def _close(tenant, e: Dict[str, Any], now: str, note: str) -> int:
-    res = await tenant.alarm_events.update_one(
-        {"id": e["id"], "status": {"$in": list(ar.OPEN_STATUSES)}},
-        {"$set": {"status": ar.RESOLVED, "resolved_at": now, "resolved_by": "auto", "resolve_notes": note},
-         "$unset": {"open_key": ""}})
-    return res.modified_count
+    async def work(session):
+        kw = {"session": session} if session is not None else {}
+        res = await tenant.alarm_events.update_one(
+            {"id": e["id"], "status": {"$in": list(ar.OPEN_STATUSES)}},
+            {"$set": {"status": ar.RESOLVED, "resolved_at": now, "resolved_by": "auto", "resolve_notes": note},
+             "$unset": {"open_key": ""}}, **kw)
+        if res.modified_count and e.get("type") == ar.CASH:
+            await _audit_closed(tenant, e, note, session)
+        return res.modified_count
+    if e.get("type") != ar.CASH:
+        return await work(None)
+    from app.services import auth_tx
+    return await auth_tx.run_in_transaction(db, work)
+
+
+async def _audit_closed(tenant, e: Dict[str, Any], note: str, session) -> None:
+    """Р206: the end of „каса на минус“ stays in the audit log, written by the program itself."""
+    from app.audit.envelope import ACTOR_SYSTEM, RETENTION_R1_CRITICAL_BUSINESS, build_event
+    from app.audit.store import record_event
+    await record_event(db, build_event(
+        tenant_id=tenant.org_id, actor_type=ACTOR_SYSTEM, actor_id="alarm_engine", action="alarm.auto_resolved",
+        source_flow="FLOW-026", retention_class=RETENTION_R1_CRITICAL_BUSINESS, entity_type="alarm_event",
+        entity_id=e["id"], reason=note, source_channel="job",
+        structured_diff={"before": {"status": e["status"]}, "after": {"status": ar.RESOLVED},
+                         "type": e["type"], "account_id": (e.get("context") or {}).get("entity_id")}),
+        session=session)
 
 
 async def _refresh(tenant, rule: Dict[str, Any], old: Dict[str, Any], ev: Dict[str, Any], key: str) -> Optional[Dict[str, Any]]:
     """The cause is still there: the same alarm with today's text."""
-    if old["status"] == ar.IGNORED:
+    worse = ar.rank(ev["severity"]) > ar.rank(old.get("severity"))
+    ignored = old["status"] == ar.IGNORED
+    if ignored and not (worse and ar.level(ev["severity"]) == "blocking"):   # a blocking one is never kept quiet
         await tenant.alarm_events.update_one({"id": old["id"], "status": ar.IGNORED},
                                              {"$set": {"last_seen_at": ev["last_seen_at"]}})
         return None
     upd = {k: ev.get(k) for k in ("message", "severity", "rule_name", "site_name", "site_ids", "link",
                                   "context", "last_seen_at", "direct", "holder_ids")}
     upd["open_key"] = key
-    upd["recipient_ids"] = await recipients(tenant, rule, ev)
-    worse = ar.rank(ev["severity"]) > ar.rank(old.get("severity"))
+    handed = not await owner.still_answers(tenant, old, ev)
+    if handed:                             # nobody answers yet, or the one who did is gone
+        upd.update({**await owner.pick(tenant, rule, ev), "assigned_at": ev["last_seen_at"]})
+        handed = bool(upd["assignee_id"]) and (bool(old.get("assignee_id"))
+                                               or upd["assignee_id"] not in (old.get("recipient_ids") or []))
+    upd["recipient_ids"] = await recipients(
+        tenant, rule, {**ev, "assignee_id": upd.get("assignee_id") or old.get("assignee_id")})
+    term = owner.due_from(rule, ev["severity"], datetime.fromisoformat(ev["last_seen_at"]))
+    if ignored or not old.get("due_at"):
+        upd.update({"due_at": term, "overdue_told_at": None})
+    elif worse and term < old["due_at"]:
+        upd["due_at"] = term               # a higher level shortens the term, never extends it
     if worse:                              # „видяна“ was said about the lower level
         upd.update({"status": ar.ACTIVE, "acknowledged_by": None, "acknowledged_at": None})
     try:
         res = await tenant.alarm_events.update_one(
-            {"id": old["id"], "status": {"$in": list(ar.OPEN_STATUSES)}}, {"$set": upd})
+            {"id": old["id"], "status": ar.IGNORED if ignored else {"$in": list(ar.OPEN_STATUSES)}}, {"$set": upd})
     except DuplicateKeyError:
         return None
     if not res.matched_count:
         return None                        # a person closed it meanwhile
     if worse:
         await tell(tenant, {**old, **upd}, upd["recipient_ids"], step="raised")
+    if handed:
+        await owner.tell_assigned(tenant, {**old, **upd})
     return {**old, **upd}
 
 
@@ -327,7 +371,8 @@ async def _reconcile(tenant, rule: Dict[str, Any], found: List[Dict[str, Any]],
         elif e["status"] == ar.IGNORED:
             await tenant.alarm_events.update_one({"id": e["id"]}, {"$unset": {"open_key": ""}})
         elif is_builtin(rule) or rule.get("auto_resolve"):
-            closed += await _close(tenant, e, now_iso, "Причината изчезна")
+            closed += await _close(tenant, e, now_iso, "Касата вече не е на минус"
+                                   if e.get("type") == ar.CASH else "Причината изчезна")
     if not rule.get("is_active", True):
         return created, still, closed
     for key, ev in by_key.items():
@@ -337,7 +382,8 @@ async def _reconcile(tenant, rule: Dict[str, Any], found: List[Dict[str, Any]],
             {"rule_id": rid, "context.entity_id": ev["context"]["entity_id"], "status": ar.RESOLVED},
             {"_id": 0, "id": 1, "resolved_by": 1, "resolved_at": 1}).sort("resolved_at", -1).to_list(1)
         if last and last[0].get("resolved_by") not in (None, "auto"):
-            pause = timedelta(hours=rule.get("cooldown_hours") or 0)
+            quiet = 0 if ar.level(ev["severity"]) == "blocking" else rule.get("cooldown_hours") or 0
+            pause = timedelta(hours=quiet)
             if (last[0].get("resolved_at") or "") > (now - pause).isoformat():
                 continue                   # a person has just closed it: give him the time
             ev["reopened_from"] = last[0]["id"]
@@ -372,7 +418,12 @@ async def evaluate_all_rules(org_id: str, now: Optional[datetime] = None) -> dic
         all_new.extend(created)
         all_still.extend(still)
         resolved += closed
-    return {"new_events": len(all_new), "resolved_events": resolved, "failed_rules": failed,
+    try:
+        overdue = await owner.tell_overdue(tenant, now)
+    except Exception:                      # noqa: BLE001 — the next check tells it
+        logger.exception("ALARM RC90 fix-16: the overdue notice failed")
+        overdue, failed = 0, failed + 1
+    return {"new_events": len(all_new), "overdue_told": overdue, "resolved_events": resolved, "failed_rules": failed,
             "events": all_new + all_still}
 
 

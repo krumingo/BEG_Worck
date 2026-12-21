@@ -169,10 +169,13 @@ export default function ProblemPage() {
   const sites = useLoad(async () => (reporter
     ? ((await API.get("/field-problems/sites")).data.items || []).map((p) => ({ ...p, project_id: p.id })) : []), [reporter]);
   const mine = useLoad(async () => (await API.get("/alarms", { params: { mine: true, status: "", page_size: 20 } })).data.items || [], []);
+  // what somebody else reported and the Owner gave to this person: he sees it here and closes it
+  const given = useLoad(async () => (await API.get("/alarms", { params: { assigned: "me", status: "open", page_size: 20 } })).data.items || [], []);
   const wanted = useLoad(async () => (wantedId ? (await API.get(`/alarms/${encodeURIComponent(wantedId)}`)).data : false), [wantedId]);
-  const again = () => { mine.reload(); if (wantedId) wanted.reload(); };
+  const again = () => { mine.reload(); given.reload(); if (wantedId) wanted.reload(); };
   const done = (how) => { setSent(how); mine.reload(); window.scrollTo?.(0, 0); };
-  const rows = (mine.data || []).filter((a) => a.id !== wantedId);
+  const toDo = (given.data || []).filter((a) => a.id !== wantedId);
+  const rows = (mine.data || []).filter((a) => a.id !== wantedId && !toDo.some((x) => x.id === a.id));
 
   return (
     <PortalLayout title={t("wp16.problem.title")} testId="problem-page" onReload={again} loading={mine.loading}>
@@ -180,6 +183,12 @@ export default function ProblemPage() {
         <section className="mb-6" data-testid="problem-wanted">
           {wanted.data ? <Signals rows={[wanted.data]} wantedId={wantedId} onChanged={again} />
             : wanted.error && <Notice tone="warn">{refusal(wanted.error.response?.status === 404 ? null : wanted.error, { offline: t(wanted.error.response ? "wp16.notFound" : "wp16.offline"), fallback: t("wp16.failed") })}</Notice>}
+        </section>
+      )}
+      {toDo.length > 0 && (
+        <section className="mb-8" data-testid="problem-given">
+          <h2 className="mb-3 text-base font-bold text-foreground">{t("wp16.problem.given")}</h2>
+          <Signals rows={toDo} onChanged={again} />
         </section>
       )}
       {reporter && (sent ? (
@@ -200,7 +209,7 @@ export default function ProblemPage() {
           <Signals rows={rows} onChanged={again} />
         </section>
       )}
-      {!reporter && !wantedId && <Notice tone="warn" testId="problem-not-reporter">{t("wp16.problem.notReporter")}</Notice>}
+      {!reporter && !wantedId && !toDo.length && <Notice tone="warn" testId="problem-not-reporter">{t("wp16.problem.notReporter")}</Notice>}
     </PortalLayout>
   );
 }
