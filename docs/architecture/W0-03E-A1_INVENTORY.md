@@ -17,7 +17,6 @@
 | app/routes/finance.py:get_settings | GET /finance/invoice-settings | invoices | find_one(direction) | TenantData org_id (session) | scoped@base | SAFE |
 | app/routes/finance.py:update_settings | PUT /finance/invoice-settings | invoice_settings | update_one((tenant only)) | TenantData org_id (session) | scoped@base | SAFE |
 | app/routes/finance.py:update_settings | PUT /finance/invoice-settings | invoice_settings | find_one((tenant only)) | TenantData org_id (session) | scoped@base | SAFE |
-| app/routes/finance.py:list_accounts | GET /finance/accounts | finance_payments | aggregate(pipeline) | TenantData org_id (session) | scoped@base | SAFE |
 | app/routes/finance.py:list_accounts | GET /finance/accounts | financial_accounts | find((tenant only)) | TenantData org_id (session) | scoped@base | SAFE |
 | app/routes/finance.py:create_transfer | POST /finance/transfers | financial_accounts | get(id = from_id) | TenantData org_id (session) | scoped@base | SAFE |
 | app/routes/finance.py:create_transfer | POST /finance/transfers | financial_accounts | get(id = to_id) | TenantData org_id (session) | scoped@base | SAFE |
@@ -119,6 +118,12 @@
 | app/services/payment_core.py:payment_lock | (helper) | finance_payments | get(id = payment_id) | TenantData org_id (session) | new read | SAFE |
 | app/services/payment_core.py:record_payment | (helper) | finance_payments | insert_one(payment) | TenantData org_id (session) | new read | SAFE |
 | app/services/payment_core.py:record_payment | (helper) | finance_payments | update_one(id) | TenantData org_id (session) | new read | SAFE |
+| app/services/payment_core.py:_day_total_warning | (helper) | finance_payments | find(active_payments({'direction': 'Outflow',) | TenantData org_id (session) | new read | SAFE |
+| app/services/payment_core.py:account_balance | (helper) | finance_payments | aggregate(pipeline) | TenantData org_id (session) | new read | SAFE |
+| app/services/payment_core.py:_cash_negative_warning | (helper) | financial_accounts | get(id = row.get('account_id')) | TenantData org_id (session) | new read | SAFE |
+| app/services/payment_core.py:_warn | (helper) | finance_payments | get(id = payment_id) | TenantData org_id (session) | new read | SAFE |
+| app/services/payment_core.py:_warn | (helper) | finance_payments | update_one(id) | TenantData org_id (session) | new read | SAFE |
+| app/services/payment_core.py:replayed_warnings | (helper) | finance_payments | get(id = payment_id) | TenantData org_id (session) | new read | SAFE |
 | app/services/payment_core.py:transfer | (helper) | finance_payments | insert_many([out_entry, in_entry]) | TenantData org_id (session) | new read | SAFE |
 | app/services/payment_core.py:allocate | (helper) | payment_allocations | update_one(id) | TenantData org_id (session) | new read | SAFE |
 | app/services/payment_core.py:cancel_allocation | (helper) | payment_allocations | update_one(active_allocations({'id': allocation_id,) | TenantData org_id (session) | new read | SAFE |
@@ -404,4 +409,4 @@
 | app/routes/warehouses.py:dev_reset_warehouses | POST /dev/reset-warehouses | warehouses | delete_one(id) | TenantData org_id (session) | scoped@base | SAFE |
 | app/routes/warehouses.py:dev_reset_warehouses | POST /dev/reset-warehouses | warehouses | find((tenant only)) | TenantData org_id (session) | scoped@base | SAFE |
 
-Totals: 403 accesses — FIXED 126, SAFE 277
+Totals: 408 accesses — FIXED 126, SAFE 282
