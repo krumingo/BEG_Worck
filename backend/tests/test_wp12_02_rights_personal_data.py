@@ -81,3 +81,28 @@ def test_05_unchanged_leader_passes_and_the_owner_changes_it(monkeypatch):
             p = ok(await c.put(url, headers=hdr(who), json={"default_site_manager_id": "tech-a"}))
             assert p["default_site_manager_id"] == "tech-a"
     run(monkeypatch, sc)
+
+
+# ───────────────────────────────────────────────────────── BOT5-19
+@pytest.mark.parametrize("role", NO_CONTACT)
+def test_06_no_owner_field_reaches_the_field_roles(monkeypatch, role):
+    """И поле, което някой ще добави по-късно в записа (owner_phone, client_name …)."""
+    async def sc(c, op):
+        await op.projects.update_one({"id": PRJ}, {"$set": {
+            "owner_name": CLIENT_NAME, "owner_phone": PHONE, "client_name": CLIENT_NAME}})
+        for p in await _reads(c, ROLES[role]):
+            text = str(p)
+            for secret in (CLIENT_NAME, SITE_NAME, PHONE, PHONE_SITE, "bot4-person"):
+                assert secret not in text, secret
+            assert p["contact_hidden"] is True
+            assert p["address_text"] and p["site_location"] and p["site_access_notes"]
+    run(monkeypatch, sc)
+
+
+@pytest.mark.parametrize("role", ("Owner", "Admin", "Accountant", "SiteManager", "Technician"))
+def test_07_the_technician_and_the_office_keep_the_contact(monkeypatch, role):
+    async def sc(c, op):
+        for p in await _reads(c, ROLES[role]):
+            assert p["site_contact_phone"] == PHONE_SITE and p["owner_id"] == "bot4-person"
+            assert "contact_hidden" not in p
+    run(monkeypatch, sc)

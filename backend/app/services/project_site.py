@@ -33,6 +33,9 @@ SITE_CONTACT_ROLES = frozenset({"Owner", "Admin", "SiteManager", "Technician", "
 #: The project keys that carry the contact — removed for everyone else. BOT4-11: the invoice
 #: details of the project repeat the owner's name / phone / address.
 CONTACT_KEYS = ("site_contact_name", "site_contact_phone", "contacts", "invoice_details")
+#: BOT5-19: whatever a later change writes into the project about its owner / client
+#: (``owner_phone``, ``client_name`` …) is hidden by its prefix, not only the known keys.
+CONTACT_PREFIXES = ("owner_", "client_", "contact_", "site_contact_")
 MAX_NOTES = 2000
 MAX_NAME = 200
 _PHONE = re.compile(r"^[0-9+()\-./ ]{3,40}$")
@@ -90,7 +93,7 @@ def validate_site_fields(update: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def is_contact_key(key: Any) -> bool:
-    return key in CONTACT_KEYS
+    return key in CONTACT_KEYS or (isinstance(key, str) and key.startswith(CONTACT_PREFIXES))
 
 
 def strip_contact(project: Optional[Dict[str, Any]], user: Dict[str, Any]) -> Optional[Dict[str, Any]]:
