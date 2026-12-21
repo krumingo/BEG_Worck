@@ -13,7 +13,6 @@ from app.master_data.legacy_adapter import annotate_refs, require_tenant_identit
 from app.deps.auth import get_current_user
 from app.services.ocr_invoice import create_ocr_intake, OCR_CURRENCIES
 from app.master_data.intake_hooks import observe_ocr_supplier
-from pathlib import Path
 from app.tenancy.data_access import TenantData
 from app.permissions.money_write import (require_money_write, strip_money_for_non_finance)
 
@@ -57,38 +56,33 @@ async def upload_invoice(
     supplier_id: str = Form(None),
     user: dict = Depends(get_current_user),
 ):
+    """BOT6-04 (FLOW-016, CLAUDE.md §2.6): the file goes through the one file register — the
+    same call as ``POST /media/upload``: Viewer refused, type / size / content checked, the
+    original written once, SHA-256, AuditEvent; the same bytes again → the SAME ``media_id``
+    (``media_duplicate: true``). The intake is then linked to that file (``ocrIntake``)."""
+    from app.routes.media import upload_media
+    from app.services.media.registry import link_file, refuse
     tenant = _tenant(user)
     org_id = user["org_id"]
-    now = datetime.now(timezone.utc).isoformat()
+    if project_id and not await tenant.projects.get(project_id, {"_id": 0, "id": 1}):
+        raise refuse(404, "PROJECT_NOT_FOUND", "Обектът не съществува в тази фирма")
     # W0-03E: in MASTER_DATA_MODE=enforce a supplier id handed to the AI/OCR path
     # must be a counterparty of the server-resolved tenant — checked before the
     # file, the media record or the intake is written.
     await require_tenant_identity(user, db, collection="counterparties", legacy_id=supplier_id)
 
-    # Save file
-    content = await file.read()
-    ext = file.filename.split(".")[-1] if "." in file.filename else "pdf"
-    media_id = str(uuid.uuid4())
-    filename = f"{media_id}.{ext}"
-    upload_dir = Path("/app/backend/uploads")
-    upload_dir.mkdir(parents=True, exist_ok=True)
-    (upload_dir / filename).write_bytes(content)
-
-    media = {
-        "id": media_id, "org_id": org_id, "owner_user_id": user["id"],
-        "filename": file.filename, "stored_filename": filename,
-        "url": f"/api/media/file/{filename}",
-        "content_type": file.content_type or "application/octet-stream",
-        "file_size": len(content), "context_type": "ocr_invoice",
-        "context_id": media_id, "created_at": now,
-    }
-    await tenant.media_files.insert_one(media)
+    # No project relation: a receipt photo is money (В8, R20) and stays with its intake.
+    media = await upload_media(file=file, context_type=None, context_id=None, category="receipt",
+                               tags=None, comment=None, user=user)
+    media_id = media["id"]
 
     intake = await create_ocr_intake(
         org_id, media_id, user["id"],
         project_id=project_id, supplier_id=supplier_id,
         source_type="upload", file_name=file.filename,
     )
+    await link_file(user, media_id, "ocrIntake", intake["id"], check_access=False)
+    intake["media_duplicate"] = media["duplicate"]
     # W0-03: offer the OCR-detected supplier to pending mapping. A no-op while
     # MASTER_DATA_MODE=off, and unable to raise - the intake already succeeded.
     await observe_ocr_supplier(user, intake.get("detected_data"),

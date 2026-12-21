@@ -260,14 +260,9 @@ def test_a_receipt_photo_uploaded_for_the_receipt_only_stays_private(monkeypatch
     run(monkeypatch, tmp_path, scenario)
 
 
-@pytest.mark.xfail(strict=True, reason="BOT6-04")
 def test_the_old_receipt_upload_route_goes_through_the_file_register(monkeypatch, tmp_path):
     """POST /ocr-invoice/upload is the main 'photograph a receipt' door of OCRInvoicePage.
     Same bytes twice must be ONE file with a SHA-256 (WP-10 acceptance 1)."""
-    from app.routes import ocr_invoice as route
-    real_path = route.Path
-    monkeypatch.setattr(route, "Path", lambda p: tmp_path if str(p) == "/app/backend/uploads" else real_path(p))
-
     async def scenario(c, op, fake):
         body = photo("old-door")
         for _ in range(2):
