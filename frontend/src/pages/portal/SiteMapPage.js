@@ -5,13 +5,13 @@
  * nothing to hide here. Photos go through WP-10's shared upload component (BOT6-07).
  */
 import { useParams } from "react-router-dom";
-import { ClipboardPen, HardHat, KeyRound, MapPin, Navigation, Phone, User } from "lucide-react";
+import { AlertTriangle, ClipboardPen, HardHat, KeyRound, MapPin, Navigation, Phone, User } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useAuth } from "@/contexts/AuthContext";
 import { ProjectGallery } from "@/components/media";
 import { siteCard, sitePeople } from "@/lib/portal/api";
 import { usePortalNav } from "@/lib/portal/navigation";
-import { PORTAL, REPORT_ROLES, TEAM_REPORT_ROLES } from "@/lib/portal/registry";
+import { PORTAL, quickLink, REPORT_ROLES, TEAM_REPORT_ROLES } from "@/lib/portal/registry";
 import { fmtHours, personName } from "@/lib/portal/rules";
 import { useLoad } from "@/lib/portal/useLoad";
 import PortalLayout from "./PortalLayout";
@@ -80,6 +80,7 @@ export default function SiteMapPage() {
             <div className="grid grid-cols-2 gap-3">
               {REPORT_ROLES.includes(user?.role) && <Tile icon={ClipboardPen} label={t("wp02.tile.report")} testId="site-report" onClick={() => go(`${PORTAL.report}${query}`)} />}
               {team && <Tile icon={HardHat} label={t("wp02.tile.team")} testId="site-team" onClick={() => go(`${PORTAL.team}${query}`)} />}
+              {REPORT_ROLES.includes(user?.role) && <Tile icon={AlertTriangle} label={t("wp16.tile")} testId="site-problem" onClick={() => go(quickLink("problem", projectId))} />}
             </div>
             {team && state.data.people && (
               <section className="rounded-2xl border border-border bg-card p-4" data-testid="site-people">

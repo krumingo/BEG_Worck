@@ -1,7 +1,7 @@
 // RC90 WP-02 — the portal registry: tiles per role, anchors for the other packages, no money.
 import fs from "fs";
 import path from "path";
-import { PORTAL, PORTAL_TILES, portalKind, QUICK_LINKS, quickLink, routeExists, screenKey, tilesFor } from "@/lib/portal/registry";
+import { fieldHome, PORTAL, PORTAL_TILES, portalKind, QUICK_LINKS, quickLink, routeExists, screenKey, tilesFor } from "@/lib/portal/registry";
 import { ROUTE_TEMPLATES } from "@/lib/analytics";
 import { tBg } from "@/pages/portal/testKit";
 
@@ -19,6 +19,26 @@ test("the worker, the technician and the manager get their own tiles (Р190, Р1
   expect(labels("Accountant")).toEqual(["Проверка", "Часове"]);
   expect(labels("Viewer")).toEqual(["Часове"]);
   expect(portalKind(undefined)).toBe("other");
+});
+
+test("requests, deliveries, the car and the driver's day are where the server lets the role in", () => {
+  const all = [...ROUTE_TEMPLATES, "/portal/car"];
+  const has = (role, to) => tilesFor(role, { templates: all }).some((x) => x.to === to);
+  const who = (to) => ["Worker", "Technician", "Driver", "SiteManager", "Admin", "Owner", "Accountant"].filter((r) => has(r, to));
+  expect(who("/portal/requests")).toEqual(["Worker", "Technician", "SiteManager", "Admin", "Owner"]);
+  expect(who("/portal/delivery")).toEqual(["Technician", "SiteManager", "Admin", "Owner"]);
+  expect(who("/portal/car")).toEqual(["Technician", "Driver", "SiteManager", "Admin", "Owner"]);
+  expect(who("/portal/driver")).toEqual(["Driver"]);
+  expect(who("/portal/problem")).toEqual(["Worker", "Technician", "Driver", "SiteManager", "Admin", "Owner"]);
+  // the same roles as the server's constants
+  const server = src("..", "..", "backend", "app", "services", "deliveries", "constants.py");
+  expect(server).toContain('CREATOR_ROLES = ("Owner", "Admin", "SiteManager", "Technician", "Worker")');
+  expect(server).toContain('ACCEPTOR_ROLES = ("Owner", "Admin", "SiteManager", "Technician")');
+});
+
+test("after the login the driver lands on his day, the worker and the technician on the portal", () => {
+  expect(["Driver", "Worker", "Technician", "Viewer"].map(fieldHome)).toEqual(["/portal/driver", "/portal", "/portal", "/tech"]);
+  expect(src("App.js")).toContain("<Navigate to={fieldHome(user.role)} replace />");
 });
 
 test("no tile speaks of money or salary for a field role (Р182)", () => {

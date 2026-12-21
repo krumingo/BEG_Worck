@@ -5,9 +5,12 @@ import bg from "@/i18n/bg.json";
 import part from "@/i18n/parts/wp-02.bg.json";
 import wp01 from "@/i18n/parts/wp-01.bg.json";
 import wp16 from "@/i18n/parts/wp-16.bg.json";
+import wp03 from "@/i18n/parts/wp-03.bg.json";
+import wp10 from "@/i18n/parts/wp-10.bg.json";
+import wp11 from "@/i18n/parts/wp-11.bg.json";
 import { mergeDeep } from "@/i18n/parts";
 
-const LABELS = mergeDeep(bg, wp01, part, wp16);
+const LABELS = mergeDeep(bg, wp01, wp03, wp10, wp11, part, wp16);
 export function tBg(key, opts) {
   const v = key.split(".").reduce((o, k) => (o ? o[k] : undefined), LABELS);
   if (typeof v !== "string") return typeof opts === "string" ? opts : key;

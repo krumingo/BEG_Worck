@@ -68,7 +68,6 @@ def test_the_four_forbidden_old_money_routes_of_the_technician_are_only_deprecat
 PORTAL_SCREENS = ["Today", "Report", "Hours", "Team", "QuickManagement", "SelectSite", "SiteMap", "Check", "Stats"]
 
 
-@pytest.mark.xfail(strict=True, reason="BOT1-11 FLOW-037 / WP-02: няма frontend/src/pages/portal/ (9 екрана на портала)")
 def test_portal_folder_has_the_nine_screens_of_wp02():
     folder = FE / "pages" / "portal"
     assert folder.is_dir()
@@ -77,32 +76,29 @@ def test_portal_folder_has_the_nine_screens_of_wp02():
         assert screen.lower() in names.lower(), screen
 
 
-@pytest.mark.xfail(strict=True, reason="BOT1-12 FLOW-037 / WP-02: App.js няма маршрути на портала (Днес / Отчет / Часове / Екип / Проверка …)")
 def test_app_js_routes_the_portal():
     app = text(FE / "App.js")
     assert re.search(r'path="/(portal|tech/(report|hours|team|check|stats|manage))', app)
 
 
-@pytest.mark.xfail(strict=True, reason="BOT1-13 FLOW-037 / WP-02: 4 бутона „Идва скоро“ още стоят в TechnicianDashboard.js")
 def test_technician_dashboard_has_no_coming_soon_buttons():
     assert "Идва скоро" not in text(FE / "pages" / "TechnicianDashboard.js")
 
 
-@pytest.mark.xfail(strict=True, reason="BOT1-14 FLOW-013/037 / WP-02: никой екран не вика /labor/day-report, /labor/team-report, /labor/quick-management — няма „Потвърждавам“ над 8 ч, ⚡ Управление, групов отчет")
 @pytest.mark.parametrize("endpoint", ["/labor/day-report", "/labor/team-report", "/labor/quick-management"])
 def test_a_frontend_screen_calls_the_new_report_endpoints(endpoint):
     assert any_file_contains(FE, endpoint, (".js", ".jsx"))
 
 
-@pytest.mark.xfail(strict=True, reason="BOT1-15 FLOW-037 / Р184 / WP-02 + WP-12: проектът няма полета за описание на мястото и координати (карта на обекта, бутон „Навигация“)")
 def test_project_has_site_description_and_coordinates_for_the_site_map():
-    for needle in ("latitude", "geo_lat", "site_lat", "access_description", "site_description"):
-        if any_file_contains(BE, needle, (".py",)):
-            return
-    raise AssertionError("no coordinates / site description fields")
+    # WP-12: ``location.lat`` / ``location.lng`` and ``access_notes`` on the object's card (Р184)
+    server = text(BE / "services" / "project_site.py")
+    screen = text(FE / "pages" / "portal" / "SiteMapPage.js")
+    for needle in ("access_notes", "lat", "lng", "navigation_url"):
+        assert needle in server, needle
+        assert needle in screen, needle
 
 
-@pytest.mark.xfail(strict=True, reason="BOT1-16 FLOW-037 / Р182: техникът и работникът още имат бутон „Моите пари“ (/tech/my-money) — върху rc90/int + WP-03; WP-01 не е в базата")
 def test_field_roles_have_no_money_button():
     page = text(FE / "pages" / "TechnicianDashboard.js")
     assert "/tech/my-money" not in page
@@ -120,18 +116,19 @@ def test_daily_report_has_the_investor_wish_button():
     assert any_file_contains(FE, "Желание", (".js", ".json"))
 
 
-@pytest.mark.xfail(strict=True, reason="BOT1-19 FLOW-014 / WP-02 + WP-10: няма PDF / експорт на дневния отчет")
 def test_daily_report_pdf_export_exists():
-    for name in ("AllReportsPage.js", "WorkReportReviewPage.js"):
-        if re.search(r"pdf|exportReport|window\.print", text(FE / "pages" / name), re.I):
-            return
-    assert re.search(r"daily-reports/.*/pdf|report.*pdf", text(BE / "routes" / "daily_reports.py"), re.I)
+    # glue-02: „PDF на деня“ in „Отчети“ → the print window of the browser
+    assert "<DayReportPdf" in text(FE / "pages" / "AllReportsPage.js")
+    assert "window.print()" in text(FE / "components" / "reports" / "DayReportPdf.js")
 
 
-@pytest.mark.xfail(strict=True, reason="BOT1-20 FLOW-014 / WP-02 + WP-10: няма предупреждение за рисково СМР (скрито, хидроизолация, дефект, доставка) без снимка")
 def test_risky_smr_without_photo_warns():
-    hay = text(BE / "services" / "labor_report_service.py") + text(BE / "routes" / "technician.py")
-    assert re.search(r"скрито СМР|risky|photo_required|без снимка", hay, re.I)
+    # glue-02: the phone warns before the send, the review list marks the line — the same words
+    words = lambda src: re.search(r"RISKY_WORDS = [^\n]*?([\[(])([^\])]+)[\])]", src).group(2)    # noqa: E731
+    phone, server = text(FE / "lib" / "portal" / "rules.js"), text(BE / "services" / "report_photos.py")
+    assert re.findall(r'"([^"]+)"', words(phone)) == re.findall(r'"([^"]+)"', words(server))
+    assert "needsPhoto(it)" in text(FE / "pages" / "portal" / "WorkRows.js")
+    assert "mark_missing_photos(" in text(BE / "routes" / "all_reports.py")
 
 
 # ═══════════════════════════════════════════════════════════════════ FLOW-013 / 019

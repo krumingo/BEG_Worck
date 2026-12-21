@@ -13,8 +13,9 @@ import { useAuth } from "@/contexts/AuthContext";
 import { availablePeople, createLaborWriter, dayHours, mySites, refusal, refusalCode, refusalText, sitePeople } from "@/lib/portal/api";
 import { usePortalNav } from "@/lib/portal/navigation";
 import { TEAM_REPORT_ROLES } from "@/lib/portal/registry";
-import { buildTeamCalls, emptyItem, fmtHours, over8People, personName } from "@/lib/portal/rules";
+import { buildTeamCalls, emptyItem, fmtHours, over8People, personName, todayStr } from "@/lib/portal/rules";
 import { useLoad } from "@/lib/portal/useLoad";
+import PausedField, { usePauseReason } from "./PausedField";
 import PortalLayout from "./PortalLayout";
 import { SitePicker } from "./pickers";
 import { BigButton, BottomSheet, Empty, FIELD, LoadState, Notice, Over8Sheet } from "./ui";
@@ -52,6 +53,7 @@ export default function TeamPage() {
   }, [sites.data, siteId]);
 
   const site = (sites.data || []).find((s) => s.project_id === siteId);
+  const pause = usePauseReason(sites.data, [siteId], todayStr());                       // Р203
   const known = people.data || [];
   const list = [...known, ...extra.filter((e) => !known.some((p) => p.worker_id === e.worker_id))]
     .filter((p) => p.worker_id !== user?.id);
@@ -63,7 +65,7 @@ export default function TeamPage() {
   };
   const chooseSite = ([id]) => {
     setPicking(false);
-    if (id !== siteId) { setSiteId(id); setExtra([]); resetWork(); }
+    if (id !== siteId) { setSiteId(id); setExtra([]); resetWork(); pause.clear(); }
   };
   const toggle = (id) => setChosen((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id]));
   const startWorks = () => { setProblem(null); setStep("works"); };
@@ -75,6 +77,7 @@ export default function TeamPage() {
       setProblem(built.worker ? `${built.worker}: ${text}` : text);
       return;
     }
+    if (!pause.ok) { setProblem(t("wp02.paused.need")); return; }
     setProblem(null); setPanel(false); setBusy(true);
     try {
       if (!confirmed) {
@@ -86,19 +89,21 @@ export default function TeamPage() {
         const mark = JSON.stringify(built.calls[i]);
         if (!sent.current.has(mark)) {
           // eslint-disable-next-line no-await-in-loop
-          await writer.current.teamReport({ ...built.calls[i], over8: confirmed }, i);
+          await writer.current.teamReport({ ...built.calls[i], over8: confirmed, pauseReason: pause.reason }, i);
           sent.current.add(mark);
         }
       }
       setOver8(null);
       toast.success(t("wp02.team.sent", { n: picked.length }));
-      resetWork();
+      resetWork(); pause.clear();
       people.reload();
     } catch (err) {
       const code = refusalCode(err);
       if (code === "OVER_8_CONFIRM_REQUIRED") {
         const d = refusal(err);
         setOver8([{ worker_id: d.worker_id, name: personName(list.find((p) => p.worker_id === d.worker_id) || {}), total: d.total_hours }]);
+      } else if (pause.refused(err)) {
+        setOver8(null); setProblem(t("wp02.paused.need"));
       } else {
         setOver8(null);
         setPanel(code === "PRESENCE_REQUIRED_ON_OBJECT");
@@ -169,9 +174,10 @@ export default function TeamPage() {
             ) : picked.map((p) => (
               <section key={p.worker_id} className="rounded-2xl border border-border bg-card p-3.5" data-testid={`own-${p.worker_id}`}>
                 <h2 className="mb-2 text-base font-bold text-foreground">{personName(p)}</h2>
-                <WorkRows projectId={siteId} siteName={site?.name} items={own(p.worker_id)} onChange={setOwn(p.worker_id)} photos={false} testId={`own-${p.worker_id}`} />
+                <WorkRows projectId={siteId} siteName={site?.name} items={own(p.worker_id)} onChange={setOwn(p.worker_id)} photos={site?.can_upload_photo !== false} testId={`own-${p.worker_id}`} />
               </section>
             ))}
+            <PausedField pause={pause} />
             {problem && <Notice tone="error" testId="team-problem">{problem}</Notice>}
             {panel && <BigButton tone="outline" onClick={() => go("/tech?panel=1")} data-testid="team-presence">{t("wp02.team.presence")}</BigButton>}
             <BigButton icon={Send} onClick={() => send(false)} busy={busy && !over8} disabled={!picked.length} data-testid="team-send">{t("wp02.send")}</BigButton>

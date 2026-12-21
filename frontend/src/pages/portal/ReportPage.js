@@ -16,6 +16,8 @@ import { usePortalNav } from "@/lib/portal/navigation";
 import { MANAGEMENT_ROLES, PORTAL, portalKind, REPORT_ROLES } from "@/lib/portal/registry";
 import { addDays, buildDayEntries, countsForDay, emptyItem, fmtHours, isOver8, lineStatus, r2, sumHours, todayStr } from "@/lib/portal/rules";
 import { useLoad } from "@/lib/portal/useLoad";
+import { MediaUploader } from "@/components/media";
+import PausedField, { usePauseReason } from "./PausedField";
 import PortalLayout from "./PortalLayout";
 import { SitePicker } from "./pickers";
 import { BigButton, BottomSheet, FIELD, HoursStepper, LoadState, Notice, Over8Sheet, ReasonSheet, ReportLine, Tile } from "./ui";
@@ -61,6 +63,8 @@ export default function ReportPage() {
   const sites = useMemo(() => state.data?.sites || [], [state.data]);
   const siteName = (id) => sites.find((s) => s.project_id === id)?.name || t("wp02.object");
   const already = sumHours((state.data?.lines || []).filter(countsForDay));
+  const pause = usePauseReason(sites, blocks.map((b) => b.project_id), date);        // Р203
+  const fixPause = usePauseReason([], [fixing?.project_id], date);
   const adding = r2(blocks.reduce((s, b) => s + sumHours(b.items), 0));
 
   const setSites = (ids) => {
@@ -75,20 +79,22 @@ export default function ReportPage() {
       setProblem(t(`wp02.problem.${built.problem}`, { site: built.project_id ? siteName(built.project_id) : "", activity: built.activity || "" }));
       return;
     }
+    if (!pause.ok) { setProblem(t("wp02.paused.need")); return; }
     setProblem(null);
     if (!confirmed && isOver8(already, built.total)) { setOver8(r2(already + built.total)); return; }
     if (date !== today && lateReason === null) { setOver8(null); setLate({ open: true, reason: "", over8: confirmed }); return; }
     setBusy(true);
     try {
       const res = await writer.current.dayReport({ date: date === today ? undefined : date, entries: built.entries,
-        over8: confirmed, late: lateReason !== null && !["Admin", "Owner"].includes(user?.role), reason: lateReason || undefined });
-      setBlocks([]);
+        over8: confirmed, late: lateReason !== null && !["Admin", "Owner"].includes(user?.role), reason: lateReason || undefined, pauseReason: pause.reason });
+      setBlocks([]); pause.clear();
       setOver8(null); setLate({ open: false, reason: "", over8: false }); setPresence(false);
       toast.success(t(res.late_request ? "wp02.report.sentLate" : "wp02.report.sent", { n: fmtHours(res.total_hours) }));
       state.reload();
     } catch (err) {
       const code = refusalCode(err);
       if (code === "OVER_8_CONFIRM_REQUIRED") { setLate((l) => ({ ...l, open: false })); setOver8(refusal(err).total_hours); }
+      else if (pause.refused(err)) { setOver8(null); setLate((l) => ({ ...l, open: false })); setProblem(t("wp02.paused.need")); }
       else {
         setOver8(null); setLate((l) => ({ ...l, open: false }));
         setPresence(code === "PRESENCE_REQUIRED_ON_OBJECT" && date === today ? { over8: confirmed } : false);
@@ -98,25 +104,28 @@ export default function ReportPage() {
   };
 
   const confirmPresence = async () => {
+    if (!pause.ok) { setProblem(t("wp02.paused.need")); return; }
     setBusy(true);
+    let waiting = false;
     // „already marked“ on one of the objects is no reason to stop — the report says the rest.
     for (const b of blocks) {
       // eslint-disable-next-line no-await-in-loop
-      try { await markPresent(b.project_id); } catch { /* the next send shows the server's reason */ }
+      try { waiting = (await markPresent(b.project_id, pause.reasonFor(b.project_id))).queued || waiting; } catch { /* the next send shows the server's reason */ }
     }
     const c = presence;
     setPresence(false);
+    if (waiting) { setBusy(false); setProblem(t("wp02.report.presenceQueued")); return; }
     await send({ confirmed: !!c?.over8 });
   };
 
   const saveFix = async () => {
     setBusy(true);
     try {
-      await correctLine(fixing.id, { activity: fixing.activity, hours: fixing.hours, notes: fixing.notes }, t("wp02.report.fixReason"));
-      setFixing(null);
+      await correctLine(fixing.id, { activity: fixing.activity, hours: fixing.hours, notes: fixing.notes }, t("wp02.report.fixReason"), fixPause.reason);
+      setFixing(null); fixPause.clear();
       toast.success(t("wp02.report.fixed"));
       state.reload();
-    } catch (err) { toast.error(refusalText(err, t)); } finally { setBusy(false); }
+    } catch (err) { if (!fixPause.refused(err)) toast.error(refusalText(err, t)); } finally { setBusy(false); }
   };
 
   return (
@@ -149,6 +158,7 @@ export default function ReportPage() {
                 onChange={(items) => setBlocks((cur) => cur.map((x) => (x.project_id === b.project_id ? { ...x, items } : x)))} />
             </section>
           ))}
+          {blocks.length > 0 && <PausedField pause={pause} />}
           {problem && <Notice tone="error" testId="report-problem">{problem}</Notice>}
           {presence && (
             <BigButton tone="outline" onClick={confirmPresence} busy={busy} data-testid="presence-confirm">{t("wp02.report.presence")}</BigButton>
@@ -168,11 +178,15 @@ export default function ReportPage() {
               <div className="space-y-2.5">
                 {state.data.lines.map((l) => (
                   <ReportLine key={l.id} line={l}>
+                    {l.source_type !== "old" && lineStatus(l) !== "rejected" && (
+                      <MediaUploader className="mt-3" contextType="dailyReport" contextId={l.id} category="during" multiple label={t("wp02.photo")}
+                        testId={`line-photo-${l.id}`} onUploaded={state.reload} />
+                    )}
                     {lineStatus(l) === "rejected" && (
                       <div className="mt-3 border-t border-border pt-3">
                         {state.data.reasons[l.id] ? <p className="mb-2 text-sm text-foreground" data-testid="reject-reason">↩ {state.data.reasons[l.id]}</p> : null}
                         <BigButton tone="outline" icon={Pencil} data-testid={`fix-${l.id}`}
-                          onClick={() => setFixing({ id: l.id, activity: l.smr_type || "", hours: Number(l.hours) || 0, notes: l.notes || "" })}>{t("wp02.report.fix")}</BigButton>
+                          onClick={() => setFixing({ id: l.id, project_id: l.project_id, activity: l.smr_type || "", hours: Number(l.hours) || 0, notes: l.notes || "" })}>{t("wp02.report.fix")}</BigButton>
                       </div>
                     )}
                   </ReportLine>
@@ -195,7 +209,8 @@ export default function ReportPage() {
             <input className={FIELD} value={fixing.activity} aria-label={t("wp02.activity.title")} onChange={(e) => setFixing({ ...fixing, activity: e.target.value })} data-testid="fix-activity" />
             <HoursStepper value={fixing.hours} onChange={(hours) => setFixing({ ...fixing, hours })} testId="fix-hours" />
             <input className={FIELD} value={fixing.notes} placeholder={t("wp02.note")} aria-label={t("wp02.note")} onChange={(e) => setFixing({ ...fixing, notes: e.target.value })} />
-            <BigButton onClick={saveFix} busy={busy} disabled={!fixing.activity.trim() || !(fixing.hours > 0)} data-testid="fix-send">{t("wp02.report.fixSend")}</BigButton>
+            <PausedField pause={fixPause} testId="fix-paused" />
+            <BigButton onClick={saveFix} busy={busy} disabled={!fixing.activity.trim() || !(fixing.hours > 0) || !fixPause.ok} data-testid="fix-send">{t("wp02.report.fixSend")}</BigButton>
           </div>
         )}
       </BottomSheet>

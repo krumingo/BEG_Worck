@@ -3,14 +3,14 @@
  * No start button and no timer (Р189); no money for any role (Р182) — the company money
  * screens stay in the office menu.
  */
-import { Wrench } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useTranslation } from "react-i18next";
-import { myHours, pendingCustody, personnelToday, reportLines } from "@/lib/portal/api";
+import { myHours, newAlarms, pendingCustody, personnelToday, reportLines } from "@/lib/portal/api";
 import { usePortalNav } from "@/lib/portal/navigation";
 import { APPROVER_ROLES, portalKind, tilesFor } from "@/lib/portal/registry";
 import { addDays, dayLabel, fmtHours, groupForCheck, groupPeople, todayStr } from "@/lib/portal/rules";
 import { useLoad } from "@/lib/portal/useLoad";
+import HomeHandovers from "./HomeHandovers";
 import PortalLayout from "./PortalLayout";
 import { StatusPill, Tile } from "./ui";
 
@@ -21,19 +21,20 @@ async function loadHome(role) {
   const today = todayStr();
   const kind = portalKind(role);
   if (kind === "manager") {
-    const [waiting, people] = await Promise.all([
+    const [waiting, people, alarms] = await Promise.all([
       APPROVER_ROLES.includes(role)
         ? reportLines({ report_status: "Submitted", date_from: addDays(today, -60), date_to: today }).catch(() => null) : null,
       personnelToday().catch(() => null),
+      newAlarms().catch(() => null),
     ]);
     const g = people ? groupPeople(people.personnel) : null;
-    return { waiting: waiting ? groupForCheck(waiting.items).length : null, noReport: g ? g.noReport.length : null };
+    return { waiting: waiting ? groupForCheck(waiting.items).length : null, noReport: g ? g.noReport.length : null, alarms };
   }
   const [mine, custody] = await Promise.all([
     myHours(today, today).catch(() => null),
     pendingCustody().catch(() => []),
   ]);
-  return { mine, custody: custody.length };
+  return { mine, custody };
 }
 
 function MyDay({ mine }) {
@@ -60,21 +61,18 @@ export default function TodayPage() {
   const kind = portalKind(role);
   const state = useLoad(() => loadHome(role), [role]);
   const d = state.data || {};
-  const badges = { check: d.waiting, people: d.noReport };
+  const badges = { check: d.waiting, people: d.noReport, alarms: d.alarms };
+  // „Проблем“ (WP-16): reports a problem; with new alarms the manager opens them first
+  const open = (tile) => go(tile.badge === "alarms" && d.alarms > 0 ? "/alarms" : tile.to);
   return (
     <PortalLayout home title={t(kind === "manager" ? "wp02.screen.board" : "wp02.screen.home")} onReload={state.reload} loading={state.loading} testId="portal-home">
       <p className="-mt-3 mb-4 text-sm text-muted-foreground">{user?.first_name} · {dayLabel(todayStr(), i18n?.language)}</p>
       {kind !== "manager" && d.mine && <MyDay mine={d.mine} />}
-      {d.custody > 0 && (
-        <button type="button" onClick={() => go("/tech?panel=1")} data-testid="home-custody"
-          className="mb-4 flex min-h-[52px] w-full items-center gap-3 rounded-2xl border border-amber-500/50 bg-amber-500/10 px-4 text-left text-sm font-semibold text-foreground active:scale-[0.99]">
-          <Wrench className="h-5 w-5 shrink-0 text-amber-500" aria-hidden />{t("wp02.home.custody", { n: d.custody })}
-        </button>
-      )}
+      <HomeHandovers records={d.custody} onOpen={() => go("/tech/tools")} onChanged={state.reload} />
       <div className="grid grid-cols-2 gap-3" data-testid="portal-tiles">
         {tilesFor(role).map((tile) => (
           <Tile key={tile.to} icon={tile.icon} label={t(tile.labelKey)} tone={tile.tone} wide={tile.wide}
-            badge={tile.badge ? badges[tile.badge] : null} onClick={() => go(tile.to)} testId={tileTestId(tile.to)} />
+            badge={tile.badge ? badges[tile.badge] : null} onClick={() => open(tile)} testId={tileTestId(tile.to)} />
         ))}
       </div>
     </PortalLayout>

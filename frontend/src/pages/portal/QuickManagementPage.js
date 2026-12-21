@@ -9,8 +9,9 @@ import { useTranslation } from "react-i18next";
 import { useAuth } from "@/contexts/AuthContext";
 import { createLaborWriter, mySites, refusal, refusalCode, refusalText } from "@/lib/portal/api";
 import { MANAGEMENT_ROLES } from "@/lib/portal/registry";
-import { fmtHours, r2 } from "@/lib/portal/rules";
+import { fmtHours, r2, todayStr } from "@/lib/portal/rules";
 import { useLoad } from "@/lib/portal/useLoad";
+import PausedField, { usePauseReason } from "./PausedField";
 import PortalLayout from "./PortalLayout";
 import { SiteTiles } from "./pickers";
 import { BigButton, HoursStepper, LoadState, Notice, Over8Sheet } from "./ui";
@@ -28,6 +29,7 @@ export default function QuickManagementPage() {
   const writer = useRef(null);
   if (!writer.current) writer.current = createLaborWriter();
   const ids = Object.keys(hours);
+  const pause = usePauseReason(state.data, ids, todayStr());                            // Р203
   const total = r2(ids.reduce((s, id) => s + hours[id], 0));
   const name = (id) => (state.data || []).find((s) => s.project_id === id)?.name || "";
   const tap = (s) => {
@@ -38,14 +40,16 @@ export default function QuickManagementPage() {
     });
   };
   const send = async (confirmed = false) => {
+    if (!pause.ok) { setProblem(t("wp02.paused.need")); return; }
     setBusy(true); setProblem(null);
     try {
-      const res = await writer.current.quickManagement({ items: ids.map((id) => ({ project_id: id, hours: hours[id] })), over8: confirmed });
-      setHours({}); setOver8(null);
+      const res = await writer.current.quickManagement({ items: ids.map((id) => ({ project_id: id, hours: hours[id] })), over8: confirmed, pauseReason: pause.reason });
+      setHours({}); setOver8(null); pause.clear();
       setDone({ checked: res.r190_self_approved === true, total: res.total_hours });
       toast.success(t("wp02.management.saved"));
     } catch (err) {
       if (refusalCode(err) === "OVER_8_CONFIRM_REQUIRED") setOver8(refusal(err).total_hours);
+      else if (pause.refused(err)) { setOver8(null); setProblem(t("wp02.paused.need")); }
       else { setOver8(null); setProblem(refusalText(err, t)); }
     } finally { setBusy(false); }
   };
@@ -64,6 +68,7 @@ export default function QuickManagementPage() {
                 <HoursStepper value={hours[id]} label={name(id)} onChange={(v) => setHours((h) => ({ ...h, [id]: v }))} testId={`mgmt-hours-${id}`} />
               </div>
             ))}
+            <PausedField pause={pause} />
             {problem && <Notice tone="error" testId="management-problem">{problem}</Notice>}
             <BigButton icon={Zap} busy={busy && over8 === null} disabled={ids.some((id) => !(hours[id] > 0))} onClick={() => send(false)} data-testid="management-send">
               {t("wp02.management.save", { n: fmtHours(total) })}

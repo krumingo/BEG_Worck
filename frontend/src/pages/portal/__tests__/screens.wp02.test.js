@@ -62,7 +62,26 @@ describe("home", () => {
     as("Worker"); answers["/assets/custody/my-pending"] = { items: [{ id: 1 }, { id: 2 }] };
     render(<TodayPage />);
     fireEvent.click(await screen.findByText("Чака да приемеш инструменти: 2"));
-    expect(mockNavigate).toHaveBeenCalledWith("/tech?panel=1", { state: { from: "/portal" } });
+    expect(mockNavigate).toHaveBeenCalledWith("/tech/tools", { state: { from: "/portal" } });
+  });
+  test("„Прието“ of a handover works on the home screen itself (WP-11)", async () => {
+    as("Technician"); answers["/assets/custody/my-pending"] = { items: [{ id: "c1", unit_name: "Къртач", given_by_name: "Човек 1" }] };
+    mockPost.mockResolvedValue({ data: {} });
+    render(<TodayPage />);
+    await screen.findByTestId("pending-c1");
+    await tap("accept");
+    expect(mockPost).toHaveBeenCalledWith("/assets/custody/c1/accept", {});
+  });
+  test("„Проблем“: a new alarm is counted and opens the alarms; without one the card reports a problem", async () => {
+    as("SiteManager"); answers["/alarms/count"] = { total: 2 };
+    const { unmount } = render(<TodayPage />);
+    expect((await screen.findByTestId("tile-portal-problem-badge")).textContent).toBe("2");
+    fireEvent.click(screen.getByTestId("tile-portal-problem"));
+    expect(mockNavigate).toHaveBeenLastCalledWith("/alarms", { state: { from: "/portal" } });
+    unmount(); answers["/alarms/count"] = { total: 0 };
+    render(<TodayPage />);
+    fireEvent.click(await screen.findByTestId("tile-portal-problem"));
+    expect(mockNavigate).toHaveBeenLastCalledWith("/portal/problem", { state: { from: "/portal" } });
   });
   test("the manager has the board with „Проверка“", async () => {
     as("Owner");
@@ -83,6 +102,8 @@ describe("object card (Р184)", () => {
     expect(screen.queryByTestId("site-contact")).toBeNull();
     expect(screen.queryByTestId("site-team")).toBeNull();
     expect(mockGet.mock.calls.map((c) => c[0])).toEqual(["/projects/A/site-card"]);
+    await tap("site-problem");
+    expect(mockNavigate.mock.calls.pop()[0]).toBe("/portal/problem?project_id=A");
     await tap("site-report");
     expect(mockNavigate.mock.calls[0][0]).toBe("/portal/report?project_id=A");
   });
@@ -125,6 +146,12 @@ describe("„Проверка“", () => {
     fireEvent.click(await screen.findByTestId("approve-normal"));
     await waitFor(() => expect(mockPost).toHaveBeenCalledTimes(2));
     expect(mockPost.mock.calls.map((c) => c[0]).sort()).toEqual(["/daily-reports/n1/approve", "/daily-reports/n2/approve"]);
+  });
+  test("the reviewer sees risky work without a photo and why there was work on a paused object", async () => {
+    as("Owner"); answers["/all-reports"] = page([{ ...queue[0], photo_missing: true, project_paused: true, pause_reason: "авария" }]);
+    render(<CheckPage />);
+    expect((await screen.findByTestId("no-photo-pill")).textContent).toBe("без снимка");
+    expect(screen.getByTestId("paused-pill").textContent).toBe("временно спрян: авария");
   });
   test("↩ needs a reason and sends it", async () => {
     as("Owner"); answers["/all-reports"] = page([queue[0]]); mockPost.mockResolvedValue({ data: {} });

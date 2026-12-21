@@ -1,9 +1,9 @@
 // RC90 WP-02 — the works of one object (or one person): activity, hours, note, photos.
 import { useState } from "react";
-import { MessageSquarePlus, Plus, Trash2 } from "lucide-react";
+import { Camera, MessageSquarePlus, Plus, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { MediaUploader } from "@/components/media";
-import { emptyItem } from "@/lib/portal/rules";
+import { emptyItem, needsPhoto } from "@/lib/portal/rules";
 import { ActivityPicker } from "./pickers";
 import { FIELD, HoursStepper } from "./ui";
 
@@ -43,6 +43,11 @@ export default function WorkRows({ projectId, siteName, items, onChange, photos 
           </div>
           {(noteOpen[i] || it.notes) && (
             <input className={`${FIELD} mt-2`} value={it.notes} onChange={(e) => set(i, { notes: e.target.value })} placeholder={t("wp02.note")} aria-label={t("wp02.note")} data-testid={`${testId}-${i}-note`} />
+          )}
+          {needsPhoto(it) && (
+            <p className="mt-2 flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-foreground" role="status" data-testid={`${testId}-${i}-risky`}>
+              <Camera className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" aria-hidden />{t("wp02.risky.warn")}
+            </p>
           )}
           {photos && it.activity && projectId && (
             <div className="mt-2">

@@ -54,7 +54,8 @@
       "delivery": "Deliveries",
       "receipts": "Purchases",
       "accountable": "Accountable",
-      "receiptChecks": "Check purchases"
+      "receiptChecks": "Check purchases",
+      "car": "The car"
     },
     "home": {
       "today": "Reported today",
@@ -119,7 +120,8 @@
       "fixSend": "Send again",
       "fixed": "The corrected report was sent for review",
       "fixReason": "Corrected after return",
-      "presence": "I was on site — mark it and send"
+      "presence": "I was on site — mark it and send",
+      "presenceQueued": "No connection — the presence is kept on the phone. Send the report when you are online."
     },
     "late": {
       "title": "Report for yesterday",
@@ -218,6 +220,36 @@
     "custody": {
       "decline": "Refuse the tool?",
       "confirm": "Refuse"
+    },
+    "paused": {
+      "badge": "paused",
+      "label": "Reason (required)",
+      "need": "The site is temporarily paused. Write the reason and send again.",
+      "noReason": "paused — no reason, to be checked"
+    },
+    "risky": {
+      "warn": "Take a photo before you send — later this work will not be visible.",
+      "badge": "no photo"
+    },
+    "pdf": {
+      "title": "Daily report",
+      "open": "PDF of the day",
+      "summary": "People: {{people}} · Hours: {{hours}}",
+      "partial": "There are too many lines for this day and not all are loaded — no PDF is made.",
+      "photosFailed": "The photos did not load. The PDF will be without them.",
+      "pick": "Photos in the PDF: {{n}} of {{all}} (tap to leave one out)",
+      "print": "Print / save as PDF",
+      "wait": "The photos are still loading. Press again in a moment.",
+      "byActivity": "By activity",
+      "photos": "Photos",
+      "withPhoto": "with a photo",
+      "col": {
+        "person": "Person",
+        "activity": "Activity",
+        "hours": "Hours",
+        "note": "Note",
+        "status": "Status"
+      }
     }
   }
 }

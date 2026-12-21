@@ -6,6 +6,7 @@
 import API from "@/lib/api";
 import { createIdempotencyHolder, idempotencyHeaders } from "@/lib/idempotency";
 import { laborConflictText, laborConflict } from "@/lib/laborConflict";
+import { sendOrQueue } from "@/lib/offline";
 
 const get = async (url, params) => (await API.get(url, params ? { params } : undefined)).data;
 
@@ -23,6 +24,7 @@ export const dayHours = async (ids, date) => {
 };
 export const myHours = (from, to) => get("/my-hours-summary", { date_from: from, date_to: to });
 export const pendingCustody = async () => (await get("/assets/custody/my-pending")).items || [];
+export const newAlarms = async () => (await get("/alarms/count")).total;
 export const personnelToday = () => get("/dashboard/personnel-today");
 export const dayReport = (lineId) => get(`/daily-reports/${encodeURIComponent(lineId)}`);
 
@@ -71,13 +73,14 @@ export function createLaborWriter() {
   };
   return {
     // `date` is left out for today: the server decides which day it is.
-    dayReport: ({ date, entries, over8 = false, late = false, reason }) =>
-      send("/labor/day-report", { ...slim({ date, reason }), entries, over_8_confirmed: over8, late_request: late }),
-    teamReport: ({ date, project_id, workers, over8 = false, late = false, reason }, slot = 0) =>
-      send("/labor/team-report", { ...slim({ date, reason }), project_id, workers, over_8_confirmed: over8, late_request: late },
+    // `pauseReason` (Р203) — why there is work on a temporarily paused object.
+    dayReport: ({ date, entries, over8 = false, late = false, reason, pauseReason }) =>
+      send("/labor/day-report", { ...slim({ date, reason, pause_reason: pauseReason }), entries, over_8_confirmed: over8, late_request: late }),
+    teamReport: ({ date, project_id, workers, over8 = false, late = false, reason, pauseReason }, slot = 0) =>
+      send("/labor/team-report", { ...slim({ date, reason, pause_reason: pauseReason }), project_id, workers, over_8_confirmed: over8, late_request: late },
         `team-${slot}`),
-    quickManagement: ({ items, over8 = false }) =>
-      send("/labor/quick-management", { items, over_8_confirmed: over8 }),
+    quickManagement: ({ items, over8 = false, pauseReason }) =>
+      send("/labor/quick-management", { ...slim({ pause_reason: pauseReason }), items, over_8_confirmed: over8 }),
   };
 }
 
@@ -85,14 +88,15 @@ export function createLaborWriter() {
  * Correct a returned line (FLOW-014 „Коригиран“): the day is sent as it is with the one row
  * changed, then submitted again. Approved rows go back unchanged (the server locks them).
  */
-export async function correctLine(lineId, { activity, hours, notes }, reason) {
+export async function correctLine(lineId, { activity, hours, notes }, reason, pauseReason) {
   const day = await dayReport(lineId);
   const rows = (day.day_entries || []).map((e) => {
     const id = e.line_id || e.id;
     if (id !== lineId) return { ...e, line_id: id };
     return { ...e, line_id: id, smr_id: null, extra_work_id: null, work_description: activity, hours_worked: hours, note: notes || "" };
   });
-  await API.put(`/daily-reports/${encodeURIComponent(lineId)}`, { day_status: "WORKING", day_entries: rows, notes: day.notes || reason || null });
+  await API.put(`/daily-reports/${encodeURIComponent(lineId)}`, { day_status: "WORKING", day_entries: rows, notes: day.notes || reason || null,
+    ...slim({ pause_reason: pauseReason }) });
   return (await API.post(`/daily-reports/${encodeURIComponent(lineId)}/submit`)).data;
 }
 
@@ -100,8 +104,15 @@ export const approveLine = (id) => API.post(`/daily-reports/${encodeURIComponent
 export const rejectLine = (id, reason) => API.post(`/daily-reports/${encodeURIComponent(id)}/reject`, { reason });
 export const confirmLate = (id, reason) => API.post(`/labor/lines/${encodeURIComponent(id)}/confirm-late`, { reason });
 export const rejectLate = (id, reason) => API.post(`/labor/lines/${encodeURIComponent(id)}/reject-late`, { reason });
-export const markPresent = (projectId) =>
-  API.post("/attendance/mark", { project_id: projectId, status: "Present", note: "", source: "Web" });
+/**
+ * My presence on an object. Without a connection (and the offline queue on) it waits on the
+ * phone, with the reason of a paused object inside (Р203). → { queued, response? }
+ */
+export const markPresent = (projectId, pauseReason) => {
+  const body = { project_id: projectId, status: "Present", note: "", ...slim({ pause_reason: pauseReason }) };
+  return sendOrQueue({ opType: "attendance.mark", projectId, payload: body,
+    send: () => API.post("/attendance/mark", { ...body, source: "Web" }) });
+};
 
 // ── refusals ───────────────────────────────────────────────────────────────────────────
 export function refusal(err) {

@@ -292,6 +292,19 @@ describe("Шофьор: Днес и Свободни (Р189, Р190, Р192)", () 
     expect(screen.getByTestId("soon-car")).toHaveTextContent("още не е готово");
     await tap("tile-trip");
     expect(mockNavigate).toHaveBeenCalledWith("/portal/trip");
+    // glue-02: this is the driver's home — tools, receipts, own money, absence and projects are cards too
+    for (const id of ["tech-tools", "my-day", "portal-receipts", "portal-money", "portal-projects"]) expect(screen.getByTestId(`tile-more-${id}`)).toBeInTheDocument();
+    expect(screen.queryByTestId("tile-more-portal-hours")).toBeNull();          // one card for the hours
+    await tap("tile-more-tech-tools");
+    expect(mockNavigate).toHaveBeenLastCalledWith("/tech/tools", { state: { from: "/portal/driver" } });
+  });
+
+  test("a tool handed to the driver waits on his home screen (WP-11)", async () => {
+    routes["/deliveries/my"] = my(null);
+    routes["/deliveries/pool"] = pool;
+    routes["/assets/custody/my-pending"] = { items: [{ id: "c1", unit_name: "Къртач", given_by_name: "Човек 1" }] };
+    await open(<DriverTodayScreen />, DRIVER, "tile-trip");
+    expect(screen.getByTestId("pending-c1")).toBeInTheDocument();
   });
 
   test("✋ one article, the whole request, and a line somebody took meanwhile", async () => {
