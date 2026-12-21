@@ -158,9 +158,10 @@ def test_12_screen_for_accountable_money_exists():
 def test_13_screen_for_payment_approvals_exists():
     """WP-14 / FLOW-034: екран «Одобрения на плащания» — вторият човек (Р118) одобрява от екран.
     Днес /payment-approvals не се вика от нито един екран; 202 от ведомостта само показва
-    съобщение «чака втори човек»."""
+    съобщение «чака втори човек». (rc90/fix-04: «Аванси» чете списъка, но не одобрява —
+    търси се екран, който вика …/approve.)"""
     hits = [f for f in FE.rglob("*.js") if "__tests__" not in str(f)
-            and "payment-approvals" in _read(f)]
+            and re.search(r"payment-approvals/[^\n]*approve", _read(f))]
     assert hits
 
 
