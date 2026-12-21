@@ -1262,6 +1262,13 @@ async def invoice_act(database, *, user: Dict[str, Any], act_id: str, key: Keyed
             notes += "; аванс за приспадане %.2f (през „Приспадни аванс“)" % layers["advance_offset"]
         if layers["retention"]:
             notes += "; задържане %.2f до %s" % (layers["retention"], act.get("retention_due_date") or "—")
+        if layers["other_deductions"]:
+            # BOT4-16 (FLOW-004 §Аванси): the other deductions travel with the invoice too
+            notes += "; други удръжки %.2f" % layers["other_deductions"]
+            if layers["other_deductions_note"]:
+                notes += " (%s)" % layers["other_deductions_note"]
+        if layers["advance_offset"] or layers["retention"] or layers["other_deductions"]:
+            notes += "; нето за плащане без ДДС %.2f" % layers["net"]
         invoice = {
             "id": invoice_id, "org_id": user["org_id"], "direction": "Issued", "kind": "Invoice",
             "invoice_no": number, "status": "Draft", "project_id": act["project_id"],

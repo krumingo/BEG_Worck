@@ -90,7 +90,6 @@ def test_02_reversal_cancels_the_layers_too(monkeypatch):
 
 
 @real
-@pytest.mark.xfail(strict=True, reason="BOT4-16")
 def test_03_invoice_from_act_keeps_the_other_deductions(monkeypatch):
     async def sc(c, op):
         act = await accepted_act(c, 40, other_deductions=40, other_deductions_note="ток и вода")
