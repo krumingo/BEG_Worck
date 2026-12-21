@@ -76,8 +76,12 @@
       "roles": ["Admin", "Owner", "Accountant"]
     },
     "finance_read": {
-      "backend": "app.permissions.money_write.FINANCE_WRITE_ROLES via require_finance_read (sales history, sales margins, worker hourly rates) and app.routes.finance.get_settings (invoice settings)",
+      "backend": "app.permissions.money_write.FINANCE_WRITE_ROLES via require_finance_read (sales history, sales margins, worker hourly rates) and app.routes.finance.get_settings (invoice settings); RC90 fix-04b: the payslip screens (GET /my-payslips) answer 403 to every other role",
       "roles": ["Admin", "Owner", "Accountant"]
+    },
+    "admin_screens": {
+      "backend": "RC90 BOT5-09: not a server rule - ADMIN_ROLES of frontend/src/App.js (RoleLanding on \"/\", AdminRoute on \"/settings\"), which sends every other role to /tech",
+      "roles": ["Admin", "Owner", "SiteManager", "Accountant"]
     }
   },
   "nav_paths": {
@@ -87,6 +91,9 @@
     "/historical-offers": "historical_offers",
     "/site-attendance": "site_manager_screens",
     "/review-reports": "site_manager_screens",
-    "/sales": "finance_read"
+    "/sales": "finance_read",
+    "/": "admin_screens",
+    "/settings": "admin_screens",
+    "/my-payslips": "finance_read"
   }
 }

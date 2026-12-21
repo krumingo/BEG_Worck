@@ -16,7 +16,11 @@ less. Actions not yet needed by a migrated route are simply not listed here;
 they are added as routes are migrated (see permission_inventory).
 
 IMPORTANT (guardrail G6): do not widen LEGACY_TECHNICIAN / LEGACY_VIEWER "by
-meaning". Their action sets mirror the actual checks in the current code:
+meaning" — only by a FLOW or a decision that names the role. Their action sets mirror
+the actual checks in the current code, plus the two field rights below:
+  - RC90 fix-01: Technician and Driver may propose a Master Data record (FLOW-032
+    "Права": the field user proposes, the office approves) and report a problem from
+    the site (Р190). No money, no approval, no read of the queue (Р182).
   - Technician: grouped with Worker/Warehousekeeper for asset intake submit
     (routes/assets_intake_pending.py); project access is membership-based, not
     role-based; NOT an approver; cannot create users.
@@ -303,6 +307,20 @@ R126_OFFICE_ACTIONS: Set[str] = {
 }
 ACTIONS |= R126_OFFICE_ACTIONS
 
+# RC90 fix-01 — rights the packages asked for and the canon names a role for. The routes
+# (WP-15, WP-16) still decide with their own role checks; what was asked for and NOT added,
+# and why, is in docs/ops/RC90_FIX01_NOTES.md.
+#   field_problem.create — „Проблем“ from the phone: Р190 (3) names the board of the
+#       worker, of the technician and of the driver; FLOW-037 §3.1/§8 the site manager,
+#       §3.4 the worker.
+#   audit.event.read — the audit screen: FLOW-040 §11 (role → view). HOW MUCH a role sees
+#       (level, projects, masked amounts, no pay for the administrator) is not a catalog
+#       answer; app/services/audit_view.py filters. A worker / driver sees only his own
+#       events (L0, "няма достъп до общия audit") and gets no right here.
+FIELD_PROBLEM_CREATE = "field_problem.create"
+AUDIT_EVENT_READ = "audit.event.read"
+ACTIONS |= {FIELD_PROBLEM_CREATE, AUDIT_EVENT_READ}
+
 # SEC-01-C01 (R16, Krum 06.11.2026): labor entries and material waste. Owner/Admin/
 # Accountant everywhere (company scope, above); SiteManager and Technician ONLY on the
 # projects they are members of — granted on the project-scope assignment that mirrors
@@ -379,7 +397,9 @@ CANONICAL_ROLES: Dict[str, dict] = {
                                                                       "warehouse.read_stock",
                                                                       "warehouse.read_history",
                                                                       # SEC-02 (R20, D9): the employee file, no money
-                                                                      *SEC02_SITE_MANAGER_COMPANY_ACTIONS}},
+                                                                      *SEC02_SITE_MANAGER_COMPANY_ACTIONS,
+                                                                      # RC90 fix-01: FLOW-037 §8; FLOW-040 §11 (L1)
+                                                                      FIELD_PROBLEM_CREATE, AUDIT_EVENT_READ}},
     "project_manager": {"label_bg": "Проектен мениджър",      "actions": {"user.read", "asset_intake.submit",
                                                                       "master_data.pending.propose",
                                                                       "master_data.pending.read",
@@ -398,7 +418,8 @@ CANONICAL_ROLES: Dict[str, dict] = {
                                                                       "warehouse.revision_adjustment",
                                                                       "warehouse.read_stock",
                                                                       "warehouse.read_history",
-                                                                      "warehouse.migration.readiness"}},
+                                                                      "warehouse.migration.readiness",
+                                                                      AUDIT_EVENT_READ}},   # RC90 fix-01: FLOW-040 §11 (L1)
     "accountant":      {"label_bg": "Счетоводство",           "actions": {"user.read",
                                                                       "master_data.pending.read",
                                                                       "master_data.entity.read",
@@ -430,7 +451,8 @@ CANONICAL_ROLES: Dict[str, dict] = {
                                                                       *SUBCONTRACTOR_ADVANCE_REVERSE_ACTIONS,
                                                                       *PAYMENT_APPROVAL_ACTIONS,
                                                                       # FIX-WH-02 (Р126): the office inbox
-                                                                      *R126_OFFICE_ACTIONS}},
+                                                                      *R126_OFFICE_ACTIONS,
+                                                                      AUDIT_EVENT_READ}},   # RC90 fix-01: FLOW-040 §11 (L2)
     "warehouse":       {"label_bg": "Склад",                  "actions": {"asset_intake.submit",
                                                                       "master_data.pending.propose",
                                                                       "master_data.entity.read",
@@ -450,7 +472,8 @@ CANONICAL_ROLES: Dict[str, dict] = {
                                                                       "warehouse.quarantine_release",
                                                                       "warehouse.read_stock",
                                                                       "warehouse.read_central_stock",
-                                                                      "warehouse.read_history"}},
+                                                                      "warehouse.read_history",
+                                                                      AUDIT_EVENT_READ}},   # RC90 fix-01: FLOW-040 §11 (L1)
     "procurement":     {"label_bg": "Снабдител",              "actions": {"asset_intake.submit",
                                                                       "master_data.pending.propose",
                                                                       "master_data.entity.read",
@@ -470,8 +493,11 @@ CANONICAL_ROLES: Dict[str, dict] = {
                                                                       "master_data.entity.read",
                                                                       "master_data.migration.map"}},
     "worker":          {"label_bg": "Работник",               "actions": {"asset_intake.submit",
-                                                                      "master_data.pending.propose"}},
-    "driver":          {"label_bg": "Шофьор",                 "actions": set()},
+                                                                      "master_data.pending.propose",
+                                                                      FIELD_PROBLEM_CREATE}},   # RC90 fix-01: Р190
+    # RC90 fix-01: FLOW-032 "Права" (the field proposes) and Р190. Nothing else: no money.
+    "driver":          {"label_bg": "Шофьор",                 "actions": {"master_data.pending.propose",
+                                                                      FIELD_PROBLEM_CREATE}},
     # AI gets no blanket actions; it acts <= the delegating human (FLOW-002).
     "ai_service":      {"label_bg": "AI service role",        "actions": set()},
 }
@@ -485,8 +511,7 @@ CANONICAL_ROLES: Dict[str, dict] = {
 #                 an active, in-date project_team row;
 #   member      — only an active, in-date project_team row on that project.
 # The legacy Technician is entitled ONLY through membership (like
-# PROJECT_MEMBER_ACTIONS): its company-wide action set stays exactly
-# {"asset_intake.submit"} (W0-02 invariant). Every role not listed → 403.
+# PROJECT_MEMBER_ACTIONS): its company-wide action set never holds it (W0-02 invariant). Every role not listed → 403.
 PROJECT_WRITEOFF_ACTION = "warehouse.project_writeoff"
 PROJECT_WRITEOFF_RULE: Dict[str, str] = {
     "owner": "everywhere",
@@ -549,7 +574,9 @@ LEGACY_ROLES: Dict[str, dict] = {
         "scheduled_for_removal": True,
         # Current code: may submit asset intake (grouped with Worker/Warehousekeeper).
         # NOT an approver, cannot create users. Project access stays membership-based.
-        "actions": {"asset_intake.submit"},
+        # RC90 fix-01: + propose a Master Data record (FLOW-032 "Права"), + report a
+        # problem from the site (Р190).
+        "actions": {"asset_intake.submit", "master_data.pending.propose", FIELD_PROBLEM_CREATE},
     },
     "LEGACY_VIEWER": {
         "label_bg": "(legacy) Viewer",
@@ -600,7 +627,7 @@ LEGACY_ROLE_MAP: Dict[str, str] = {
 # "warehouse.write_command" is the coarse route gate of POST /warehouse/canonical/movements; the
 # per-action gate inside the service still refuses every other command.
 # Behind RC90_FIELD_WAREHOUSE_RIGHTS (off by default): off, the catalog is byte-for-byte
-# what it was (the W0-02 invariant "LEGACY_TECHNICIAN == {asset_intake.submit}" and the
+# what it was (the W0-02 invariant "LEGACY_TECHNICIAN holds no warehouse action" and the
 # Р28 matrix hold); on (the RC90 test stack), role_actions() adds the grants below.
 # PERMISSION_MATRIX stays the static, flag-off matrix. The frontend copy is the
 # "field_warehouse_grants" block of frontend/src/lib/warehouseCanonicalAccess.json, and

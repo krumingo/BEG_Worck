@@ -186,9 +186,11 @@ class TestCatalog:
         assert set(LEGACY_ROLES) == {"LEGACY_TECHNICIAN", "LEGACY_VIEWER"}
 
     def test_legacy_technician_reproduces_exact(self):
-        # Technician today: may submit asset intake; nothing more.
+        # Technician today: may submit asset intake; RC90 fix-01 adds the two field rights
+        # the canon names (FLOW-032 "Права": propose; Р190: report a problem). Nothing more.
         acts = role_actions("LEGACY_TECHNICIAN")
-        assert acts == {"asset_intake.submit"}
+        assert acts == {"asset_intake.submit", "master_data.pending.propose",
+                        "field_problem.create"}
         assert "asset_intake.approve" not in acts
         assert "user.create" not in acts
 

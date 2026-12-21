@@ -101,7 +101,6 @@ def test_project_has_site_description_and_coordinates_for_the_site_map():
     raise AssertionError("no coordinates / site description fields")
 
 
-@pytest.mark.xfail(strict=True, reason="BOT1-16 FLOW-037 / Р182: техникът и работникът още имат бутон „Моите пари“ (/tech/my-money) — върху rc90/int + WP-03; WP-01 не е в базата")
 def test_field_roles_have_no_money_button():
     page = text(FE / "pages" / "TechnicianDashboard.js")
     assert "/tech/my-money" not in page

@@ -145,6 +145,20 @@ async def _response(ctx, result) -> "MovementCommandResponse":
         replay=result.replay, envelope=envelope)
 
 
+def refuse_price_on_site_receipt(body: MovementCommandBody) -> None:
+    """RC90 BOT2-10 (Р128, Р130, Р133) — a delivery received on the site carries a quantity,
+    never a price typed by whoever receives it. The price comes from a document: the
+    invoice line the command names (the service copies it) or the line the office links
+    later. Refused before the service, so the answer never tells the line's price to a
+    role that sees no money (Р182). A zero is the same as no price."""
+    if body.action == CanonicalAction.RECEIVE_FROM_SUPPLIER_TO_PROJECT.value \
+            and Decimal(body.unit_value or "0") != 0:
+        raise HTTPException(status_code=422, detail={
+            "error_code": "SITE_RECEIPT_QUANTITY_ONLY",
+            "message": "На обекта се приема само количество. Цената идва от фактурата в офиса.",
+            "context": {"action": body.action, "field": "unit_value"}})
+
+
 def _tenant_for(user: dict) -> TenantData:
     return TenantData.for_user(db, user)
 
@@ -204,6 +218,7 @@ async def post_movement(
     service then calls `evaluate_permission` for the exact action string
     (`warehouse.receive_from_supplier`, `warehouse.consume_smr`, ...).
     """
+    refuse_price_on_site_receipt(body)
     tenant = _tenant_for(user)
     service = _service()
     try:
