@@ -131,12 +131,14 @@ class DailyLogCreate(BaseModel):
     entries: List[DailyLogEntry]
     notes: Optional[str] = None
     attachments: List[str] = []
+    over_8_confirmed: bool = False              # RC90 WP-03 (Р182): as on the technician's report
 
 class DailyLogUpdate(BaseModel):
     work_type_id: Optional[str] = None
     entries: Optional[List[DailyLogEntry]] = None
     notes: Optional[str] = None
     attachments: Optional[List[str]] = None
+    over_8_confirmed: bool = False
 
 async def check_site_access(user: dict, site_id: str) -> bool:
     """Check if user has access to site (project)."""
@@ -288,7 +290,8 @@ async def create_daily_log(data: DailyLogCreate, user: dict = Depends(get_curren
     log_id = str(uuid.uuid4())
     try:
         plans = await labor.plan_lines(user, data.site_id, data.date,
-                                       _log_entries(data.entries, work_type["name"], log_id), reason=data.notes)
+                                       _log_entries(data.entries, work_type["name"], log_id), reason=data.notes,
+                                       over_8_confirmed=data.over_8_confirmed)
     except labor.LaborLineExists as exc:
         raise labor.as_legacy_400(exc)
 
@@ -361,16 +364,18 @@ async def update_daily_log(log_id: str, data: DailyLogUpdate, user: dict = Depen
         removed = [ln for w, ln in have.items() if w not in {e.user_id for e in wanted}]
         # every person has one line in the log: a changed one is checked by its own update
         for e in keep:
-            await labor.check_person_day(tenant, user["org_id"], e.user_id, "", log["date"], e.hours, None,
+            await labor.check_person_day(tenant, user["org_id"], e.user_id, "", log["date"], e.hours, data.over_8_confirmed,
                                          ignore_ids=[have[e.user_id]["id"]])
         plans = await labor.plan_lines(user, log["site_id"], log["date"], _log_entries(new, activity, log_id),
-                                       ignore_ids=[ln["id"] for ln in removed]) if new else []
+                                       ignore_ids=[ln["id"] for ln in removed],
+                                       over_8_confirmed=data.over_8_confirmed) if new else []
         if removed:
             await labor.void_lines(user, removed, "Премахнат от дневника")
         for e in keep:
             ln = have[e.user_id]
             if float(ln.get("hours") or 0) != float(e.hours) or labor.norm_activity(ln.get("smr_type")) != labor.norm_activity(activity):
-                await labor.update_line(user, ln, {"hours": e.hours, "smr_type": activity})
+                await labor.update_line(user, ln, {"hours": e.hours, "smr_type": activity},
+                                        over_8_confirmed=data.over_8_confirmed)
         if plans:
             await labor.write_lines(user, plans, log["site_id"], log["date"], entry_mode="daily_log")
     elif data.entries is not None:

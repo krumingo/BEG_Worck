@@ -52,6 +52,7 @@ class GroupReport(BaseModel):
     total_hours: Optional[float] = None
     total_cost: Optional[float] = None
     notes: Optional[str] = None
+    over_8_confirmed: bool = False              # RC90 WP-03 (Р182): as on the technician's report
 
 
 # ── Helpers ────────────────────────────────────────────────────────
@@ -496,7 +497,7 @@ async def submit_group_report(group_id: str, data: GroupReport, user: dict = Dep
             {"worker_id": lr["worker_id"], "worker_name": lr.get("worker_name"),
              "activity": lr.get("smr_type") or group.get("name", ""), "hours": float(lr["hours"]),
              "notes": lr.get("notes") or "", "extra": {"smr_group_id": group_id, "smr_group_report_id": report_id}}
-            for lr in lrs], reason=data.notes)))
+            for lr in lrs], reason=data.notes, over_8_confirmed=data.over_8_confirmed)))
 
     now = datetime.now(timezone.utc).isoformat()
     written = []

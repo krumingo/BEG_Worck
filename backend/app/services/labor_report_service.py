@@ -349,8 +349,7 @@ async def plan_lines(actor: dict, project_id: str, date: str, entries: List[dict
     """Run every check for every entry BEFORE anything is written (all or nothing).
 
     ``over_8_confirmed`` (Р182 / Р183, BOT1-01): True / False — the path asks its author about
-    a day over 8 h (False → 400 ``OVER_8_CONFIRM_REQUIRED``); None — the path cannot ask (the
-    older office forms). The day of a person never exceeds 24 h on any path (BOT1-03);
+    a day over 8 h (False → 400 ``OVER_8_CONFIRM_REQUIRED``); None — the path cannot ask. The day of a person never exceeds 24 h on any path (BOT1-03);
     ``day_checked`` — the caller runs ``check_day`` for the whole request itself (several objects,
     or changed lines next to the new ones).
     ``entries``: ``{"worker_id", "worker_name", "activity", "hours", ...extra}``.
@@ -498,7 +497,8 @@ async def update_line(actor: dict, line: dict, changes: Dict[str, Any], reason: 
     """Edit a Draft / Submitted / Rejected line. A new activity is a new key → conflict check.
     The editor is recorded (``last_edited_by``, ``correctors``) for four-eyes.
     ``over_8_confirmed`` / ``day_checked`` as in ``plan_lines``: the day's hours are checked when
-    the edit adds hours to it."""
+    the edit adds hours to it. With ``day_checked`` the caller says it for this line: True — his
+    ``check_day`` found the day over 8 h, confirmed."""
     tenant, org_id = _tenant(actor), actor["org_id"]
     check_not_paid(line)                                         # LAB-R96 step 4
     if line.get("status") not in EDITABLE:
@@ -507,9 +507,10 @@ async def update_line(actor: dict, line: dict, changes: Dict[str, Any], reason: 
     upd = {k: v for k, v in changes.items() if v is not None}
     if "hours" in upd:
         upd["hours"] = round(float(upd["hours"]), 2)
-    if not day_checked and await check_person_day(
-            tenant, org_id, line.get("worker_id"), line.get("worker_name") or "", line.get("date"),
-            upd.get("hours", line.get("hours")), over_8_confirmed, ignore_ids=[line["id"]]):
+    over_8 = bool(over_8_confirmed) if day_checked else await check_person_day(
+        tenant, org_id, line.get("worker_id"), line.get("worker_name") or "", line.get("date"),
+        upd.get("hours", line.get("hours")), over_8_confirmed, ignore_ids=[line["id"]])
+    if over_8:
         upd.update({"over_8_confirmed": True, "over_8_confirmed_at": _now()})
     if "smr_type" in upd and norm_activity(upd["smr_type"]) != norm_activity(line.get("smr_type")):
         found = await find_existing(tenant, org_id, line["worker_id"], line["date"], line["project_id"],
@@ -1067,12 +1068,14 @@ async def check_person_day(tenant: TenantData, org_id: str, worker_id: str, work
 
 async def check_day(tenant: TenantData, org_id: str, date: str, plans: List[LinePlan], confirmed: Optional[bool],
                     *, ignore_ids: Iterable[str] = (), kept: Optional[Dict[str, float]] = None,
-                    sync: bool = False) -> None:
+                    sync: bool = False) -> set:
     """``check_person_day`` for every person of the request, before any write: his planned lines
     of ALL objects, the lines the request changes in place (``kept``: worker → new hours, their
     ids in ``ignore_ids``) and what he already has that day. An offline record (``sync``) was
     made on the phone and cannot be asked any more: it is not lost — its lines carry
-    ``over_8_unconfirmed`` for the review."""
+    ``over_8_unconfirmed`` for the review. Returns the people whose day is over 8 h (confirmed) —
+    the caller stamps the lines it changes in place (``update_line``)."""
+    over = set()
     per_worker: Dict[str, List[LinePlan]] = {wid: [] for wid in kept or {}}
     for p in plans:
         per_worker.setdefault(p["entry"]["worker_id"], []).append(p)
@@ -1081,8 +1084,10 @@ async def check_day(tenant: TenantData, org_id: str, date: str, plans: List[Line
         hours = (kept or {}).get(wid, 0) + sum(float(p["entry"].get("hours") or 0) for p in mine)
         name = mine[0]["entry"].get("worker_name") if mine else (await _names(tenant, [wid])).get(wid)
         if await check_person_day(tenant, org_id, wid, name or "", date, hours, ask, ignore_ids):
+            over.add(wid)
             for p in mine:
                 p["entry"]["over_8_confirmed" if confirmed else "over_8_unconfirmed"] = True
+    return over
 
 
 # ─────────────────────────────────────────────── activities „Управление" / „Доставка (курс)"

@@ -27,6 +27,9 @@ export function over8Refusal(err) {
   return d && typeof d === "object" && d.error_code === "OVER_8_CONFIRM_REQUIRED" ? d : null;
 }
 
+// The one question („Потвърждавам“) of every form that files hours; `t` — the screen's i18n.
+export const askOver8 = (t) => (message) => window.confirm(`${message}\n\n${t("wp03.over8Ask")}`);
+
 // Send; when the server asks about the day over 8 h → „Потвърждавам“ → send once more, confirmed.
 // Returns null when the person does not confirm (nothing was written).
 export async function sendWithOver8(send, confirmed, ask) {

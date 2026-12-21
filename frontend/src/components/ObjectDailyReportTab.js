@@ -2,6 +2,8 @@ import { useEffect, useState, useCallback } from "react";
 import API from "@/lib/api";
 import { useNavigate } from "react-router-dom";
 import { confirmLaborConflict, apiErrorText } from "@/lib/laborConflict";
+import { useTranslation } from "react-i18next";
+import { askOver8, sendWithOver8 } from "@/lib/over8";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -14,6 +16,7 @@ import {
 
 export default function ObjectDailyReportTab({ projectId }) {
   const navigate = useNavigate();
+  const { t } = useTranslation();
   const [mode, setMode] = useState("by-person"); // by-person | by-smr
   const [date, setDate] = useState(new Date().toISOString().split("T")[0]);
   const [employees, setEmployees] = useState([]);
@@ -101,7 +104,10 @@ export default function ObjectDailyReportTab({ projectId }) {
         }
       }
 
-      await API.post("/daily-reports/batch-save", { project_id: projectId, report_date: date, entries });
+      const sent = await sendWithOver8((confirmed) => API.post("/daily-reports/batch-save", {
+        project_id: projectId, report_date: date, entries, over_8_confirmed: confirmed,
+      }), false, askOver8(t));                              // Р182
+      if (!sent) return;
       setSaved(true);
       setTimeout(() => setSaved(false), 2000);
       fetchData();

@@ -1,4 +1,4 @@
-import { over8People, over8Refusal, sendWithOver8 } from "@/lib/over8";
+import { askOver8, over8People, over8Refusal, sendWithOver8 } from "@/lib/over8";
 
 const refusal = { response: { status: 400, data: { detail: { error_code: "OVER_8_CONFIRM_REQUIRED", message: "W0: 9 ч.", total_hours: 9 } } } };
 
@@ -27,4 +27,11 @@ test("not confirmed → nothing is sent again; another error passes through", as
   const other = new Error("x");
   await expect(sendWithOver8(jest.fn().mockRejectedValue(other), false, () => true)).rejects.toBe(other);
   expect(over8Refusal(other)).toBeNull();
+});
+
+test("every form asks the same question: the server's text and „Потвърждавам“", () => {
+  const confirm = jest.spyOn(window, "confirm").mockReturnValue(true);
+  expect(askOver8((k) => k)("W0: 9 ч.")).toBe(true);
+  expect(confirm).toHaveBeenCalledWith("W0: 9 ч.\n\nwp03.over8Ask");
+  confirm.mockRestore();
 });

@@ -85,6 +85,7 @@ class WorkReportDraftCreate(BaseModel):
 class WorkReportUpdate(BaseModel):
     summary_note: Optional[str] = None
     lines: Optional[List[WorkReportLineInput]] = None
+    over_8_confirmed: bool = False              # RC90 WP-03 (Р182): as on the technician's report
 
 class WorkReportReject(BaseModel):
     reason: str
@@ -786,7 +787,8 @@ async def create_or_get_draft(data: WorkReportDraftCreate, user: dict = Depends(
     return await enrich_report_async(tenant, report)
 
 
-async def _replace_wr_lines(tenant, user: dict, report: dict, lines: List[WorkReportLineInput]) -> None:
+async def _replace_wr_lines(tenant, user: dict, report: dict, lines: List[WorkReportLineInput],
+                            over_8_confirmed: bool = False) -> None:
     """The header's lines through the service: same activity → update, new → checked new line,
     left out → voided with a reason."""
     have = await _wr_lines(tenant, report)
@@ -805,17 +807,18 @@ async def _replace_wr_lines(tenant, user: dict, report: dict, lines: List[WorkRe
           "activity": ln.activity_name, "hours": ln.hours, "notes": ln.note,
           "extra": {"work_report_id": report["id"]}} for ln in new],
         ignore_ids=[ln["id"] for ln in removed], day_checked=True) if new else []
-    # RC90 (BOT1-03): the whole day after the request, before anything is written
-    await labor.check_day(tenant, user["org_id"], report["date"], plans, None,
-                          ignore_ids=[ln["id"] for ln in have],
-                          kept={user["id"]: sum(float(ln.hours or 0) for ln in keep)})
+    # RC90 (BOT1-03, Р182): the whole day after the request, before anything is written
+    over = await labor.check_day(tenant, user["org_id"], report["date"], plans, over_8_confirmed,
+                                 ignore_ids=[ln["id"] for ln in have],
+                                 kept={user["id"]: sum(float(ln.hours or 0) for ln in keep)})
     if removed:
         await labor.void_lines(user, removed, "Премахнат ред от „Моят ден“")
     for ln in keep:
         cur = by_act[labor.norm_activity(ln.activity_name)]
         if (float(cur.get("hours") or 0) != float(ln.hours) or (cur.get("notes") or "") != (ln.note or "")
                 or cur.get("status") in ("REJECTED", "Rejected")):
-            await labor.update_line(user, cur, {"hours": ln.hours, "notes": ln.note}, day_checked=True)
+            await labor.update_line(user, cur, {"hours": ln.hours, "notes": ln.note}, day_checked=True,
+                                    over_8_confirmed=user["id"] in over)
     if plans:
         await labor.write_lines(user, plans, report["project_id"], report["date"], entry_mode="my_day")
 
@@ -835,7 +838,7 @@ async def update_work_report(report_id: str, data: WorkReportUpdate, user: dict 
         update["summary_note"] = data.summary_note
     if data.lines is not None:
         if report.get("labor_lines"):
-            await _replace_wr_lines(tenant, user, report, data.lines)
+            await _replace_wr_lines(tenant, user, report, data.lines, data.over_8_confirmed)
         else:
             update["lines"] = [
                 {"id": str(uuid.uuid4()), "activity_name": l.activity_name, "hours": l.hours, "note": l.note}
