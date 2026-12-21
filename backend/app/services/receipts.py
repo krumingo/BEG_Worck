@@ -909,6 +909,7 @@ async def reject_receipt(tenant, actor: dict, doc: dict, reason: str) -> dict:
     """Отказ — the Draft invoice is cancelled (kept, never deleted)."""
     if not is_finance(actor):
         raise refuse(403, "OFFICE_ONLY", "Само офисът")
+    await _refuse_if_entered(tenant, doc)
     out = await _finish(tenant, actor, doc, STATUS_REJECTED, reason, "rejected")
     await _cancel_draft_invoice(tenant, actor, doc, "Бонът е отказан: %s" % reason)
     await _sync_assets(tenant, actor, out)
@@ -919,11 +920,21 @@ async def withdraw_receipt(tenant, actor: dict, doc: dict, reason: str) -> dict:
     """The buyer takes back his OWN receipt before the office has approved it."""
     if doc.get("buyer_user_id") != actor["id"]:
         raise refuse(403, "OFFICE_ONLY", "Само офисът отказва чужд бон")
+    await _refuse_if_entered(tenant, doc)
     out = await _finish(tenant, actor, doc, STATUS_REJECTED, reason, "withdrawn",
                         from_status=(STATUS_DRAFT, STATUS_RETURNED, STATUS_SUBMITTED))
     await _cancel_draft_invoice(tenant, actor, doc, "Бонът е оттеглен: %s" % reason)
     await _sync_assets(tenant, actor, out)
     return out
+
+
+async def _refuse_if_entered(tenant, doc: dict) -> None:
+    """An approval that stopped half-way has already made the invoice official (and its tools
+    may be in the asset queue): a refusal now would leave a refused receipt that is bought."""
+    inv = await tenant.invoices.get(doc.get("linked_supplier_invoice_id") or "", {"_id": 0, "status": 1})
+    if inv and inv.get("status") not in ("Draft", "Cancelled"):
+        raise refuse(409, "RECEIPT_APPROVAL_STARTED", "Одобрението на бона е започнало — довършете го "
+                     "или анулирайте фактурата му, преди да го откажете")
 
 
 async def _cancel_draft_invoice(tenant, actor: dict, doc: dict, reason: str) -> None:
