@@ -776,6 +776,20 @@ async def financial_close_project(project_id: str, body: Optional[dict] = Body(N
     return await project_status_flow.financial_close(_tenant(user), user, project, reason, key)
 
 
+@router.post("/projects/{project_id}/retention-due-date")
+async def set_project_retention_due_date(
+        project_id: str, body: Optional[dict] = Body(None), user: dict = Depends(require_admin),
+        idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key")):
+    """BOT4-06 (P-10): the due date missing on the retention of a confirmed act, asked for before
+    the financial close: ``act_type`` client_act | subcontractor_act, ``act_id``, ``due_date``.
+    Owner/Admin — the people who close the project (P-07)."""
+    project_status_flow.require_lifecycle_role(user)
+    key = lifecycle.require_key(idempotency_key)
+    project = await _readable_project(user, project_id)
+    return await project_status_flow.set_retention_due_date(
+        _tenant(user), user, project, body if isinstance(body, dict) else {}, key)
+
+
 # ── Extended Project Details Endpoints ──────────────────────────────
 
 @router.get("/projects/{project_id}/invoice-details")

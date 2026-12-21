@@ -189,6 +189,107 @@ async def resume_project(tenant, user: Dict[str, Any], project: Dict[str, Any],
 
 
 # ═══════════════════════════════════════════════════════════════════ P-10 financial close
+def _due_state(due: Optional[str]) -> str:
+    """``undated`` / ``future`` / ``due`` (the due day itself is due)."""
+    if not due:
+        return "undated"
+    return "future" if str(due)[:10] > lifecycle.now_iso()[:10] else "due"
+
+
+def _client_retentions(acts, invoices: Dict[str, Dict[str, Any]]):
+    """BOT4-06: the retentions of the accepted client acts by due state, and how much of each
+    issued invoice is retention. A due or undated retention whose invoice is already paid is
+    money that came in — nothing is held any more; a future one stays tracked (P-10)."""
+    rows: Dict[str, List[Dict[str, Any]]] = {"undated": [], "future": [], "due": []}
+    on_invoice: Dict[str, float] = {}
+    for a in acts:
+        amount = float(a.get("retention_amount") or 0)
+        if amount <= SMALL or a.get("status") != "Accepted" or a.get("reversed_by_act_id") \
+                or a.get("retention_released_at"):
+            continue
+        state = _due_state(a.get("retention_due_date"))
+        unpaid = amount
+        inv = invoices.get(a.get("invoice_id") or "")
+        if inv and inv.get("status") != "Draft":
+            unpaid = round(min(amount, max(0.0, float(inv.get("remaining_amount") or 0))), 2)
+            on_invoice[inv["id"]] = on_invoice.get(inv["id"], 0.0) + unpaid
+        if state == "future" or unpaid > SMALL:
+            rows[state].append({"id": a["id"], "number": a.get("act_number"),
+                                "act_type": "client_act",
+                                "v": amount if state == "future" else unpaid})
+    return rows, on_invoice
+
+
+def _package_retentions(pkg: Dict[str, Any], sub_acts) -> Dict[str, Any]:
+    """The same for one subcontractor package: what is owed now, what waits for a future date
+    and what has no date. Computed on today's date — ``payable_total`` on the package is
+    refreshed only by a write, so a retention that fell due since would be missed."""
+    acts = [a for a in sub_acts if a.get("package_id") == pkg["id"] and a.get("status") == "confirmed"
+            and float(a.get("retention_amount") or 0) > SMALL]
+    if not acts:
+        return {"payable": float(pkg.get("payable_total") or 0), "future": 0.0, "undated": []}
+    owed = max(0.0, round(float(pkg.get("certified_total") or 0) - float(pkg.get("paid_total") or 0)
+                          - float(pkg.get("advance_deducted_total") or 0), 2))
+    undated, future = [], 0.0
+    for a in acts:
+        state, part = _due_state(a.get("retention_due_date")), min(owed, float(a["retention_amount"]))
+        if state == "due" or part <= SMALL:
+            continue
+        owed = round(owed - part, 2)
+        if state == "future":
+            future = round(future + part, 2)
+        else:
+            undated.append({"id": a["id"], "number": a.get("act_no"),
+                            "act_type": "subcontractor_act", "v": part})
+    return {"payable": owed, "future": future, "undated": undated}
+
+
+RETENTION_ACTS = {"client_act": ("client_acts", "Accepted", "FLOW-004"),
+                  "subcontractor_act": ("subcontractor_acts", "confirmed", "FLOW-021")}
+
+
+async def set_retention_due_date(tenant, user: Dict[str, Any], project: Dict[str, Any],
+                                 body: Dict[str, Any], key: str) -> Dict[str, Any]:
+    """BOT4-06: the missing due date of the retention of a confirmed act. Only a MISSING date is
+    written — an agreed one is a contract term and is not changed here (409)."""
+    import datetime as _dt
+    act_type, act_id, due = body.get("act_type"), body.get("act_id"), body.get("due_date")
+    if act_type not in RETENTION_ACTS or not isinstance(act_id, str) or not act_id:
+        raise lifecycle.refuse(422, "RETENTION_ACT_REQUIRED", "Посочете акта със задържането")
+    try:
+        if not isinstance(due, str) or _dt.date.fromisoformat(due).isoformat() != due:
+            raise ValueError
+    except ValueError:
+        raise lifecycle.refuse(422, "RETENTION_DATE_INVALID", "Падежът на задържането е ГГГГ-ММ-ДД")
+    collection, status, flow = RETENTION_ACTS[act_type]
+    children = await tenant.projects.find({"parent_project_id": project["id"]},
+                                          {"_id": 0, "id": 1}).to_list(200)
+    where = {"id": act_id, "project_id": {"$in": [project["id"]] + [c["id"] for c in children]}}
+
+    async def work(session):
+        rows = tenant.collection(collection)
+        act = await rows.find_one(where, {"_id": 0}, session=session)
+        if not act:
+            raise lifecycle.refuse(404, "ACT_NOT_FOUND", "Актът не е от този обект")
+        if act.get("status") != status or float(act.get("retention_amount") or 0) <= SMALL:
+            raise lifecycle.refuse(409, "NO_RETENTION", "По този акт няма задържане")
+        res = await rows.update_one(
+            {**where, "status": status, "retention_due_date": None},
+            {"$set": {"retention_due_date": due, "updated_at": lifecycle.now_iso()}}, session=session)
+        if res.matched_count != 1:
+            raise lifecycle.refuse(409, "RETENTION_DATE_SET", "Задържането вече има падеж",
+                                   retention_due_date=act.get("retention_due_date"))
+        await lifecycle.audit(session, user, action="%s.retention_due_date_set" % act_type,
+                              entity_type=act_type, entity_id=act_id, reason=None, key=key,
+                              source_flow=flow, diff={"retention_due_date": [None, due],
+                                                      "retention_amount": act["retention_amount"]})
+        return {"act_type": act_type, "act_id": act_id, "retention_due_date": due}
+
+    return await lifecycle.keyed_transaction(
+        user, key, "project.retention_due_date",
+        {"project_id": project["id"], "act_type": act_type, "act_id": act_id, "due_date": due}, work)
+
+
 async def financial_close_check(tenant, project: Dict[str, Any]) -> Dict[str, Any]:
     """P-10: the open positions of one project (and its sub-projects). ``blockers`` stop the
     financial close; ``tracked`` (retentions with a future due date) do not."""
@@ -218,9 +319,9 @@ async def financial_close_check(tenant, project: Dict[str, Any]) -> Dict[str, An
     # BOT4-04: a cancelled invoice frees the act (client_acts.invoice_act), so the act is again
     # accepted work nobody has billed; an invoice that no longer exists counts the same
     act_invoices = [a["invoice_id"] for a in acts if a.get("invoice_id")]
-    live = {i["id"] for i in await tenant.invoices.find(
+    live = {i["id"]: i for i in await tenant.invoices.find(
         {"id": {"$in": act_invoices}, "status": {"$nin": sorted(INVOICE_CLOSED)}},
-        {"_id": 0, "id": 1}).to_list(None)} if act_invoices else set()
+        {"_id": 0, "id": 1, "status": 1, "remaining_amount": 1}).to_list(None)} if act_invoices else {}
     add("client_act_not_invoiced", "Приети актове без фактура",
         [{"id": a["id"], "number": a.get("act_number"), "v": a.get("subtotal")} for a in acts
          if a.get("status") == "Accepted" and a.get("invoice_id") not in live
@@ -229,6 +330,14 @@ async def financial_close_check(tenant, project: Dict[str, Any]) -> Dict[str, An
         {**in_p, "status": {"$nin": ["Cancelled", "Paid", "Reversed"]}},
         {"_id": 0, "id": 1, "invoice_no": 1, "direction": 1, "status": 1,
          "remaining_amount": 1, "total": 1}).to_list(2000)
+    held, held_on_invoice = _client_retentions(acts, live)
+    for i in invoices:
+        # BOT4-06 (P-10): the invoice of the act is for the whole act; the part held back is a
+        # retention (its own row below), not an unpaid invoice. A draft invoice is not issued
+        # yet, so it stays open with its whole sum.
+        if i.get("direction") == "Issued" and i.get("status") != "Draft":
+            i["remaining_amount"] = round(float(i.get("remaining_amount") or 0)
+                                          - held_on_invoice.get(i["id"], 0.0), 2)
     open_inv = [i for i in invoices
                 if i.get("status") == "Draft" or float(i.get("remaining_amount") or 0) > SMALL]
     add("receivable_open", "Неплатени / неиздадени фактури към клиента",
@@ -241,9 +350,10 @@ async def financial_close_check(tenant, project: Dict[str, Any]) -> Dict[str, An
     add("subcontractor_act_draft", "Непотвърдени актове на подизпълнители",
         [{"id": a["id"], "number": a.get("act_no")} for a in sub_acts if a.get("status") == "draft"])
     pkgs = await tenant.subcontractor_packages.find({**in_p}, {"_id": 0}).to_list(500)
+    sub_held = {p["id"]: _package_retentions(p, sub_acts) for p in pkgs}
     add("subcontractor_payable", "Дължимо на подизпълнители",
-        [{"id": p["id"], "number": p.get("package_no"), "v": p.get("payable_total")}
-         for p in pkgs if float(p.get("payable_total") or 0) > SMALL], "v")
+        [{"id": p["id"], "number": p.get("package_no"), "v": sub_held[p["id"]]["payable"]}
+         for p in pkgs if sub_held[p["id"]]["payable"] > SMALL], "v")
     reports = await tenant.employee_daily_reports.find(
         {**in_p, "status": {"$in": ["SUBMITTED", "Submitted", "Draft", "DRAFT"]}},
         {"_id": 0, "id": 1, "date": 1}).to_list(2000)
@@ -261,22 +371,21 @@ async def financial_close_check(tenant, project: Dict[str, Any]) -> Dict[str, An
         {"_id": 0, "id": 1, "receipt_no": 1}).to_list(2000)
     add("receipt_pending", "Бонове за обекта, които чакат одобрение или корекция",
         [{"id": r["id"], "number": r.get("receipt_no")} for r in receipts])
-    today = lifecycle.now_iso()[:10]
-    ret_rows = [{"id": a["id"], "number": a.get("act_number"), "v": a.get("retention_amount"),
-                 "due": a.get("retention_due_date")}
-                for a in acts if float(a.get("retention_amount") or 0) > SMALL
-                and not a.get("retention_released_at") and a.get("status") == "Accepted"
-                and not a.get("reversed_by_act_id")]
-    future = [r for r in ret_rows if (r.get("due") or "9999-12-31") > today]
-    due = [r for r in ret_rows if r not in future]
-    add("retention_due", "Задържания с изтекъл падеж (за освобождаване)", due, "v")
-    add("retention_future", "Задържания с бъдещ падеж (следят се, не спират)", future, "v",
+    add("retention_due", "Задържания с изтекъл падеж (за освобождаване)", held["due"], "v")
+    undated = held["undated"] + [r for h in sub_held.values() for r in h["undated"]]
+    if undated:
+        # the canon is silent about a retention without a date: ask for the date first
+        add("retention_no_date", "Задържания без падеж — първо впишете дата", undated, "v")
+        blockers[-1]["items"] = [{"act_type": r["act_type"], "act_id": r["id"],
+                                  "number": r["number"], "amount": round(float(r["v"]), 2)}
+                                 for r in undated]
+    add("retention_future", "Задържания с бъдещ падеж (следят се, не спират)", held["future"], "v",
         target=tracked)
     for p in pkgs:
-        if float(p.get("retention_held_total") or 0) > SMALL:
+        if sub_held[p["id"]]["future"] > SMALL:
             tracked.append({"kind": "subcontractor_retention", "count": 1,
                             "label": "Задържано от подизпълнител", "refs": [p.get("package_no")],
-                            "amount": round(float(p["retention_held_total"]), 2)})
+                            "amount": sub_held[p["id"]]["future"]})
     return {"project_id": pid, "project_ids": pids, "status": project.get("status"),
             "can_close": not blockers, "blockers": blockers, "tracked": tracked,
             "not_checked": ["warehouse_stock_on_site", "payroll_unpaid_rows"],

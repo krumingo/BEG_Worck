@@ -19,7 +19,7 @@ jest.mock("@/lib/api", () => ({ __esModule: true,
 
 /* eslint-disable import/first */
 import { SiteCardView } from "@/components/ProjectSiteCard";
-import ProjectLifecycleBar, { pauseFormMissing, statusLabel, RESUME_CHECKS } from "@/components/ProjectLifecycleBar";
+import ProjectLifecycleBar, { CloseCheckList, pauseFormMissing, statusLabel, RESUME_CHECKS } from "@/components/ProjectLifecycleBar";
 import { ChangesTable } from "@/components/ProjectChangesPanel";
 import { siteFormFrom, sitePayload } from "@/components/ProjectInfoPanel";
 import { actLayerPayload, clientActActions } from "@/pages/ProjectOperationsPage";
@@ -121,6 +121,20 @@ describe("FLOW-004 acts", () => {
     expect(clientActActions({ status: "Accepted", invoice_id: "i1" })).toEqual({ invoice: false, reverse: true });
     expect(clientActActions({ status: "Accepted", kind: "reversal" })).toEqual({ invoice: false, reverse: false });
     expect(clientActActions({ status: "Accepted", reversed_by_act_id: "a2" })).toEqual({ invoice: false, reverse: false });
+  });
+});
+
+describe("BOT4-06 retention without a due date", () => {
+  test("the close asks for the date of exactly that act", () => {
+    const item = { act_type: "client_act", act_id: "a1", number: "A-1", amount: 50 };
+    const check = { can_close: false, tracked: [], not_checked: [], blockers: [
+      { kind: "retention_no_date", label: "Задържания без падеж", count: 1, amount: 50, items: [item] }] };
+    const onSetDate = jest.fn();
+    render(<CloseCheckList check={check} t={t} onSetDate={onSetDate} />);
+    expect(screen.getByTestId("retention-save-a1")).toBeDisabled();
+    fireEvent.change(screen.getByTestId("retention-date-a1"), { target: { value: "2027-12-31" } });
+    fireEvent.click(screen.getByTestId("retention-save-a1"));
+    expect(onSetDate).toHaveBeenCalledWith(item, "2027-12-31");
   });
 });
 

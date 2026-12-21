@@ -207,7 +207,6 @@ def test_12_close_blocks_on_submitted_receipt_for_the_object(monkeypatch):
 
 
 @real
-@pytest.mark.xfail(strict=True, reason="BOT4-06")
 def test_13_future_retention_does_not_block_after_the_client_paid_the_net(monkeypatch):
     """P-10 „Ретенции … с бъдещ падеж не блокират приключването“."""
     async def sc(c, op):
