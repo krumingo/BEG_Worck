@@ -610,7 +610,10 @@ def run_harness(mongo_url: str, out_json: Path) -> Dict[str, Any]:
         fg["photo_foreign_context"] = {"status": foreign["status"], "http": foreign["result"].get("http_status")}
         fg["photo_ok"] = photo("technician", tech["id"])["status"]
         # FG-635: three concurrent site attendance saves for one worker and day → one entry
+        # (a real employee: RC90 WP-03 refuses a presence for somebody who is not in the company)
         w635 = str(uuid.uuid4())
+        q(lambda: op_db.users.insert_one({"id": w635, "org_id": A["tenant_id"], "role": "Worker", "is_active": True,
+                                          "email": "w635@pwa02.example", "first_name": "Работник", "last_name": "635"}))
         save = {"date": today, "workers": [{"worker_id": w635, "status": "Present"}]}
         with ThreadPoolExecutor(max_workers=3) as pool:
             outs635 = list(pool.map(lambda _: call("POST", site, role="owner", json=save), range(3)))

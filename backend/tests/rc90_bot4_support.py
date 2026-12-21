@@ -107,7 +107,7 @@ async def seed_bot4(op, sysdb):
                                         ("driver-a", "Viewer"), ("store-a", "Viewer"))):
         await project_team.add_member(tenant, member_id="bot4-m%d" % n, project_id=PRJ,
                                       user_id=uid, role_in_project=role_in, active=True)
-    await op.media_files.insert_one({"id": "bot4-media", "org_id": ORG_A,
+    await op.media_files.insert_one({"id": "bot4-media", "org_id": ORG_A, "owner_user_id": "worker-a",
                                      "url": "/api/media/file/bot4-media",
                                      "context_type": "ocr_invoice"})
     await op.subcontractors.insert_one({"id": "bot4-sub", "org_id": ORG_A, "name": "Бригада Проба"})
