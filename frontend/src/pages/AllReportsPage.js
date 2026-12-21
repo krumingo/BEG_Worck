@@ -1,11 +1,13 @@
 import { useState, useEffect, useCallback } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
+import { filedStamp } from "@/lib/filedStamp";
 import API from "@/lib/api";
 import { payTypeLabel } from "@/lib/payTypes";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import PausedObjectMark from "@/components/PausedObjectMark";
 import ProjectContextBar from "@/components/ProjectContextBar";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
@@ -36,16 +38,6 @@ const STATUS_BADGE = {
   // RC90 WP-03 (Р61(3)): a technician's / worker's past day waits for the office
   LATEPENDING: { label: "Закъснял — чака офиса", cls: "bg-amber-500/15 text-amber-400 border-amber-500/30" },
 };
-
-// RC90 WP-03: who filed the line for whom (Р183 „отчетен от техник <име>", Р190 ⚡)
-function filedStamp(r, t) {
-  if (!r || !r.filed_by || r.filed_by === r.worker_id) {
-    return r && r.source === "quick_mgmt" ? t("wp03.stamp.quickMgmt") : null;
-  }
-  if (r.source === "technician" || r.source === "technician_bulk") return t("wp03.stamp.technician", { name: r.filed_by_name || "" });
-  if (r.source === "auto_driver_trips") return t("wp03.stamp.driver");
-  return t("wp03.stamp.office", { name: r.filed_by_name || "" });
-}
 
 const PAYROLL_BADGE = {
   none:           { label: "—",          cls: "text-muted-foreground" },
@@ -392,10 +384,12 @@ export default function AllReportsPage() {
                       {filedStamp(r, t) && (
                         <div className="text-[9px] text-muted-foreground mt-0.5 truncate max-w-[160px]" data-testid={`filed-stamp-${r.id}`}>{filedStamp(r, t)}</div>
                       )}
-                      {(r.backdated || r.over_8_confirmed || r.moved_from_project_id) && (
-                        <div className="flex gap-1 mt-0.5">
+                      {(r.backdated || r.over_8_confirmed || r.over_8_unconfirmed || r.moved_from_project_id || r.project_paused) && (
+                        <div className="flex flex-wrap gap-1 mt-0.5">
+                          <PausedObjectMark r={r} />
                           {r.backdated && <Badge variant="outline" className="text-[8px] px-1 py-0 bg-amber-500/10 text-amber-400 border-amber-500/30">{t("wp03.badge.backdated")}</Badge>}
                           {r.over_8_confirmed && <Badge variant="outline" className="text-[8px] px-1 py-0">{t("wp03.badge.over8")}</Badge>}
+                          {r.over_8_unconfirmed && <Badge variant="outline" className="text-[8px] px-1 py-0 bg-red-500/10 text-red-400 border-red-500/30">{t("wp03.badge.over8Unconfirmed")}</Badge>}
                           {r.moved_from_project_id && <Badge variant="outline" className="text-[8px] px-1 py-0">{t("wp03.badge.moved")}</Badge>}
                         </div>
                       )}

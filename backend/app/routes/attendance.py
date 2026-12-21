@@ -16,6 +16,7 @@ from app.deps.auth import get_current_user
 from app.utils.audit import log_audit
 from app.tenancy.data_access import TenantData, all_tenant_ids
 from app.services import labor_report_service as labor
+from app.services import paused_object
 
 
 def _tenant(user: dict) -> TenantData:
@@ -65,6 +66,7 @@ class AttendanceMarkSelf(BaseModel):
     status: str = "Present"
     note: str = ""
     source: str = "Web"
+    pause_reason: Optional[str] = None          # Р203: why on a paused object
 
 class AttendanceMarkForUser(BaseModel):
     user_id: str
@@ -72,6 +74,7 @@ class AttendanceMarkForUser(BaseModel):
     status: str = "Present"
     note: str = ""
     source: str = "Web"
+    pause_reason: Optional[str] = None          # Р203: why on a paused object
 
 class WorkReportLineInput(BaseModel):
     activity_name: str
@@ -85,6 +88,8 @@ class WorkReportDraftCreate(BaseModel):
 class WorkReportUpdate(BaseModel):
     summary_note: Optional[str] = None
     lines: Optional[List[WorkReportLineInput]] = None
+    over_8_confirmed: bool = False              # RC90 WP-03 (Р182): as on the technician's report
+    pause_reason: Optional[str] = None          # Р203: why on a paused object
 
 class WorkReportReject(BaseModel):
     reason: str
@@ -122,7 +127,8 @@ async def get_user_active_project_ids(user_id: str, org_id: str):
     if not pids:
         return []
     active = await tenant.projects.find(
-        {"id": {"$in": pids}, "status": "Active"}, {"_id": 0, "id": 1}).to_list(100)
+        {"id": {"$in": pids}, "status": {"$in": ["Active", "Paused"]}},      # Р203: paused — with a reason
+        {"_id": 0, "id": 1}).to_list(100)
     return [p["id"] for p in active]
 
 async def is_past_deadline(org_id: str):
@@ -154,10 +160,11 @@ def attendance_day_key(org_id, user_id, project_id, date) -> str:
 
 
 async def create_attendance_entry(org_id, date, project_id, user_id, status, note, marked_by, source,
-                                  extra=None):
+                                  extra=None, pause_reason=None, offline=False, marker_role=""):
     """``extra`` (PWA-02, additive): fields the offline sync stamps on the entry it creates
     (``version``, ``sync_local_id``, ``captured_at``, ``device_id``…); never overrides the
-    fields below."""
+    fields below. Р203: a presence on a paused object needs ``pause_reason``; ``offline`` — kept
+    without one, marked for review."""
     tenant = TenantData.for_resolved_org(db, org_id)
     # FG-640 (FLOW-013 „Един човек на няколко обекта“): one entry per worker, OBJECT and day —
     # 4 h on one object and 4 h on another are two entries; the hours are summed elsewhere.
@@ -169,6 +176,9 @@ async def create_attendance_entry(org_id, date, project_id, user_id, status, not
         raise HTTPException(status_code=400, detail=f"Invalid status. Must be: {', '.join(ATTENDANCE_STATUSES)}")
     if status == "Present" and await is_past_deadline(org_id) and marked_by == user_id:
         status = "Late"
+    paused = {}
+    if status in labor.PRESENT_STATUSES:
+        paused = await paused_object.check(tenant, org_id, project_id, date, pause_reason, missing_ok=offline)
     entry = {
         "id": str(uuid.uuid4()),
         "org_id": org_id,
@@ -180,6 +190,7 @@ async def create_attendance_entry(org_id, date, project_id, user_id, status, not
         "marked_at": datetime.now(timezone.utc).isoformat(),
         "marked_by_user_id": marked_by,
         "source": source,
+        **paused,
     }
     for k, v in (extra or {}).items():
         entry.setdefault(k, v)
@@ -191,6 +202,8 @@ async def create_attendance_entry(org_id, date, project_id, user_id, status, not
     except DuplicateKeyError:
         raise HTTPException(status_code=400, detail="Attendance already marked for this user today")
     await auto_resolve_reminders(org_id, "MissingAttendance", date, user_id, user_id)
+    await paused_object.audit_presence({"id": marked_by, "org_id": org_id, "role": marker_role}, project_id, date,
+                                       user_id, paused, "offline_sync" if offline else "attendance")
     return {k: v for k, v in entry.items() if k != "_id"}
 
 # Work Report helpers
@@ -460,7 +473,8 @@ async def mark_attendance_self(data: AttendanceMarkSelf, user: dict = Depends(ge
     date = today_str()
     entry = await create_attendance_entry(
         user["org_id"], date, data.project_id, user["id"],
-        data.status, data.note, user["id"], data.source
+        data.status, data.note, user["id"], data.source,
+        pause_reason=data.pause_reason, marker_role=user["role"]
     )
     await log_audit(user["org_id"], user["id"], user["email"], "attendance_marked", "attendance", entry["id"],
                     {"status": entry["status"], "date": date})
@@ -483,7 +497,8 @@ async def mark_attendance_for_user(data: AttendanceMarkForUser, user: dict = Dep
     date = today_str()
     entry = await create_attendance_entry(
         user["org_id"], date, data.project_id, data.user_id,
-        data.status, data.note, user["id"], data.source
+        data.status, data.note, user["id"], data.source,
+        pause_reason=data.pause_reason, marker_role=user["role"]
     )
     await log_audit(user["org_id"], user["id"], user["email"], "attendance_overridden", "attendance", entry["id"],
                     {"for_user": data.user_id, "status": entry["status"], "date": date})
@@ -511,6 +526,8 @@ async def get_my_attendance_today(user: dict = Depends(get_current_user)):
     if active_pids:
         projs = await tenant.projects.find({"id": {"$in": active_pids}}, {"_id": 0, "id": 1, "code": 1, "name": 1}).to_list(100)
         projects = projs
+        for p in projects:
+            p["paused"] = await paused_object.paused_since(tenant, user["org_id"], p["id"])     # Р203
     _, end = await get_org_attendance_window(user["org_id"])
     return {"entry": entry, "entries": entries, "date": date, "past_deadline": past_deadline, "deadline": end,
             "active_projects": projects,
@@ -721,7 +738,8 @@ async def enrich_report_async(tenant, report: dict) -> dict:
         return enrich_report(report)
     r = {k: v for k, v in report.items() if k != "_id"}
     r["lines"] = [{"id": ln["id"], "line_id": ln["id"], "activity_name": ln.get("smr_type", ""),
-                   "hours": ln.get("hours", 0), "note": ln.get("notes", ""), "status": ln.get("status")}
+                   "hours": ln.get("hours", 0), "note": ln.get("notes", ""), "status": ln.get("status"),
+                   **paused_object.fields_of(ln)}
                   for ln in await _wr_lines(tenant, report)]
     r["total_hours"] = sum(line.get("hours", 0) for line in r["lines"])
     return r
@@ -786,7 +804,8 @@ async def create_or_get_draft(data: WorkReportDraftCreate, user: dict = Depends(
     return await enrich_report_async(tenant, report)
 
 
-async def _replace_wr_lines(tenant, user: dict, report: dict, lines: List[WorkReportLineInput]) -> None:
+async def _replace_wr_lines(tenant, user: dict, report: dict, lines: List[WorkReportLineInput],
+                            over_8_confirmed: bool = False, pause_reason: Optional[str] = None) -> None:
     """The header's lines through the service: same activity → update, new → checked new line,
     left out → voided with a reason."""
     have = await _wr_lines(tenant, report)
@@ -804,14 +823,21 @@ async def _replace_wr_lines(tenant, user: dict, report: dict, lines: List[WorkRe
         [{"worker_id": user["id"], "worker_name": ("%s %s" % (user.get("first_name", ""), user.get("last_name", ""))).strip(),
           "activity": ln.activity_name, "hours": ln.hours, "notes": ln.note,
           "extra": {"work_report_id": report["id"]}} for ln in new],
-        ignore_ids=[ln["id"] for ln in removed]) if new else []
+        ignore_ids=[ln["id"] for ln in removed], day_checked=True, pause_reason=pause_reason) if new else []
+    for ln in keep:
+        await labor.check_paused_edit(user, by_act[labor.norm_activity(ln.activity_name)], ln.hours, pause_reason)
+    # RC90 (BOT1-03, Р182): the whole day after the request, before anything is written
+    over = await labor.check_day(tenant, user["org_id"], report["date"], plans, over_8_confirmed,
+                                 ignore_ids=[ln["id"] for ln in have],
+                                 kept={user["id"]: sum(float(ln.hours or 0) for ln in keep)})
     if removed:
         await labor.void_lines(user, removed, "Премахнат ред от „Моят ден“")
     for ln in keep:
         cur = by_act[labor.norm_activity(ln.activity_name)]
         if (float(cur.get("hours") or 0) != float(ln.hours) or (cur.get("notes") or "") != (ln.note or "")
                 or cur.get("status") in ("REJECTED", "Rejected")):
-            await labor.update_line(user, cur, {"hours": ln.hours, "notes": ln.note})
+            await labor.update_line(user, cur, {"hours": ln.hours, "notes": ln.note}, day_checked=True,
+                                    over_8_confirmed=user["id"] in over, pause_reason=pause_reason)
     if plans:
         await labor.write_lines(user, plans, report["project_id"], report["date"], entry_mode="my_day")
 
@@ -831,7 +857,8 @@ async def update_work_report(report_id: str, data: WorkReportUpdate, user: dict 
         update["summary_note"] = data.summary_note
     if data.lines is not None:
         if report.get("labor_lines"):
-            await _replace_wr_lines(tenant, user, report, data.lines)
+            await _replace_wr_lines(tenant, user, report, data.lines, data.over_8_confirmed,
+                                    data.pause_reason)
         else:
             update["lines"] = [
                 {"id": str(uuid.uuid4()), "activity_name": l.activity_name, "hours": l.hours, "note": l.note}

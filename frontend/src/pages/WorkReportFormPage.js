@@ -3,6 +3,7 @@ import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { confirmLaborConflict, apiErrorText } from "@/lib/laborConflict";
 import { useTranslation } from "react-i18next";
 import API from "@/lib/api";
+import { sendLabor } from "@/lib/pausedObject";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -131,14 +132,20 @@ export default function WorkReportFormPage() {
 
   const totalHours = lines.reduce((sum, l) => sum + (l.hours || 0), 0);
 
+  // Р182: a day over 8 h (all objects) is confirmed by its author, a paused object takes a reason
+  // (Р203); null — not given
+  const sendLines = () => sendLabor((extra) => API.put(`/work-reports/${report.id}`, {
+    summary_note: summaryNote,
+    lines: lines.map((l) => ({ activity_name: l.activity_name, hours: l.hours, note: l.note })),
+    ...extra,
+  }), t);
+
   const handleSave = async () => {
     if (!report) return;
     setSaving(true);
     try {
-      const res = await API.put(`/work-reports/${report.id}`, {
-        summary_note: summaryNote,
-        lines: lines.map((l) => ({ activity_name: l.activity_name, hours: l.hours, note: l.note })),
-      });
+      const res = await sendLines();
+      if (!res) return;
       setReport(res.data);
       setLines(res.data.lines || []);
     } catch (err) {
@@ -153,10 +160,7 @@ export default function WorkReportFormPage() {
     // Save first, then submit
     setSubmitting(true);
     try {
-      await API.put(`/work-reports/${report.id}`, {
-        summary_note: summaryNote,
-        lines: lines.map((l) => ({ activity_name: l.activity_name, hours: l.hours, note: l.note })),
-      });
+      if (!(await sendLines())) return;
       const res = await API.post(`/work-reports/${report.id}/submit`);
       setReport(res.data);
     } catch (err) {

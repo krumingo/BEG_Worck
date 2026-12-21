@@ -25,6 +25,10 @@ Context-based rules:
                  project membership (R20, V8: a non-finance role sees only its own receipts)
   [unknown]   -> DENY (safe default)
 
+BOT6-03 (Р200 В8, R20): a photo of a receipt / an invoice shows its sum, so it is read only
+by whoever uploaded it and by a finance role (MEDIA_FINANCE_ROLES), even when the file is
+also linked to the project, a report or a delivery. See registry.with_money.
+
 RC90 WP-10: a file may have several links (``relations[]`` on ``media_files``); a
 non-admin reads it when ANY active link allows it, or when they uploaded it (also as a
 duplicate). An archived file is for Admin/Owner only.
@@ -261,6 +265,14 @@ async def check_media_access(user: dict, media: dict, action: str = "meta") -> t
     if user_id in media_registry.uploaders(media):
         return True, None
 
+    # BOT6-03: the sum on a receipt / an invoice - no link opens it to the project team
+    if "_money" not in media:
+        media = (await media_registry.with_money(_tenant(user), [media]))[0]
+    if media["_money"]:
+        if user.get("role") in MEDIA_FINANCE_ROLES:
+            return True, None
+        return False, "Receipt / invoice file: only its uploader or a finance role"
+
     # Rule 4c/4d (RC90 WP-10): any active link the user can reach
     relations = media_registry.active_relations(media)
     if not relations:
@@ -271,6 +283,13 @@ async def check_media_access(user: dict, media: dict, action: str = "meta") -> t
         if allowed:
             return True, None
     return False, reason
+
+
+async def readable_media(user: dict, rows: list) -> list:
+    """The rows this user may read - for a screen that lists ``media_files`` itself."""
+    from app.services.media import registry as media_registry
+    rows = await media_registry.with_money(_tenant(user), rows)
+    return [r for r in rows if (await check_media_access(user, r))[0]]
 
 
 async def enforce_media_access(user: dict, media: dict, action: str = "meta"):

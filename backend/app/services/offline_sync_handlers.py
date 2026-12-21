@@ -95,7 +95,8 @@ async def _attendance(user: Dict[str, Any], env: Dict[str, Any], ctx: Dict[str, 
     await check_project_writable(project_id, org, "присъствия")
     try:
         entry = await create_attendance_entry(org, date, project_id, user["id"], status, note,
-                                              marked_by, "offline_sync", extra=_stamp(env, ctx))
+                                              marked_by, "offline_sync", extra=_stamp(env, ctx),
+                                              pause_reason=p.get("pause_reason"), offline=True)   # Р203
     except HTTPException as exc:
         # FG-627: another mark for the same worker and day won the race (unique day key) —
         # decide against it exactly as if it had been there first: identical or conflict
@@ -119,6 +120,8 @@ async def attendance_apply(user: Dict[str, Any], conflict: Dict[str, Any],
                            values: Dict[str, Any]) -> Dict[str, Any]:
     """Accept the phone's attendance over the office's (not approved / paid): CAS on version."""
     from app.routes.attendance import ATTENDANCE_STATUSES
+    from app.services import paused_object
+    from app.services.labor_report_service import PRESENT_STATUSES
     status = values.get("status")
     if status not in ATTENDANCE_STATUSES:
         raise sync.refuse(422, "STATUS_INVALID", "Невалиден статус на присъствие")
@@ -163,6 +166,10 @@ async def attendance_apply(user: Dict[str, Any], conflict: Dict[str, Any],
                               "На този обект вече има присъствие за деня — решете в конзолата",
                               existing_id=taken["id"])
         changes["attendance_day_key"] = attendance_day_key(org, current["user_id"], new_project, current["date"])
+    if status in PRESENT_STATUSES:                       # Р203: as the record itself — never lost
+        changes.update(paused_object.moved(current, await paused_object.check(
+            tenant, org, new_project, current["date"], values.get("pause_reason") or current.get("pause_reason"),
+            missing_ok=True)))
     # CAS on the whole snapshot the decision was made on, in the same write as the bump
     flt = {"org_id": org, "id": current["id"], "status": current.get("status"),
            "project_id": current.get("project_id"), "note": current.get("note")}

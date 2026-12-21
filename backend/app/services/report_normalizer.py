@@ -15,6 +15,7 @@ This normalizer reads both and returns a unified flat list.
 """
 import app.db as _appdb   # PR 4 merge fix: read at call time — the database the app / a test points app.db.db at
 from app.db import db  # noqa: F401  (kept: callers / tests address report_normalizer.db)
+from app.services import paused_object
 from app.tenancy.data_access import TenantData
 
 NORMAL_DAY = 8
@@ -104,8 +105,10 @@ async def fetch_normalized_report_lines(
             "filed_by_name": d.get("filed_by_name"),
             "filed_by_role": d.get("filed_by_role"),
             "over_8_confirmed": bool(d.get("over_8_confirmed")),
+            "over_8_unconfirmed": bool(d.get("over_8_unconfirmed")),
             "late_request": bool(d.get("late_request")),
             "backdated": bool(d.get("backdated")),
+            **{k: d.get(k) for k in paused_object.FIELDS},   # Р203: the object is paused
             "moved_from_project_id": d.get("moved_from_project_id"),
         })
 
@@ -190,6 +193,7 @@ async def fetch_normalized_report_lines(
                 "overtime_coefficient": None,
                 "report_version": int(d.get("report_version") or 0),   # FIX-PAY-03: approval binding
                 "rate_snapshot": d.get("rate_snapshot"),   # Р158 (one per stored report)
+                **{k: d.get(k) for k in paused_object.FIELDS},
             })
 
     return lines

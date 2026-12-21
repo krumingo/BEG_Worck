@@ -26,7 +26,7 @@ from app.deps.media_acl import (enforce_media_access, enforce_context_access, ME
 from app.services.media import registry as reg
 from app.services.media import storage
 from app.services.media import taxonomy as tx
-from app.tenancy.data_access import TenantData
+from app.tenancy.data_access import TenantData, resolve_owner_by_unique_key
 
 router = APIRouter(tags=["Media"])
 
@@ -83,7 +83,7 @@ async def _load(tenant: TenantData, media_id: str, session=None) -> Dict[str, An
     row = await tenant.media_files.find_one({"id": media_id}, {"_id": 0}, **kw)
     if not row:
         raise HTTPException(status_code=404, detail="Media file not found")
-    return row
+    return (await reg.with_money(tenant, [row], session))[0]
 
 
 async def _manages_a_related_project(user: dict, row: dict) -> bool:
@@ -91,6 +91,8 @@ async def _manages_a_related_project(user: dict, row: dict) -> bool:
         return True
     if user["role"] != "SiteManager":
         return False
+    if row["_money"] and user["id"] not in reg.uploaders(row):
+        return False        # BOT6-03: he does not see the receipt, so he cannot re-label it
     for pid in {r.get("project_id") for r in reg.active_relations(row)} - {None}:
         if await can_manage_project(user, pid):
             return True
@@ -368,7 +370,7 @@ async def project_gallery(
 ):
     """Every photo / file of a project, whatever record brought it (project, report,
     delivery, receipt, …). Receipt / invoice files only for a finance role or their uploader
-    (В8). Archived files only for Admin/Owner and only on request."""
+    (В8), also when the file is linked to the project itself. Archived files only for Admin/Owner and only on request."""
     if not await can_read_project(user, project_id):
         raise HTTPException(status_code=403, detail={"error_code": "PROJECT_ACCESS_DENIED",
                                                      "reason": "No access to this project"})
@@ -387,14 +389,11 @@ async def project_gallery(
     rows = await tenant.media_files.find(flt, {"_id": 0}).sort("created_at", -1).to_list(5000)
 
     visible = []
-    for row in rows:
-        types = via.get(row["id"], [])
-        if not finance and user["id"] not in reg.uploaders(row):
-            types = [t for t in types if t not in tx.MONEY_RELATIONS]
-            if not types:
-                continue
+    for row in await reg.with_money(tenant, rows):
+        if row["_money"] and not finance and user["id"] not in reg.uploaders(row):
+            continue
         view = reg.file_view(row, full=user["role"] in ADMIN_ROLES)
-        view["via"] = sorted(set(types))
+        view["via"] = sorted(set(via.get(row["id"], [])))
         visible.append(view)
 
     counts: Dict[str, Dict[str, int]] = {"category": {}, "status": {}}
@@ -628,6 +627,15 @@ async def serve_avatar(filename: str):
     file_path = storage.safe_path(filename)
     if file_path is None:
         raise HTTPException(status_code=400, detail="Invalid filename")
+    # BOT6-03: this address asks for no login, so it must not be a way around the rule for
+    # receipts — a receipt / an invoice / a document is never an avatar
+    owner, row = await resolve_owner_by_unique_key(
+        db, "media_files", "stored_filename", filename, {"_id": 0})
+    if row:
+        row = (await reg.with_money(owner, [row]))[0]
+        mime = str(row.get("mime_type") or row.get("content_type") or "")
+        if row["_money"] or mime in tx.DOCUMENT_TYPES:
+            raise HTTPException(status_code=404, detail="File not found")
     if not file_path.exists():
         raise HTTPException(status_code=404, detail="File not found")
     return FileResponse(file_path, media_type="image/jpeg")
@@ -671,15 +679,21 @@ async def list_media(
     user_id = user["id"]
     user_role = user["role"]
 
+    # BOT6-02: the photo a receipt names in ``media_id`` is a file of that receipt
+    held: List[Dict[str, Any]] = []
+    if context_type == "ocrIntake":
+        held = [{"id": {"$in": [i for i in await tenant.ocr_invoice_intake.distinct(
+            "media_id", {"id": context_id} if context_id else {}) if i]}}]
+
     clauses: List[Dict[str, Any]] = []
     if context_type and context_id:
         clauses.append({"$or": [
             {"context_type": context_type, "context_id": context_id},
             {"relations": {"$elemMatch": {"type": context_type, "id": context_id,
-                                          "removed_at": {"$exists": False}}}}]})
+                                          "removed_at": {"$exists": False}}}}] + held})
     elif context_type:
         clauses.append({"$or": [{"context_type": context_type},
-                                {"relations.type": context_type}]})
+                                {"relations.type": context_type}] + held})
     elif context_id:
         clauses.append({"$or": [{"context_id": context_id}, {"relations.id": context_id}]})
     if not (include_archived and user_role in ADMIN_ROLES):
@@ -691,12 +705,13 @@ async def list_media(
 
     media_list = await tenant.media_files.find(query, {"_id": 0}).sort("created_at", -1).to_list(200)
 
+    media_list = await reg.with_money(tenant, media_list)
     if user_role in ADMIN_ROLES:
         return [reg.file_view(m) for m in media_list[:100]]
 
     # ── Post-filter for ACL compliance ─────────────────────────────────
     # Old rows (one link, no relations[]): the batch-prefetched fast check, no N+1.
-    # Rows with relations[]: the full check (any active relation the user can reach).
+    # Rows with relations[] and receipts (В8): the full check.
     context_ids_by_type: Dict[str, set] = {}
     for media in media_list:
         if media.get("relations"):
@@ -757,7 +772,7 @@ async def list_media(
 
     filtered_list = []
     for media in media_list:
-        if media.get("relations"):
+        if media.get("relations") or media["_money"]:
             allowed, _ = await check_media_access(user, media, action="meta")
         else:
             allowed = check_access_fast(media)

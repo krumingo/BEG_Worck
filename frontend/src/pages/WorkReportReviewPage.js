@@ -5,6 +5,7 @@ import { formatDate } from "@/lib/i18nUtils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import PausedObjectMark from "@/components/PausedObjectMark";
 import {
   Dialog,
   DialogContent,
@@ -189,7 +190,7 @@ export default function WorkReportReviewPage() {
                     <TableCell>
                       <Badge variant="outline" className={`text-xs ${STATUS_COLORS[r.status] || ""}`}>{t(`workReports.status.${r.status.toLowerCase()}`)}</Badge>
                     </TableCell>
-                    <TableCell className="text-sm text-muted-foreground">{r.lines?.length || 0}</TableCell>
+                    <TableCell className="text-sm text-muted-foreground">{r.lines?.length || 0} <PausedObjectMark r={r.lines?.find((l) => l.project_paused)} /></TableCell>
                     <TableCell>
                       <div className="flex items-center gap-1">
                         <Clock className="w-3 h-3 text-muted-foreground" />
@@ -246,6 +247,7 @@ export default function WorkReportReviewPage() {
                     <div className="flex-1">
                       <p className="text-sm text-foreground">{line.activity_name}</p>
                       {line.note && <p className="text-xs text-muted-foreground">{line.note}</p>}
+                      <PausedObjectMark r={line} />
                     </div>
                     <span className="text-sm font-semibold text-foreground ml-4">{line.hours}h</span>
                   </div>

@@ -189,7 +189,7 @@ def test_two_pay_runs_in_one_week_pay_each_line_once(monkeypatch, backend):
         rid_a = await approved_tech_report(c, W0)
         run1 = await pay(c, W0, 96)
         r = await c.post("/api/technician/daily-report", headers=headers("tech"), json={
-            "project_id": P, "date": TODAY,
+            "project_id": P, "date": TODAY, "over_8_confirmed": True,           # 8 + 4 (Р182/Р183)
             "entries": [{"worker_id": W0, "worker_name": "W0", "smr_type": B, "hours": 4}]})
         assert r.status_code == 200, r.text
         rid_b = r.json()["draft_report_ids"][0]

@@ -3,11 +3,14 @@ import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router-dom";
 import { useActiveProject } from "@/contexts/ProjectContext";
 import API from "@/lib/api";
+import { apiErrorText } from "@/lib/laborConflict";
+import { askPauseReason, sendWithPauseReason } from "@/lib/pausedObject";
 import { formatDate, formatTime } from "@/lib/i18nUtils";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import ProjectContextBar from "@/components/ProjectContextBar";
+import PausedObjectMark from "@/components/PausedObjectMark";
 import {
   Dialog,
   DialogContent,
@@ -107,17 +110,19 @@ export default function SiteAttendancePage() {
     if (!markTarget) return;
     setMarking(true);
     try {
-      await API.post("/attendance/mark-for-user", {
+      const sent = await sendWithPauseReason((extra) => API.post("/attendance/mark-for-user", {
         user_id: markTarget.user_id,
         project_id: selectedProject !== "all" ? selectedProject : null,
         status: markStatus,
         note: markNote,
         source: "Web",
-      });
+        ...extra,
+      }), null, askPauseReason(t));                        // Р203
+      if (!sent) return;
       setMarkDialogOpen(false);
       await fetchSiteData();
     } catch (err) {
-      alert(err.response?.data?.detail || t("toast.errorOccurred"));
+      alert(apiErrorText(err, t("toast.errorOccurred")));
     } finally {
       setMarking(false);
     }
@@ -221,7 +226,7 @@ export default function SiteAttendancePage() {
                         {entry ? formatTime(entry.marked_at, i18n.language) : "-"}
                       </TableCell>
                       <TableCell className="text-sm text-muted-foreground max-w-[150px] truncate">
-                        {entry?.note || "-"}
+                        {entry?.note || "-"} <PausedObjectMark r={entry} />
                       </TableCell>
                       <TableCell className="text-right">
                         {!row.marked && (
