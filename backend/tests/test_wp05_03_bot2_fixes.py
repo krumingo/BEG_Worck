@@ -6,7 +6,7 @@ bot's own scenarios (test_rc90_bot2_03_bugs.py). FastAPI TestClient on mongomock
 import pytest
 
 from tests.rc90_bot2_support import (
-    GLUE, ITEM_OTHER, ORG, OTHER, P1, TILE, World, code,
+    GLUE, ITEM_OTHER, ORG, OTHER, P1, SUP, TILE, World, code,
 )
 
 
@@ -155,3 +155,38 @@ def test_two_lines_of_one_article_share_the_stock_at_departure(w):
     before = _state(w)
     assert code(w.depart(tid)) == "NEGATIVE_STOCK"
     assert _state(w) == before
+
+
+# ═══════════════ BOT2-02 — the rest of „техникът сам“ (Р186, Р188(1))
+def test_the_rest_of_a_self_delivery_goes_back_to_the_technician(w):
+    req = w.approved(mode="technician_self")
+    lid = req["lines"][0]["id"]
+    url = "/material-requests/%s/accept" % req["id"]
+    _ok(w.post("tech", url, {"lines": [{"line_id": lid, "qty": 6}]}))
+    # only what he brought left the warehouse — the rest is not „на път“
+    assert [float(str(m["quantity"])) for m in w.movements("dispatch_warehouse_to_project")] == [6]
+    _ok(w.post("owner", "/material-requests/%s/lines/%s/rest-decision" % (req["id"], lid),
+               {"decision": "next"}))
+    [waiting] = _ok(w.get("tech", "/deliveries/to-accept"))
+    assert waiting["request_id"] == req["id"] and waiting["lines"][0]["qty_open"] == 4
+    assert _ok(w.get("drv", "/deliveries/pool")) == []
+    assert code(w.post("tech", url, {"lines": [{"line_id": lid, "qty": 5}]})) == \
+        "QTY_EXCEEDS_LOADED"
+    _ok(w.post("tech", url, {"lines": [{"line_id": lid, "qty": 4}]}))
+    done = w.req(req["id"])
+    assert done["status"] == "done" and done["lines"][0]["qty_fulfilled"] == 10
+    assert sorted(float(str(m["quantity"])) for m in
+                  w.movements("dispatch_warehouse_to_project")) == [4, 6]
+
+
+def test_the_rest_of_a_self_delivery_from_another_supplier(w):
+    req = w.approved(mode="technician_self")
+    lid = req["lines"][0]["id"]
+    url = "/material-requests/%s/accept" % req["id"]
+    _ok(w.post("tech", url, {"lines": [{"line_id": lid, "qty": 6}]}))
+    _ok(w.post("owner", "/material-requests/%s/lines/%s/rest-decision" % (req["id"], lid),
+               {"decision": "other", "source": {"supplier_id": SUP}}))
+    _ok(w.post("tech", url, {"lines": [{"line_id": lid, "qty": 4}]}))
+    [mv] = w.movements("receive_from_supplier_to_project")
+    assert float(str(mv["quantity"])) == 4
+    assert len(w.movements("dispatch_warehouse_to_project")) == 1

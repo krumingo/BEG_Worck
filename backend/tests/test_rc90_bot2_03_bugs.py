@@ -48,7 +48,6 @@ def test_approve_dialog_lets_the_boss_pick_the_item_from_a_list():
 
 
 # ═══════════════ BOT2-02 — a rest of a „техникът сам“ delivery is stuck for ever
-@bug(2)
 @pytest.mark.parametrize("decision", ["next", "other"])
 def test_rest_of_a_self_delivery_can_still_be_delivered(w, decision):
     req = w.approved(mode="technician_self")

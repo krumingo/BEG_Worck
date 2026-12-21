@@ -492,6 +492,10 @@ async def decide_rest(tenant, user, req_id: str, line_id: str, data: Dict[str, A
                     assigned_driver_id=None, delivery_id=None, qty_loaded=None,
                     load_status=None, qty_bad=0, load_file_ids=[], dispatch_movement_id=None,
                     from_rest=True)
+        if req.get("delivery_mode") == MODE_TECH_SELF:
+            # no driver sees this request: the technician brings the rest too, so it goes
+            # straight to acceptance, as at the approval (BOT2-02, Р186)
+            line.update(stage=ARRIVED, qty_loaded=line["qty_open"], load_status="ok")
     req = await save(tenant, req, {"lines": replace_line(req, line)})
     await audit(tenant, user=user, action="material_request.rest_decided", entity_type=ENTITY,
                 entity_id=req_id, project_id=req["project_id"], op=op,
@@ -592,9 +596,10 @@ async def write_acceptance(tenant, user, req: Dict[str, Any], counted: Dict[str,
         if qty > EPS:
             if (line.get("source") or req.get("source") or {}).get("type") == SOURCE_WAREHOUSE \
                     and not line.get("dispatch_movement_id"):
-                # the technician took it from the warehouse himself: the dispatch first
+                # the technician took it from the warehouse himself: the dispatch first, and
+                # only what he brought — nobody loaded the rest, it never left the warehouse
                 line["dispatch_movement_id"] = await warehouse_bridge.dispatch(
-                    tenant, run, request_doc=req, line=line, qty=loaded, actor_id=user["id"],
+                    tenant, run, request_doc=req, line=line, qty=qty, actor_id=user["id"],
                     delivery_id=delivery_id or req["id"], leg=leg)
             movement = await warehouse_bridge.accept(
                 tenant, run, request_doc=req, line=line, qty=qty, actor_id=user["id"],
