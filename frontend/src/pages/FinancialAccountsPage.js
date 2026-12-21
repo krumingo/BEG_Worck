@@ -5,6 +5,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import API from "@/lib/api";
 import { apiErrorText, createKeyHolder, idempotencyHeaders } from "@/lib/idempotency";
 import { formatCurrency } from "@/lib/i18nUtils";
+import { AccountableOffice } from "@/pages/portal/receipts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -263,7 +264,7 @@ export default function FinancialAccountsPage() {
                     </TableCell>
                     {canManage && (
                       <TableCell className="text-right">
-                        <div className="flex items-center justify-end gap-1">
+                        <div className={`flex items-center justify-end gap-1 ${account.kind === "accountable" ? "hidden" : ""}`}>
                           <Button variant="ghost" size="sm" onClick={() => openEditDialog(account)} data-testid={`edit-btn-${account.id}`}>
                             <Pencil className="w-4 h-4" />
                           </Button>
@@ -286,6 +287,9 @@ export default function FinancialAccountsPage() {
           </Table>
         </div>
       )}
+
+      {/* RC90 WP-08: accountable money (Р194) — a person's account moves only through its own actions */}
+      {canManage && <div className="mt-8"><AccountableOffice onChanged={fetchData} /></div>}
 
       {/* Create/Edit Dialog */}
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
