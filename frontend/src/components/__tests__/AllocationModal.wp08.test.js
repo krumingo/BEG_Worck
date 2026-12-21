@@ -20,6 +20,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockApi.get.mockImplementation((url) => {
     if (url === "/assets/units") return Promise.resolve({ data: { items: [{ id: "car1", item_type: "vehicle", item_name: "Бус 1" }] } });
+    if (url === "/assets/vehicles") return Promise.reject({ response: { status: 404 } });   // a server before WP-11
     if (url === "/users") return Promise.reject(new Error("403"));
     return Promise.resolve({ data: [] });
   });

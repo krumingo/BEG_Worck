@@ -118,7 +118,55 @@ test("the worker: two paying ways, one number, no VAT, no kind question", async 
   expect(screen.queryByTestId("pay-bank")).not.toBeInTheDocument();
   for (const id of ["total-net", "total-vat", "price-mode"]) expect(screen.queryByTestId(id)).not.toBeInTheDocument();
   expect(screen.getByTestId("receipt-form")).not.toHaveTextContent("ДДС");
-  expect(mockApi.get.mock.calls.map((c) => c[0])).not.toContain("/assets/units");
+  expect(mockApi.get.mock.calls.map((c) => c[0])).not.toEqual(expect.arrayContaining([expect.stringContaining("/assets/")]));
+});
+
+describe("the car (Р193, WP-11)", () => {
+  const fuel = async () => {
+    ai = false;
+    render(<ReceiptCapture />);
+    fireEvent.click(await screen.findByTestId("snap"));
+    fireEvent.click(await screen.findByTestId("pick-fuel"));
+    fireEvent.change(screen.getByTestId("fuel-litres"), { target: { value: "40" } });
+    fireEvent.change(screen.getByTestId("fuel-amount"), { target: { value: "60" } });
+  };
+
+  test("my car is chosen, the kilometres are a whole number and go with the receipt", async () => {
+    extra["/assets/vehicles"] = { items: [{ id: "c2", name: "Пикап", plate: "Т2", km: null, holder_user_id: "x" }, { id: "c1", name: "Бус", plate: "Т1", km: 120000, holder_user_id: "u1" }] };
+    await fuel();
+    expect(screen.getByTestId("vehicle-c1")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("odometer-hint")).toHaveTextContent("Последно: 120000 км");
+    expect(screen.getByTestId("send")).toBeEnabled();                       // not obligatory
+    fireEvent.change(screen.getByTestId("odometer"), { target: { value: "120.5" } });
+    expect(screen.getByTestId("problem")).toHaveTextContent("цяло число");
+    fireEvent.change(screen.getByTestId("odometer"), { target: { value: "120 450" } });
+    fireEvent.click(screen.getByTestId("send"));
+    await screen.findByTestId("receipt-sent");
+    expect(posts("/receipts")[0][1]).toMatchObject({ doc_kind: "fuel", vehicle_id: "c1", odometer_km: 120450, lines: [{ unit: "л", qty: 40, unit_price: 1.25, allocations: [{ type: "vehicle", ref_id: "c1", qty: 40 }] }] });
+  });
+
+  test("no car chosen → no kilometres are sent", async () => {
+    extra["/assets/vehicles"] = { items: [{ id: "c1", name: "Бус", km: 1, holder_user_id: "u1" }] };
+    await fuel();
+    fireEvent.change(screen.getByTestId("odometer"), { target: { value: "5" } });
+    fireEvent.click(screen.getByTestId("vehicle-c1"));                      // taken off
+    expect(screen.queryByTestId("odometer")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("receipt-project"));
+    fireEvent.click(screen.getByTestId("project-p1"));
+    fireEvent.click(screen.getByTestId("send"));
+    await screen.findByTestId("receipt-sent");
+    expect(posts("/receipts")[0][1]).toMatchObject({ vehicle_id: null, odometer_km: null });
+  });
+
+  test("a server without the cars of WP-11: the old list and no field that would be lost", async () => {
+    const get = mockApi.get.getMockImplementation();
+    mockApi.get.mockImplementation((url, ...r) => (url === "/assets/vehicles" ? Promise.reject({ response: { status: 404 } }) : get(url, ...r)));
+    extra["/assets/units"] = { items: [{ id: "c1", item_type: "vehicle", item_name: "Бус", location_type: "employee", location_id: "u1" }, { id: "t1", item_type: "tool", item_name: "Флекс" }] };
+    await fuel();
+    expect(screen.getByTestId("vehicle-c1")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByTestId("vehicle-t1")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("odometer")).not.toBeInTheDocument();
+  });
 });
 
 test("the AI found no currency → the person must choose it", async () => {

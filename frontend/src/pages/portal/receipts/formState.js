@@ -21,7 +21,7 @@ export function newForm({ projectId = null, requestId = null, paidWith, buyerId 
   return { doc_kind: "goods", doc_subkind: requestId ? "request" : null, document_type: "cash_receipt",
     supplier_name: "", supplier_eik: "", receipt_no: "", receipt_date: "", currency: "EUR",
     paid_with: paidWith, project_id: projectId, vehicle_id: (vehicles.find((v) => v.mine) || {}).id || null,
-    account_id: null, buyer_user_id: buyerId, request_id: requestId, note: "", mode: GROSS, lines: [], litres: "", amount: "" };
+    account_id: null, buyer_user_id: buyerId, request_id: requestId, note: "", mode: GROSS, lines: [], litres: "", amount: "", odometer_km: "" };
 }
 
 /** The AI reading into the form — a proposal; the person sees and confirms every line. */
@@ -61,7 +61,7 @@ export function formFromReceipt(doc, mode) {
     currency: doc.currency || null, paid_with: doc.paid_with || null, project_id: doc.project_id || null,
     vehicle_id: doc.vehicle_id || null, account_id: doc.account_id || null, note: doc.note || "",
     request_id: lines.find((l) => l.request_id)?.request_id || null, mode, lines,
-    litres: fuel ? lines[0].qty : "", amount: fuel ? t.inc : "", fuelVat: fuel ? lines[0].vat : DEFAULT_VAT };
+    odometer_km: doc.odometer_km ?? "", litres: fuel ? lines[0].qty : "", amount: fuel ? t.inc : "", fuelVat: fuel ? lines[0].vat : DEFAULT_VAT };
 }
 
 /** The lines that are sent: fuel is one line „литри × цена“, the rest as typed. */
@@ -79,6 +79,12 @@ export const modeOf = (form) => (form.doc_kind === "fuel" ? GROSS : form.mode);
 export const formTotals = (form) => totals(linesOf(form), modeOf(form));
 
 const toVehicle = (form) => (form.doc_kind !== "goods" && form.vehicle_id ? form.vehicle_id : null);
+/** The kilometres of the chosen car (Р193): a whole number, null = not given, NaN = not a number. */
+export const kmOf = (form) => {
+  if (!toVehicle(form) || String(form.odometer_km ?? "").trim() === "") return null;
+  const n = parseNum(form.odometer_km);
+  return Number.isInteger(n) ? n : NaN;
+};
 export const isAssetLine = (l) => l.line_kind === "tool" || l.line_kind === "machine";
 
 /** The first thing that is missing, as a text key; null = may be sent. The server checks again. */
@@ -94,6 +100,7 @@ export function problemOf(form, { role, isOwnerBuyer = false, hasMedia = true } 
       && Math.abs((l.parts || []).reduce((s, p) => s + p.qty, 0) - parseNum(l.qty)) > EPS);
     if (open) return form.doc_kind === "goods" ? "need.project" : "need.vehicle";
   }
+  if (Number.isNaN(kmOf(form))) return "need.km";
   if (form.document_type === "invoice" && !form.supplier_name.trim()) return "need.supplier";
   if (form.document_type === "cash_receipt" && !hasMedia) return "need.photo";
   if (!form.currency) return "need.currency";
@@ -109,7 +116,7 @@ export function bodyOf(form, { role, mediaId, text } = {}) {
     document_type: form.document_type, paid_with: form.paid_with, supplier_name: form.supplier_name.trim() || null,
     supplier_eik: form.supplier_eik || null, receipt_no: form.receipt_no.trim() || null,
     receipt_date: form.receipt_date || null, currency: form.currency, project_id: form.project_id || null,
-    vehicle_id: vehicleId, note: form.note.trim() || null, unreadable: false,
+    vehicle_id: vehicleId, odometer_km: kmOf(form), note: form.note.trim() || null, unreadable: false,
     lines: linesOf(form, text).map((l) => lineToApi(l, { mode: modeOf(form), vehicleId, office })) };
   if (mediaId) out.media_id = mediaId;
   if (office && form.account_id) out.account_id = form.account_id;
@@ -119,7 +126,7 @@ export function bodyOf(form, { role, mediaId, text } = {}) {
 /** „Изпрати така — Крум ще я провери“ (Р194(2)): the photo, how it was paid, no lines. */
 export function unreadableBody(form, mediaId) {
   return { media_id: mediaId, unreadable: true, paid_with: form.paid_with, project_id: form.project_id || null,
-    doc_kind: form.doc_kind, vehicle_id: toVehicle(form), note: form.note.trim() || null, lines: [] };
+    doc_kind: form.doc_kind, vehicle_id: toVehicle(form), odometer_km: kmOf(form) || null, note: form.note.trim() || null, lines: [] };
 }
 
 /** One project for the whole document; property and car lines stay where they are (Р199(1)). */

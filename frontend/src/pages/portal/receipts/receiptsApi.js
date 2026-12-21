@@ -60,13 +60,18 @@ export const listProjects = () => data(API.get("/projects")).then(items)
   .then((rows) => rows.filter((p) => !p.status || ["Active", "Draft"].includes(p.status))
     .map((p) => ({ id: p.id, name: p.name || p.code || p.id, code: p.code || "" })));
 
+const mineFirst = (rows) => rows.sort((a, b) => Number(b.mine) - Number(a.mine));
 const CAR = /vehicle|car\b|van\b|truck|kola|автомобил|кола|бус|камион|пикап/i;
-/** The company cars among the asset units; „mine“ first (FLOW-011: no own type for a car yet). */
-export const listVehicles = (userId) => data(API.get("/assets/units", { params: { page_size: 500 } })).then(items)
-  .then((rows) => rows.filter((u) => CAR.test(`${u.item_type || ""} ${u.item_name || ""}`))
+/** A server without the cars of WP-11: the asset units that look like a car, no kilometres. */
+const carsByName = (userId) => data(API.get("/assets/units", { params: { page_size: 500 } })).then(items)
+  .then((rows) => mineFirst(rows.filter((u) => CAR.test(`${u.item_type || ""} ${u.item_name || ""}`))
     .map((u) => ({ id: u.id, name: [u.item_name || u.name, u.inventory_no].filter(Boolean).join(" · ") || u.id,
-      mine: u.location_type === "employee" && u.location_id === userId }))
-    .sort((a, b) => Number(b.mine) - Number(a.mine)));
+      mine: u.location_type === "employee" && u.location_id === userId }))));
+/** The company cars (WP-11, Р193), „mine“ first; `tracksKm` = the receipt may carry kilometres. */
+export const listVehicles = (userId) => data(API.get("/assets/vehicles")).then(items)
+  .then((rows) => mineFirst(rows.map((v) => ({ id: v.id, name: [v.name, v.plate].filter(Boolean).join(" · ") || v.id,
+    mine: !!userId && v.holder_user_id === userId, tracksKm: true, km: v.km ?? null }))))
+  .catch((err) => { if (err?.response?.status === 404) return carsByName(userId); throw err; });
 
 export const myRequests = () => data(API.get("/material-requests", { params: { mine: true } })).then(items);
 export const listPeople = () => data(API.get("/users")).then(items)

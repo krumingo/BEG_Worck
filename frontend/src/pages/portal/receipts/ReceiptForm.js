@@ -109,6 +109,8 @@ export default function ReceiptForm({ form, setForm, role, projects, vehicles = 
   const close = () => setScreen(null);
   const putLine = (row) => setForm((f) => ({ ...f,
     lines: f.lines.some((l) => l.key === row.key) ? f.lines.map((l) => (l.key === row.key ? row : l)) : [...f.lines, row] }));
+  const car = carDoc ? vehicles.find((v) => v.id === form.vehicle_id) : null;
+  const oil = form.doc_kind === "vehicle" && form.doc_subkind === "oil";
   const current = screen?.key ? form.lines.find((l) => l.key === screen.key) : null;
 
   const chosen = [...new Set(form.lines.filter((l) => !isAssetLine(l)).flatMap((l) => (l.parts || []).map((p) => p.ref_id)))];
@@ -132,6 +134,12 @@ export default function ReceiptForm({ form, setForm, role, projects, vehicles = 
         <div className="grid grid-cols-4 gap-2">
           {VEHICLE_SUBKINDS.map((k) => <Tile key={k} label={t(`subkind.${k}`)} active={form.doc_subkind === k} onClick={() => set("doc_subkind", k)} testId={`subkind-${k}`} />)}
         </div>
+      )}
+      {car?.tracksKm && (
+        <label className="block space-y-1 text-sm">{t("km")}
+          <input className={FIELD} inputMode="numeric" value={form.odometer_km} onChange={(e) => set("odometer_km", e.target.value)} data-testid="odometer" />
+          <span className="block text-xs text-muted-foreground" data-testid="odometer-hint">{car.km != null ? t("kmLast", { n: car.km }) : ""}{oil ? ` 🛢️ ${t("kmOil")}` : ""}</span>
+        </label>
       )}
       {byProject && (
         <button type="button" onClick={() => setScreen({ type: "project" })} data-testid="receipt-project"
