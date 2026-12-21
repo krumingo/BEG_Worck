@@ -62,3 +62,61 @@ def test_01_an_offline_record_is_never_lost_but_is_marked_unconfirmed(monkeypatc
         ln = (await lines(op, worker_id=W0))[0]
         assert ln["over_8_unconfirmed"] is True and "over_8_confirmed" not in ln
     run(monkeypatch, backend, scenario)
+
+
+# ═══════════════════════════════════════════════ BOT1-03 — денонощието има 24 часа
+def test_03_the_limit_holds_on_every_path_and_for_edits(monkeypatch, backend):
+    async def scenario(c, op):
+        rid = (await legacy_tech(c, [(W0, 20)], over_8_confirmed=True)).json()["draft_report_ids"][0]
+        for r in (
+            await legacy_tech(c, [(W0, 5)], project=P2, who="admin", over_8_confirmed=True),
+            await c.put("/api/technician/draft/" + rid, headers=headers("tech"),
+                        json={"hours": 25, "over_8_confirmed": True}),
+            await c.post("/api/daily-reports", headers=headers("admin"), json={
+                "employee_id": W0, "report_date": TODAY, "day_status": "WORKING",
+                "day_entries": [{"project_id": P2, "work_description": "Кофраж", "hours_worked": 5}]}),
+            await c.post("/api/daily-reports/batch-save", headers=headers("admin"), json={
+                "project_id": P, "report_date": TODAY,
+                "entries": [{"employee_id": W0, "work_description": "Кофраж", "hours_worked": 5}]}),
+        ):
+            assert r.status_code == 400 and detail(r)["error_code"] == "DAY_HOURS_LIMIT", r.text
+            assert detail(r)["total_hours"] == 25
+        assert [d["hours"] for d in await lines(op, worker_id=W0)] == [20]
+        r = await legacy_tech(c, [(W0, 4)], project=P2, who="admin", over_8_confirmed=True)
+        assert r.status_code == 200, r.text                      # exactly 24
+    run(monkeypatch, backend, scenario, auto_presence=True)
+
+
+def test_03_moving_hours_between_lines_in_one_save_is_not_refused(monkeypatch, backend):
+    """The day after the request counts, not the steps in between (20 → 4 and a new 16)."""
+    async def scenario(c, op):
+        rid = (await legacy_tech(c, [(W0, 20)], over_8_confirmed=True)).json()["draft_report_ids"][0]
+
+        async def put(kept, new):
+            return await c.put("/api/daily-reports/" + rid, headers=headers("admin"), json={"day_entries": [
+                {"id": rid, "project_id": P, "work_description": A, "hours_worked": kept},
+                {"project_id": P, "work_description": "Кофраж", "hours_worked": new}]})
+        r = await put(9, 16)
+        assert r.status_code == 400 and detail(r)["error_code"] == "DAY_HOURS_LIMIT", r.text
+        assert [d["hours"] for d in await lines(op, worker_id=W0)] == [20]
+        r = await put(4, 16)
+        assert r.status_code == 200, r.text
+        assert sorted(d["hours"] for d in await lines(op, worker_id=W0)) == [4, 16]
+    run(monkeypatch, backend, scenario)
+
+
+def test_03_old_format_day_counts_and_a_wrong_old_day_can_be_lowered(monkeypatch, backend):
+    async def scenario(c, op):
+        await op.employee_daily_reports.insert_one({
+            "id": "old-1", "org_id": "org-old", "employee_id": W0, "report_date": TODAY, "approval_status": "DRAFT",
+            "day_entries": [{"id": "x", "project_id": P2, "work_description": "Кофраж", "hours_worked": 23}]})
+        org = (await op.users.find_one({"id": W0}))["org_id"]
+        await op.employee_daily_reports.update_one({"id": "old-1"}, {"$set": {"org_id": org}})
+        r = await legacy_tech(c, [(W0, 2)], over_8_confirmed=True)
+        assert r.status_code == 400 and detail(r)["total_hours"] == 25, r.text
+        await op.employee_daily_reports.insert_one({
+            "id": "flat-1", "org_id": org, "worker_id": W1, "date": TODAY, "project_id": P, "smr_type": A,
+            "hours": 30, "status": "Draft", "submitted_by": "tech", "created_by": "tech"})
+        r = await c.put("/api/technician/draft/flat-1", headers=headers("tech"), json={"hours": 26})
+        assert r.status_code == 200, r.text
+    run(monkeypatch, backend, scenario)

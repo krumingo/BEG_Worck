@@ -359,6 +359,10 @@ async def update_daily_log(log_id: str, data: DailyLogUpdate, user: dict = Depen
         keep = [e for e in wanted if e.user_id in have]
         new = [e for e in wanted if e.user_id not in have]
         removed = [ln for w, ln in have.items() if w not in {e.user_id for e in wanted}]
+        # every person has one line in the log: a changed one is checked by its own update
+        for e in keep:
+            await labor.check_person_day(tenant, user["org_id"], e.user_id, "", log["date"], e.hours, None,
+                                         ignore_ids=[have[e.user_id]["id"]])
         plans = await labor.plan_lines(user, log["site_id"], log["date"], _log_entries(new, activity, log_id),
                                        ignore_ids=[ln["id"] for ln in removed]) if new else []
         if removed:

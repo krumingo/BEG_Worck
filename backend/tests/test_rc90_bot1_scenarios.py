@@ -169,7 +169,6 @@ def test_s1_side_activity_needs_a_classification(monkeypatch, backend):
     run(monkeypatch, backend, scenario)
 
 
-@pytest.mark.xfail(strict=True, reason="BOT1-03 FLOW-013: 20 ч + 20 ч за един ден се приемат с потвърждение (няма горна граница за деня)")
 def test_s1_the_day_can_never_exceed_24_hours_even_when_confirmed(monkeypatch, backend):
     """FLOW-013: „Системата събира общите часове и алармира при извънреден труд или конфликт“ —
     над 24 ч. в денонощието е невъзможно; потвърждението не го прави възможно."""

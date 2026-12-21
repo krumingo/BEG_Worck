@@ -804,14 +804,18 @@ async def _replace_wr_lines(tenant, user: dict, report: dict, lines: List[WorkRe
         [{"worker_id": user["id"], "worker_name": ("%s %s" % (user.get("first_name", ""), user.get("last_name", ""))).strip(),
           "activity": ln.activity_name, "hours": ln.hours, "notes": ln.note,
           "extra": {"work_report_id": report["id"]}} for ln in new],
-        ignore_ids=[ln["id"] for ln in removed]) if new else []
+        ignore_ids=[ln["id"] for ln in removed], day_checked=True) if new else []
+    # RC90 (BOT1-03): the whole day after the request, before anything is written
+    await labor.check_day(tenant, user["org_id"], report["date"], plans, None,
+                          ignore_ids=[ln["id"] for ln in have],
+                          kept={user["id"]: sum(float(ln.hours or 0) for ln in keep)})
     if removed:
         await labor.void_lines(user, removed, "Премахнат ред от „Моят ден“")
     for ln in keep:
         cur = by_act[labor.norm_activity(ln.activity_name)]
         if (float(cur.get("hours") or 0) != float(ln.hours) or (cur.get("notes") or "") != (ln.note or "")
                 or cur.get("status") in ("REJECTED", "Rejected")):
-            await labor.update_line(user, cur, {"hours": ln.hours, "notes": ln.note})
+            await labor.update_line(user, cur, {"hours": ln.hours, "notes": ln.note}, day_checked=True)
     if plans:
         await labor.write_lines(user, plans, report["project_id"], report["date"], entry_mode="my_day")
 
