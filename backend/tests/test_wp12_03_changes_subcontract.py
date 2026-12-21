@@ -303,3 +303,24 @@ def test_16_the_act_key_replays_refuses_another_body_and_is_required(monkeypatch
         acts = [e["action"] async for e in op.audit_events.find({"entity_id": a["id"]})]
         assert sorted(acts) == ["subcontract.act_confirmed", "subcontract.act_created"]
     run(monkeypatch, sc)
+
+
+# ───────────────────────────────────────────────────────── BOT4-33
+def test_17_the_change_key_is_required_and_a_refused_try_does_not_burn_it(monkeypatch):
+    async def sc(c, op):
+        d = ok(await extra(c), 201)
+        r = await c.patch("/api/extra-works/%s/change" % d["id"], headers=hdr("owner-a", False),
+                          json={"payer": "beg", "reason": "x"})
+        assert r.status_code == 428
+        body = {"decision": "authorized", "reason": "спешно"}
+
+        async def send():
+            return await c.patch("/api/extra-works/%s/change" % d["id"], headers=hdr("owner-a", "ch-1"),
+                                 json=body)
+        assert (await send()).status_code == 409                       # няма платец
+        ok(await change(c, d, payer="beg", reason="наша грешка"))
+        first, again = ok(await send()), ok(await send())
+        assert first == again and len(again["payer_history"]) == 2
+        body["reason"] = "друго"
+        assert (await send()).status_code == 409
+    run(monkeypatch, sc)

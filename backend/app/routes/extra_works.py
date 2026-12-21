@@ -2,7 +2,7 @@
 Routes - Extra Works Draft + AI Proposal (M2 extension).
 Uses hybrid AI service (LLM + rule-based fallback).
 """
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException
 from typing import Optional, List
 from datetime import datetime, timezone
 from pydantic import BaseModel, Field
@@ -1056,9 +1056,12 @@ async def _written_approval(tenant: TenantData, draft: dict, body: dict) -> dict
 
 @router.patch("/extra-works/{draft_id}/change")
 @strip_money_for_non_finance   # the approval keeps the price; the SiteManager sees no money (R20)
-async def update_project_change(draft_id: str, body: dict, user: dict = Depends(require_m2)):
+async def update_project_change(draft_id: str, body: dict, user: dict = Depends(require_m2),
+                                idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key")):
     """FLOW-007: set „Кой плаща“ and/or the decision (разрешено за изпълнение / отказано)
-    with a reason; every change is kept in ``payer_history`` and a canonical AuditEvent."""
+    with a reason; every change is kept in ``payer_history`` and a canonical AuditEvent.
+    BOT4-33: Idempotency-Key required (R29) — the same request again changes nothing."""
+    from app.permissions.money_input import MoneyWrite
     from app.services import project_lifecycle as lifecycle
     if user["role"] not in CHANGE_ROLES:
         raise HTTPException(status_code=403, detail="Insufficient permissions")
@@ -1069,6 +1072,22 @@ async def update_project_change(draft_id: str, body: dict, user: dict = Depends(
         raise HTTPException(status_code=404, detail="Draft not found")
     await _require_own_project(user, draft["project_id"])
     reason = lifecycle.require_reason(body.get("reason"))
+    mw = await MoneyWrite.begin(user, "extra_work.change", idempotency_key,
+                                {**body, "draft_id": draft_id})
+    if not mw.replay_id:
+        async with mw:
+            await _apply_change(mw, tenant, user, draft, body, reason)
+            mw.result_id = draft_id
+    # no prices in the answer: the SiteManager sets the payer but sees no money (R20)
+    return await tenant.extra_work_drafts.find_one(
+        {"id": draft_id}, {"_id": 0, "id": 1, "project_id": 1, "title": 1, "payer": 1,
+                           "change_decision": 1, "payer_history": 1, "status": 1})
+
+
+async def _apply_change(mw, tenant: TenantData, user: dict, draft: dict, body: dict,
+                        reason: str) -> None:
+    from app.services import project_lifecycle as lifecycle
+    draft_id = draft["id"]
     now = datetime.now(timezone.utc).isoformat()
     upd: dict = {"updated_at": now}
     diff: dict = {}
@@ -1101,14 +1120,11 @@ async def update_project_change(draft_id: str, body: dict, user: dict = Depends(
     if not diff:
         raise HTTPException(status_code=400, detail={
             "error_code": "NOTHING_TO_CHANGE", "message": "Посочете платец или решение"})
+    entry_id = mw.new_id("history")          # one entry per key, also after an interrupted try
     await tenant.extra_work_drafts.update_one(
-        {"id": draft_id}, {"$set": upd,
-                           "$push": {"payer_history": {**diff, "reason": reason, "by": user["id"],
-                                                       "at": now}}})
-    await lifecycle.audit(None, user, action="extra_work.change_updated",
-                          entity_type="extra_work_draft", entity_id=draft_id, reason=reason,
-                          diff=diff, key=None, source_flow="FLOW-007")
-    # no prices in the answer: the SiteManager sets the payer but sees no money (R20)
-    return await tenant.extra_work_drafts.find_one(
-        {"id": draft_id}, {"_id": 0, "id": 1, "project_id": 1, "title": 1, "payer": 1,
-                           "change_decision": 1, "payer_history": 1, "status": 1})
+        {"id": draft_id, "payer_history.id": {"$ne": entry_id}},
+        {"$set": upd, "$push": {"payer_history": {"id": entry_id, **diff, "reason": reason,
+                                                  "by": user["id"], "at": now}}})
+    await mw.step("audit", lambda: lifecycle.audit(
+        None, user, action="extra_work.change_updated", entity_type="extra_work_draft",
+        entity_id=draft_id, reason=reason, diff=diff, key=mw.key, source_flow="FLOW-007"))

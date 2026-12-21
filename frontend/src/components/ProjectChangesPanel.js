@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { GitBranch, Check, X } from "lucide-react";
 import { toast } from "sonner";
 import API from "@/lib/api";
-import { apiErrorText } from "@/lib/idempotency";
+import { apiErrorText, createIdempotencyHolder, idempotencyHeaders } from "@/lib/idempotency";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -14,6 +14,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
  * (the server strips them, R20-5M). The office and the technical manager set the payer and
  * the decision; each change asks for a reason and lands in the audit.
  */
+const changeKeys = createIdempotencyHolder();   // BOT4-33 (R29): a retry changes nothing twice
 export const CHANGE_ROLES = ["Admin", "Owner", "Accountant", "SiteManager"];
 const STATUS_CLS = {
   rejected: "bg-red-500/15 text-red-400", authorized: "bg-emerald-500/15 text-emerald-400",
@@ -85,7 +86,10 @@ export default function ProjectChangesPanel({ projectId, role, refreshKey }) {
     const reason = window.prompt(t("wp12.changes.reasonPrompt"));
     if (!reason || !reason.trim()) return;
     try {
-      await API.patch(`/extra-works/${row.id}/change`, { ...change, reason: reason.trim() });
+      const url = `/extra-works/${row.id}/change`;
+      const body = { ...change, reason: reason.trim() };
+      await API.patch(url, body, idempotencyHeaders(changeKeys.keyFor(url, body)));
+      changeKeys.done();
       toast.success(t("wp12.changes.saved"));
       load();
     } catch (err) {

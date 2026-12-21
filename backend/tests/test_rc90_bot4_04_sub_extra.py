@@ -244,7 +244,6 @@ def test_25_client_work_is_not_authorized_without_written_approval(monkeypatch):
     run(monkeypatch, sc)
 
 
-@pytest.mark.xfail(strict=True, reason="BOT4-33")
 def test_26_change_replay_writes_once(monkeypatch):
     async def sc(c, op):
         d = ok(await extra(c), 201)
