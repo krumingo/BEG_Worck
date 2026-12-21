@@ -4,11 +4,13 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { CloudOff, RefreshCw, ShieldAlert, AlertTriangle } from "lucide-react";
 import { offlineQueue, useOfflineQueue, STATUS } from "@/lib/offline";
+import { canFix, fixPath, LABOR_LABELS } from "@/lib/offline/laborReports";
 
 const OP_LABELS = {
   "attendance.mark": "Присъствие",
   "technician.daily_report": "Дневен отчет",
   "media.upload": "Снимка",
+  ...LABOR_LABELS,
 };
 
 export function statusLabel(row) {
@@ -69,9 +71,15 @@ export function MyUnsentPage() {
             <div className="min-w-0 flex-1">
               <p className="text-sm font-medium">{OP_LABELS[r.op_type] || r.op_type}</p>
               <p className="text-xs text-muted-foreground">записано {new Date(r.captured_at).toLocaleString("bg-BG")}</p>
+              {r.status === "needs_review" && r.sub !== "late" && r.result?.message ? (
+                <p className="mt-1 text-xs text-red-400" data-testid="offline-item-reason">{r.result.message}</p>
+              ) : null}
             </div>
             <span className={`text-xs font-semibold ${TONE[r.status] || ""}`} data-testid="offline-item-status">{statusLabel(r)}</span>
-            {(r.status === "needs_review" && r.sub !== "late") || r.status === "error" ? (
+            {canFix(r) ? (
+              // the same record again gets the same refusal: the person corrects it in its form
+              <Link to={fixPath(r)} className="rounded px-2 py-1 text-xs font-semibold text-primary hover:bg-primary/10" data-testid="offline-item-fix">Поправи</Link>
+            ) : (r.status === "needs_review" && r.sub !== "late") || r.status === "error" ? (
               <button type="button" onClick={() => offlineQueue.retry(r.local_id)} className="rounded px-2 py-1 text-xs text-primary hover:bg-primary/10">Опитай пак</button>
             ) : null}
           </li>

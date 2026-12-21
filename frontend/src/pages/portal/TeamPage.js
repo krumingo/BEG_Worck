@@ -12,13 +12,15 @@ import { useTranslation } from "react-i18next";
 import { useAuth } from "@/contexts/AuthContext";
 import { availablePeople, createLaborWriter, dayHours, mySites, refusal, refusalCode, refusalText, sitePeople } from "@/lib/portal/api";
 import { usePortalNav } from "@/lib/portal/navigation";
+import { LABOR, teamOf } from "@/lib/offline/laborReports";
 import { TEAM_REPORT_ROLES } from "@/lib/portal/registry";
-import { buildTeamCalls, emptyItem, fmtHours, over8People, personName, todayStr } from "@/lib/portal/rules";
+import { buildTeamCalls, emptyItem, fmtHours, over8People, personName } from "@/lib/portal/rules";
 import { useLoad } from "@/lib/portal/useLoad";
+import OfflineReports, { FixNotice, useOfflineFix } from "./OfflineReports";
 import PausedField, { usePauseReason } from "./PausedField";
 import PortalLayout from "./PortalLayout";
 import { SitePicker } from "./pickers";
-import { BigButton, BottomSheet, Empty, FIELD, LoadState, Notice, Over8Sheet } from "./ui";
+import { BigButton, BottomSheet, Empty, FIELD, LoadState, Notice, Over8Sheet, ReasonSheet } from "./ui";
 import WorkRows from "./WorkRows";
 
 const toPerson = (e) => ({ worker_id: e.employee_id, worker_name: personName(e), has_report: !!e.has_report, hours: e.total_hours || 0 });
@@ -43,6 +45,7 @@ export default function TeamPage() {
   const [problem, setProblem] = useState(null);
   const [panel, setPanel] = useState(false);         // the company still wants the presence first
   const [over8, setOver8] = useState(null);
+  const [late, setLate] = useState({ open: false, reason: "", over8: false });   // a corrected report of a past day
   const sent = useRef(new Set());                    // the calls of this report already accepted
   const writer = useRef(null);
   if (!writer.current) writer.current = createLaborWriter();
@@ -53,7 +56,14 @@ export default function TeamPage() {
   }, [sites.data, siteId]);
 
   const site = (sites.data || []).find((s) => s.project_id === siteId);
-  const pause = usePauseReason(sites.data, [siteId], todayStr());                       // Р203
+  const fix = useOfflineFix(LABOR.team, (payload) => {                                   // „Поправи“ (fix-03c)
+    const s = teamOf(payload);
+    setSiteId(s.siteId); setExtra(s.people); setChosen(s.people.map((p) => p.worker_id));
+    setSame(s.same); setWorks(s.works); setPerPerson(s.perPerson); setStep("works");
+    setProblem(null); setPanel(false); sent.current = new Set();
+    pause.setValue(payload.pause_reason || "");
+  });
+  const pause = usePauseReason(sites.data, [siteId], fix.day);                          // Р203
   const known = people.data || [];
   const list = [...known, ...extra.filter((e) => !known.some((p) => p.worker_id === e.worker_id))]
     .filter((p) => p.worker_id !== user?.id);
@@ -70,7 +80,7 @@ export default function TeamPage() {
   const toggle = (id) => setChosen((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id]));
   const startWorks = () => { setProblem(null); setStep("works"); };
 
-  const send = async (confirmed = false) => {
+  const send = async (confirmed = false, lateReason = null) => {
     const built = buildTeamCalls({ projectId: siteId, people: picked, same, works, perPerson });
     if (built.problem) {
       const text = t(`wp02.problem.${built.problem}`, { site: site?.name || "", activity: "" });
@@ -81,23 +91,29 @@ export default function TeamPage() {
     setProblem(null); setPanel(false); setBusy(true);
     try {
       if (!confirmed) {
-        const hours = await dayHours(picked.map((p) => p.worker_id)).catch(() => ({}));
+        const hours = await dayHours(picked.map((p) => p.worker_id), fix.past ? fix.day : undefined).catch(() => ({}));
         const over = over8People(picked, built.totals, hours);
         if (over.length) { setOver8(over); return; }
       }
+      if (fix.past && lateReason === null) { setOver8(null); setLate({ open: true, reason: fix.reason, over8: confirmed }); return; }
+      let queued = false;
       for (let i = 0; i < built.calls.length; i += 1) {
         const mark = JSON.stringify(built.calls[i]);
         if (!sent.current.has(mark)) {
           // eslint-disable-next-line no-await-in-loop
-          await writer.current.teamReport({ ...built.calls[i], over8: confirmed, pauseReason: pause.reason }, i);
+          const res = await writer.current.teamReport({ ...built.calls[i], over8: confirmed, pauseReason: pause.reason,
+            ...(fix.past ? { date: fix.day, reason: lateReason, late: !["Admin", "Owner"].includes(user?.role) } : {}) }, i);
+          queued = queued || !!res.queued;
           sent.current.add(mark);
         }
       }
-      setOver8(null);
-      toast.success(t("wp02.team.sent", { n: picked.length }));
+      setOver8(null); setLate({ open: false, reason: "", over8: false });
+      await fix.done();
+      toast.success(queued ? t("wp03.offline.saved") : t(fix.past ? "wp03.offline.sentLate" : "wp02.team.sent", { n: picked.length }));
       resetWork(); pause.clear();
-      people.reload();
+      if (!queued) people.reload();
     } catch (err) {
+      setLate((l) => ({ ...l, open: false }));
       const code = refusalCode(err);
       if (code === "OVER_8_CONFIRM_REQUIRED") {
         const d = refusal(err);
@@ -119,6 +135,8 @@ export default function TeamPage() {
 
   return (
     <PortalLayout title={t("wp02.screen.team")} roles={TEAM_REPORT_ROLES} onReload={siteId ? people.reload : sites.reload} loading={people.loading} testId="portal-team">
+      <OfflineReports fixing={fix.id} onSent={people.reload} />
+      <FixNotice fix={fix} />
       <LoadState state={sites}>
         <BigButton tone="outline" icon={Building2} className="mb-4" onClick={() => setPicking(true)} data-testid="team-site">
           <span className="truncate">{site ? site.name : t("wp02.sites.pickOne")}</span>
@@ -187,7 +205,10 @@ export default function TeamPage() {
       <SitePicker open={picking} sites={sites.data || []} chosen={siteId ? [siteId] : []} onDone={chooseSite} onClose={() => setPicking(false)} />
       <AddPerson open={adding} projectId={siteId} skip={[user?.id, ...list.map((p) => p.worker_id)]} onClose={() => setAdding(false)}
         onPick={(p) => { setExtra((x) => [...x, p]); setChosen((c) => [...c, p.worker_id]); setAdding(false); }} />
-      <Over8Sheet open={over8 !== null} people={over8 || []} busy={busy} onConfirm={() => send(true)} onClose={() => setOver8(null)} />
+      <Over8Sheet open={over8 !== null} people={over8 || []} busy={busy} onConfirm={() => send(true, late.reason.trim() || null)} onClose={() => setOver8(null)} />
+      <ReasonSheet open={late.open} title={t("wp03.offline.lateTitle")} label={t("wp02.late.label")} action={t("wp02.late.send")} value={late.reason} busy={busy}
+        onChange={(reason) => setLate((l) => ({ ...l, reason }))} onConfirm={() => send(late.over8, late.reason.trim())}
+        onClose={() => setLate({ open: false, reason: "", over8: false })} />
     </PortalLayout>
   );
 }

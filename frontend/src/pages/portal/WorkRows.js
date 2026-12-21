@@ -2,9 +2,9 @@
 import { useState } from "react";
 import { Camera, MessageSquarePlus, Plus, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { MediaUploader } from "@/components/media";
 import { emptyItem, needsPhoto } from "@/lib/portal/rules";
 import { ActivityPicker } from "./pickers";
+import ReportPhoto from "./ReportPhoto";
 import { FIELD, HoursStepper } from "./ui";
 
 export default function WorkRows({ projectId, siteName, items, onChange, photos = true, testId = "work" }) {
@@ -51,7 +51,7 @@ export default function WorkRows({ projectId, siteName, items, onChange, photos 
           )}
           {photos && it.activity && projectId && (
             <div className="mt-2">
-              <MediaUploader contextType="project" contextId={projectId} category="during" multiple label={t("wp02.photo")} testId={`${testId}-${i}-photo`}
+              <ReportPhoto contextType="project" contextId={projectId} testId={`${testId}-${i}-photo`}
                 onUploaded={(res) => set(i, { file_ids: [...new Set([...(it.file_ids || []), ...res.map((r) => r.file_id || r.id)])] })} />
             </div>
           )}

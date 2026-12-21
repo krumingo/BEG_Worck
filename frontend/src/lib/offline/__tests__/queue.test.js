@@ -341,3 +341,34 @@ test("records are sent in the order they were captured, whatever their ids", asy
   const items = api.calls.find((c) => c[1] === "/sync/batch")[2].items;
   expect(items.map((i) => i.op_type)).toEqual(["attendance.mark", "technician.daily_report"]);
 });
+
+// ── RC90 fix-03c — „Поправи“ ──────────────────────────────────────────────────────────────
+test("a refused record is read back and leaves only when it was refused", async () => {
+  const { q, store, api } = await setup();
+  const id = await q.enqueue("labor.day_report", { entries: [{ hours: 25 }] });
+  expect(await q.discard(id)).toBe(false);                        // still waiting: never thrown away
+  api.batchAnswer = (b) => ({ server_time: SERVER_TIME, results: b.items.map((i) => ({ local_id: i.local_id, status: "rejected",
+    result: { error_code: "DAY_HOURS_LIMIT", message: "едно денонощие има 24 часа" } })) });
+  await q.flush();
+  expect(q.state.get().items[0]).toMatchObject({ status: "needs_review", result: { message: "едно денонощие има 24 часа" } });
+  expect(await q.read(id)).toEqual({ local_id: id, op_type: "labor.day_report", status: "needs_review",
+    captured_at: "2026-11-09T10:00:00.000Z", payload: { entries: [{ hours: 25 }] } });
+  await q.start(OTHER);
+  expect(await q.read(id)).toBeNull();                            // another person on the same phone
+  expect(await q.discard(id)).toBe(false);
+  await q.start(A);
+  expect(await q.discard(id)).toBe(true);
+  expect(await store.get("queue", id)).toBeUndefined();
+});
+
+test("a late record and a conflict cannot be thrown away", async () => {
+  const { q, api } = await setup();
+  const late = await q.enqueue("labor.day_report", {});
+  api.batchAnswer = (b) => ({ server_time: SERVER_TIME, results: b.items.map((i) => ({ local_id: i.local_id, status: "late", result: { late_id: "l" } })) });
+  await q.flush();
+  const conflict = await q.enqueue("labor.day_report", {});
+  api.batchAnswer = (b) => ({ server_time: SERVER_TIME, results: b.items.map((i) => ({ local_id: i.local_id, status: "conflict", result: { kind: "paid" } })) });
+  await q.flush();
+  expect([await q.discard(late), await q.discard(conflict), await q.discard("none")]).toEqual([false, false, false]);
+  expect(await q.unsentCount()).toBe(2);
+});

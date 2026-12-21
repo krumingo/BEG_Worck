@@ -13,7 +13,7 @@ jest.mock("react-i18next", () => { const { tBg } = require("@/pages/portal/testK
 const mockGet = jest.fn(); const mockPost = jest.fn(); const mockPut = jest.fn();
 jest.mock("@/lib/api", () => ({ __esModule: true, default: { get: (...a) => mockGet(...a), post: (...a) => mockPost(...a), put: (...a) => mockPut(...a) } }));
 let mockQueue = null;                       // set = no connection, the records land here
-jest.mock("@/lib/offline", () => ({ __esModule: true, sendOrQueue: async (op) => {
+jest.mock("@/lib/offline", () => ({ __esModule: true, useOfflineQueue: () => ({ enabled: false, items: [] }), sendOrQueue: async (op) => {
   if (!mockQueue) return { queued: false, response: await op.send() };
   mockQueue.push(op); return { queued: true, localId: "l1" }; } }));
 let mockUser;
@@ -86,7 +86,7 @@ test("report: paused a minute ago — the server's refusal opens the field, the 
   expect(mockPost.mock.calls[1][1].pause_reason).toBe("авария");
 });
 
-test("presence: online with the reason; without a connection it is kept with the reason and the report stays", async () => {
+test("presence: online with the reason; without a connection both are kept on the phone, the presence first", async () => {
   render(<ReportPage />);
   await screen.findByTestId("work-A-0");
   await work("work-A-0", "Мазилка");
@@ -96,10 +96,14 @@ test("presence: online with the reason; without a connection it is kept with the
   await tap("report-send");
   mockQueue = [];
   await tap("presence-confirm");
-  expect(mockPost).toHaveBeenCalledTimes(1);                 // the report did not go again
+  expect(mockPost).toHaveBeenCalledTimes(1);                 // nothing went online
   expect(mockQueue[0]).toMatchObject({ opType: "attendance.mark", projectId: "A", payload: { project_id: "A", status: "Present", pause_reason: "авария" } });
-  expect(screen.getByTestId("report-problem").textContent).toContain("записано на телефона");
-  expect(screen.getByTestId("work-A-0")).toBeTruthy();
+  expect(mockQueue[1]).toMatchObject({ opType: "labor.day_report", payload: { pause_reason: "авария" } });    // fix-03c
+  expect(mockQueue).toHaveLength(2);
+  expect(screen.queryByTestId("work-A-0")).toBeNull();       // it is on the phone, the form is empty
+  await tap("pick-sites"); await tap("pick-A"); await tap("site-picker-done");
+  await work("work-A-0", "Мазилка");
+  write("paused-reason", "авария");
   mockQueue = null; mockPost.mockRejectedValueOnce(noPresence());
   await tap("report-send");
   mockPost.mockResolvedValue({ data: { lines: [], total_hours: 0.5 } });

@@ -11,6 +11,7 @@ import { APPROVER_ROLES, portalKind, tilesFor } from "@/lib/portal/registry";
 import { addDays, dayLabel, fmtHours, groupForCheck, groupPeople, todayStr } from "@/lib/portal/rules";
 import { useLoad } from "@/lib/portal/useLoad";
 import HomeHandovers from "./HomeHandovers";
+import OfflineReports from "./OfflineReports";
 import PortalLayout from "./PortalLayout";
 import { StatusPill, Tile } from "./ui";
 
@@ -67,6 +68,7 @@ export default function TodayPage() {
   return (
     <PortalLayout home title={t(kind === "manager" ? "wp02.screen.board" : "wp02.screen.home")} onReload={state.reload} loading={state.loading} testId="portal-home">
       <p className="-mt-3 mb-4 text-sm text-muted-foreground">{user?.first_name} · {dayLabel(todayStr(), i18n?.language)}</p>
+      <OfflineReports onSent={state.reload} />
       {kind !== "manager" && d.mine && <MyDay mine={d.mine} />}
       <HomeHandovers records={d.custody} onOpen={() => go("/tech/tools")} onChanged={state.reload} />
       <div className="grid grid-cols-2 gap-3" data-testid="portal-tiles">

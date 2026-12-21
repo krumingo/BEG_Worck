@@ -7,6 +7,7 @@ import API from "@/lib/api";
 import { createIdempotencyHolder, idempotencyHeaders } from "@/lib/idempotency";
 import { laborConflictText, laborConflict } from "@/lib/laborConflict";
 import { sendOrQueue } from "@/lib/offline";
+import { LABOR } from "@/lib/offline/laborReports";
 
 const get = async (url, params) => (await API.get(url, params ? { params } : undefined)).data;
 
@@ -64,23 +65,29 @@ const slim = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !==
  */
 export function createLaborWriter() {
   const holders = new Map();
-  const send = async (url, body, slot = url) => {
+  // Without a connection the report goes to the offline queue (fix-03c) → { queued: true }. The
+  // queued record carries the key of this attempt: if only the ANSWER was lost, the server
+  // recognises the report and does not write it again.
+  const send = async (op, url, body, slot = url) => {
     if (!holders.has(slot)) holders.set(slot, createIdempotencyHolder());
     const holder = holders.get(slot);
-    const res = await API.post(url, body, idempotencyHeaders(holder.keyFor(url, body)));
+    const key = holder.keyFor(url, body);
+    const res = await sendOrQueue({ opType: op, payload: { ...body, request_key: key },
+      projectId: body.project_id || null, send: () => API.post(url, body, idempotencyHeaders(key)) });
     holder.done();
-    return res.data;
+    return res.queued ? { queued: true } : res.response.data;
   };
   return {
     // `date` is left out for today: the server decides which day it is.
     // `pauseReason` (Р203) — why there is work on a temporarily paused object.
     dayReport: ({ date, entries, over8 = false, late = false, reason, pauseReason }) =>
-      send("/labor/day-report", { ...slim({ date, reason, pause_reason: pauseReason }), entries, over_8_confirmed: over8, late_request: late }),
+      send(LABOR.day, "/labor/day-report", { ...slim({ date, reason, pause_reason: pauseReason }), entries, over_8_confirmed: over8, late_request: late }),
     teamReport: ({ date, project_id, workers, over8 = false, late = false, reason, pauseReason }, slot = 0) =>
-      send("/labor/team-report", { ...slim({ date, reason, pause_reason: pauseReason }), project_id, workers, over_8_confirmed: over8, late_request: late },
+      send(LABOR.team, "/labor/team-report", { ...slim({ date, reason, pause_reason: pauseReason }), project_id, workers, over_8_confirmed: over8, late_request: late },
         `team-${slot}`),
-    quickManagement: ({ items, over8 = false, pauseReason }) =>
-      send("/labor/quick-management", { ...slim({ pause_reason: pauseReason }), items, over_8_confirmed: over8 }),
+    quickManagement: ({ date, items, over8 = false, late = false, reason, pauseReason }) =>
+      send(LABOR.quick, "/labor/quick-management", { ...slim({ date, reason, pause_reason: pauseReason }), items, over_8_confirmed: over8,
+        ...(late ? { late_request: true } : {}) }),
   };
 }
 

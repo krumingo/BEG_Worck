@@ -120,8 +120,7 @@
       "fixSend": "Send again",
       "fixed": "The corrected report was sent for review",
       "fixReason": "Corrected after return",
-      "presence": "I was on site — mark it and send",
-      "presenceQueued": "No connection — the presence is kept on the phone. Send the report when you are online."
+      "presence": "I was on site — mark it and send"
     },
     "late": {
       "title": "Report for yesterday",

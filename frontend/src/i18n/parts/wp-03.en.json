@@ -24,6 +24,23 @@
     },
     "pausedAsk": "Reason (required):",
     "over8Ask": "The day is over 8 h. I confirm — the report goes to review.",
-    "over8Line": "{{name}}: {{hours}} h for the day"
+    "over8Line": "{{name}}: {{hours}} h for the day",
+    "offline": {
+      "saved": "Saved on the phone, will be sent when there is a connection",
+      "waiting": "Reports waiting: {{n}}",
+      "photos": "Photos are not kept on the phone. Add them to the report after it is sent.",
+      "photoLost": "The photo is NOT saved: no connection. The report can be saved without it; add the photo when there is a connection.",
+      "written": "written {{at}}",
+      "late": "It reached the office on another day. Not a report until the office confirms it.",
+      "conflict": "There is another record for this day. The office decides.",
+      "stuck": "It could not be sent. Open “My unsent” and try again.",
+      "refused": "{{what}} was not accepted",
+      "fix": "Correct",
+      "fixing": "You are correcting a report that was not accepted. The old one stays on the phone until you send the new one.",
+      "fixingPast": "You are correcting a report for {{day}} that was not accepted. The day has passed, so a reason is needed.",
+      "lateTitle": "Report for a past day",
+      "sentLate": "Sent to the office",
+      "fixReason": "Written on the phone at {{at}}, corrected after a refusal"
+    }
   }
 }

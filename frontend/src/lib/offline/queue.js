@@ -332,8 +332,32 @@ export function createQueue({ store, api, subtle = globalThis.crypto && globalTh
     await refresh();
   }
 
+  // fix-03c — „Поправи“: a refused record is read back into its form …
+  const own = async (localId) => {
+    const r = localId ? await store.get("queue", localId) : null;
+    return r && r.owner === owner() ? r : null;
+  };
+  const refusedByServer = (r) => r.status === "needs_review" && r.sub !== "late" && !!(r.result && r.result.error_code);
+
+  async function read(localId) {
+    const r = await own(localId);
+    if (!r || !r.sealed) return null;
+    const env = await open(await ownerKey(store, owner(), subtle), owner(), r.sealed, subtle);
+    return { local_id: r.local_id, op_type: r.op_type, status: r.status, captured_at: env.captured_at, payload: env.payload };
+  }
+
+  // … and leaves the phone only after the corrected one took its place. Nothing else can be
+  // thrown away here: what waits, is late or in conflict stays.
+  async function discard(localId) {
+    const r = await own(localId);
+    if (!r || !refusedByServer(r)) return false;
+    await store.del("queue", localId);
+    await refresh();
+    return true;
+  }
+
   return {
-    state, start, enqueue, flush, retry, wipe, refresh, deviceId, refreshReceipts,
+    state, start, enqueue, flush, retry, read, discard, wipe, refresh, deviceId, refreshReceipts,
     unsentCount: async () => (await rows()).filter((r) => r.status !== "synced").length,
     isEnabled: () => enabled,
     _clockOffset: () => clockOffsetMs,
