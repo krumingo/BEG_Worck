@@ -96,7 +96,6 @@ def _two_lines_unloaded(w):
     return req, w.unloaded(req)
 
 
-@bug(4)
 def test_refused_acceptance_writes_no_warehouse_movement(w):
     req, tid = _two_lines_unloaded(w)
     r = w.accept(tid, req, {0: 8, 1: 11})                 # second line: more than loaded
@@ -104,7 +103,6 @@ def test_refused_acceptance_writes_no_warehouse_movement(w):
     assert w.movements("accept_project_delivery") == []
 
 
-@bug(4)
 def test_after_a_refused_acceptance_the_technician_can_recount(w):
     req, tid = _two_lines_unloaded(w)
     w.accept(tid, req, {0: 8, 1: 11})

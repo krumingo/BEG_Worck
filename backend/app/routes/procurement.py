@@ -334,21 +334,9 @@ async def accept_material_request(req_id: str, data: dict, request: Request,
     """RC90 WP-05 (Р180): acceptance of the lines the technician brought himself
     (delivery_mode technician_self). Trip deliveries are accepted on
     ``POST /deliveries/{id}/stops/{project_id}/accept``."""
-    async def run(tenant, op):
-        req = await wp05_rq.get_request(tenant, req_id)
-        await wp05_rq.require_acceptor(tenant, user, req["project_id"])
-        if req.get("delivery_mode") != "technician_self":
-            raise HTTPException(status_code=409, detail={
-                "error_code": "ACCEPT_ON_TRIP",
-                "message": "Доставката с курс се приема от курса"})
-        note = (data.get("note") or "").strip() or None
-        req = await wp05_rq.accept_lines(
-            tenant, user, req, data.get("lines") or [], op=op, delivery_id=None, note=note,
-            file_ids=[f for f in data.get("file_ids") or [] if isinstance(f, str) and f],
-            request=request, endpoint="POST /material-requests/{id}/accept")
-        return wp05_rq.present(req)
     return await _decision(request, user, "material_request.accept",
-                           {"id": req_id, "body": data}, run)
+                           {"id": req_id, "body": data},
+                           lambda t, op: wp05_rq.accept_self(t, user, req_id, data, op, request))
 
 
 @router.delete("/material-requests/{req_id}")

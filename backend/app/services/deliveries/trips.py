@@ -56,7 +56,8 @@ def require_own(trip: Dict[str, Any], user: Dict[str, Any]) -> None:
         raise err(403, "NOT_YOUR_TRIP", "Това не е твоят курс")
 
 
-async def save_trip(tenant, trip: Dict[str, Any], set_fields: Dict[str, Any]) -> Dict[str, Any]:
+async def save_trip(tenant, trip: Dict[str, Any], set_fields: Dict[str, Any],
+                    session=None) -> Dict[str, Any]:
     rev = trip.get("revision") or 0
     upd = dict(set_fields, updated_at=now_iso())
     projects = []
@@ -66,7 +67,8 @@ async def save_trip(tenant, trip: Dict[str, Any], set_fields: Dict[str, Any]) ->
     upd["project_ids"] = projects
     upd["project_id"] = projects[0] if projects else None   # media_acl reads project_id
     res = await tenant.deliveries.update_one({"id": trip["id"], "revision": rev},
-                                             {"$set": upd, "$inc": {"revision": 1}})
+                                             {"$set": upd, "$inc": {"revision": 1}},
+                                             **rq.tx(session))
     if getattr(res, "matched_count", 1) != 1:
         raise err(409, "TRIP_CHANGED", "Курсът беше променен междувременно — опитайте отново")
     out = dict(trip, **upd)
@@ -322,10 +324,12 @@ async def depart(tenant, user, trip_id: str, data: Dict[str, Any], op: KeyedOp,
             if (line.get("delivery_id") == trip["id"] and loaded > EPS
                     and (tln.get("source") or {}).get("type") == SOURCE_WAREHOUSE
                     and not tln.get("dispatch_movement_id")):
-                mid = await warehouse_bridge.dispatch(
-                    tenant, request_doc=req, line=dict(line, source=tln.get("source")),
-                    qty=loaded, actor_id=user["id"], delivery_id=trip["id"],
-                    leg=tln.get("leg") or 1, request=request)
+                async def one(run, _session, req=req, line=line, tln=tln, loaded=loaded):
+                    return await warehouse_bridge.dispatch(
+                        tenant, run, request_doc=req, line=dict(line, source=tln.get("source")),
+                        qty=loaded, actor_id=user["id"], delivery_id=trip["id"],
+                        leg=tln.get("leg") or 1)
+                mid = await warehouse_bridge.atomic(tenant, [req], user["id"], one, request)
                 tln["dispatch_movement_id"] = mid
             if line.get("delivery_id") == trip["id"] and line.get("stage") == LOAD:
                 planned = r4(tln.get("qty_planned") or 0)
@@ -501,31 +505,43 @@ async def accept_stop(tenant, user, trip_id: str, project_id: str, data: Dict[st
             {"line_id": tln["line_id"], "qty": it.get("qty")})
     if not by_request:
         raise err(422, "LINES_REQUIRED", "Няма редове за приемане")
-    accepted = []
-    for req_id, its in by_request.items():
-        req = await rq.get_request(tenant, req_id)
-        req = await rq.accept_lines(tenant, user, req, its, op=op, delivery_id=trip["id"],
-                                    note=note, file_ids=file_ids, request=request,
-                                    endpoint="POST /deliveries/{id}/stops/{project_id}/accept")
-        for ln in req["lines"]:
-            if ln["id"] in [i["line_id"] for i in its]:
-                accepted.append((req_id, ln))
-    tlines = []
-    for tln in trip["lines"]:
-        tln = dict(tln)
-        for req_id, ln in accepted:
-            if (tln["request_id"], tln["line_id"]) == (req_id, ln["id"]):
+    # every request is checked first — a refusal of any line writes nothing (BOT2-04)
+    reqs = {req_id: await rq.get_request(tenant, req_id) for req_id in by_request}
+    counted = {req_id: rq.check_acceptance(reqs[req_id], its, trip["id"])
+               for req_id, its in by_request.items()}
+
+    async def body(run, session):
+        done = {}
+        for req_id, req in reqs.items():
+            if counted[req_id]:
+                done[req_id] = await rq.write_acceptance(
+                    tenant, user, req, counted[req_id], run=run, session=session,
+                    delivery_id=trip["id"], note=note, file_ids=file_ids)
+        after = {req_id: done[req_id]["request"] if req_id in done else req
+                 for req_id, req in reqs.items()}
+        tlines = []
+        for tln in trip["lines"]:
+            tln = dict(tln)
+            if tln["line_id"] in [i["line_id"] for i in by_request.get(tln["request_id"], [])]:
+                ln = rq.find_line(after[tln["request_id"]], tln["line_id"])
                 acc = next((a for a in ln.get("acceptances") or []
                             if a.get("leg") == tln["leg"]), None)
                 if acc:
                     tln.update(stage="accepted", qty_accepted=acc["qty"],
                                acceptance_movement_id=acc.get("movement_id"))
-        tlines.append(tln)
-    left = [t for t in tlines if t["project_id"] == project_id and t["stage"] == ARRIVED]
-    stops = [dict(s, accepted_at=now_iso(), accepted_by=user["id"], note=note,
-                  file_ids=file_ids)
-             if s["project_id"] == project_id and not left else s for s in trip["stops"]]
-    trip = await save_trip(tenant, trip, {"lines": tlines, "stops": stops})
+            tlines.append(tln)
+        left = [t for t in tlines if t["project_id"] == project_id and t["stage"] == ARRIVED]
+        stops = [dict(s, accepted_at=now_iso(), accepted_by=user["id"], note=note,
+                      file_ids=file_ids)
+                 if s["project_id"] == project_id and not left else s for s in trip["stops"]]
+        return done, await save_trip(tenant, trip, {"lines": tlines, "stops": stops}, session)
+
+    done, trip = await warehouse_bridge.atomic(tenant, list(reqs.values()), user["id"], body,
+                                               request)
+    for req_id, res in done.items():
+        await rq.after_acceptance(tenant, user, res, by_request[req_id], op=op,
+                                  delivery_id=trip["id"], note=note, file_ids=file_ids,
+                                  endpoint="POST /deliveries/{id}/stops/{project_id}/accept")
     await audit(tenant, user=user, action="delivery_trip.accepted", entity_type=ENTITY,
                 entity_id=trip["id"], project_id=project_id, op=op, file_ids=file_ids,
                 endpoint="POST /deliveries/{id}/stops/{project_id}/accept",

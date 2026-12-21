@@ -63,3 +63,65 @@ def test_the_name_of_a_master_item_comes_from_display_name(w):
                              "canonical_unit": "чувал", "status": "active"})
     req = w.new_request(lines=[{"item_id": "it-dn", "qty": 1}])
     assert req["lines"][0]["material_name"] == "Гипс 25 кг"
+
+
+# ═══════════════ BOT2-04 — a refused acceptance writes nothing (FLOW-009, Р180)
+def _state(w):
+    """Everything an acceptance or a departure may touch, for a before / after compare."""
+    return {c: sorted((str({k: v for k, v in d.items() if k != "_id"})
+                       for d in w.db[c].find()), key=str)
+            for c in ("warehouse_transactions", "warehouse_in_transit", "material_requests",
+                      "deliveries", "warehouse_ledger_counters")}
+
+
+def test_a_refusal_in_the_second_request_of_the_stop_writes_nothing(w):
+    a = w.approved([{"item_id": GLUE, "qty": 10}])
+    b = w.approved([{"item_id": TILE, "qty": 10}])
+    tid = _ok(w.take(a))["trip"]["id"]
+    _ok(w.take(b))
+    _ok(w.load_all(tid))
+    _ok(w.depart(tid))
+    _ok(w.unload(tid))
+    before = _state(w)
+    lines = [{"request_id": a["id"], "line_id": a["lines"][0]["id"], "qty": 8},
+             {"request_id": b["id"], "line_id": b["lines"][0]["id"], "qty": 11}]
+    url = "/deliveries/%s/stops/%s/accept" % (tid, P1)
+    assert code(w.post("tech", url, {"lines": lines})) == "QTY_EXCEEDS_LOADED"
+    assert _state(w) == before
+    lines[0]["qty"], lines[1]["qty"] = 9, 10
+    _ok(w.post("tech", url, {"lines": lines}))
+    assert w.req(a["id"])["lines"][0]["qty_fulfilled"] == 9
+    assert w.req(b["id"])["lines"][0]["qty_fulfilled"] == 10
+
+
+def test_an_acceptance_the_warehouse_refuses_half_way_leaves_nothing(w):
+    """„Техникът сам“: the first article is in stock, the second is not."""
+    req = w.approved([{"item_id": GLUE, "qty": 10}, {"item_id": TILE, "qty": 500}],
+                     mode="technician_self")
+    before = _state(w)
+    url = "/material-requests/%s/accept" % req["id"]
+    ids = [ln["id"] for ln in req["lines"]]
+    r = w.post("tech", url, {"lines": [{"line_id": ids[0], "qty": 10},
+                                       {"line_id": ids[1], "qty": 500}]})
+    assert code(r) == "NEGATIVE_STOCK", r.text
+    assert _state(w) == before
+    _ok(w.post("tech", url, {"lines": [{"line_id": ids[0], "qty": 10}]}))
+    assert w.req(req["id"])["lines"][0]["qty_fulfilled"] == 10
+
+
+def test_a_request_changed_meanwhile_takes_the_movements_back(w, monkeypatch):
+    """The movement and the request commit together: when the request can not be saved,
+    the goods do not move either."""
+    from app.services.deliveries import requests as rq
+    req = w.approved()
+    tid = w.unloaded(req)
+    before = _state(w)
+    real = rq.save
+
+    async def lost(tenant, doc, fields, session=None):
+        return await real(tenant, dict(doc, revision=999), fields, session)
+    monkeypatch.setattr(rq, "save", lost)
+    assert code(w.accept(tid, req, {0: 10})) == "REQUEST_CHANGED"
+    assert _state(w) == before
+    monkeypatch.setattr(rq, "save", real)
+    _ok(w.accept(tid, req, {0: 10}))
