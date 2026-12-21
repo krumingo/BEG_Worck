@@ -265,3 +265,21 @@ def test_14_no_way_around_the_pause_and_the_resume(monkeypatch, old, new):
         ok(await c.put("/api/projects/%s" % PRJ, headers=hdr("owner-a"),
                        json={"status": old, "notes": "бележка"}))
     run(monkeypatch, sc, backend="real")
+
+
+# ───────────────────────────────────────────────────────── BOT4-03
+@real
+def test_15_a_status_key_is_for_one_request_of_one_person(monkeypatch):
+    async def sc(c, op):
+        async def put(who, key, **body):
+            return await c.put("/api/projects/%s" % PRJ, headers=hdr(who, key), json=body)
+        done = {"status": "Completed", "status_reason": "готово"}
+        a = ok(await put("owner-a", "st-1", **done))
+        ok(await c.post("/api/projects/%s/archive" % PRJ, headers=hdr("owner-a"),
+                        json={"reason": "край"}))
+        assert ok(await put("owner-a", "st-1", **done)) == a      # и след следваща промяна
+        r = await put("owner-a", "st-1", **{**done, "status_reason": "друго"})
+        assert r.status_code == 409 and code_of(r) == "IDEMPOTENCY_KEY_REUSED"
+        assert (await put("admin-a", "st-1", **done)).status_code == 400    # чужд ключ
+        assert (await op.projects.find_one({"id": PRJ}))["status"] == "Archived"
+    run(monkeypatch, sc, backend="real")

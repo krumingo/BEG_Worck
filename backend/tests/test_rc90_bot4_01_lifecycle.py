@@ -121,7 +121,6 @@ def test_07_replays_return_the_same_answer_and_write_once(monkeypatch):
 
 
 @real
-@pytest.mark.xfail(strict=True, reason="BOT4-03")
 def test_08_replay_of_status_change_returns_the_same_answer(monkeypatch):
     async def sc(c, op):
         key = "rep-" + uuid.uuid4().hex

@@ -310,6 +310,12 @@ async def update_project(project_id: str, data: ProjectUpdate, request: Request,
     if not await can_manage_project(user, project_id):
         raise HTTPException(status_code=403, detail="Insufficient permissions")
     update = {k: v for k, v in data.model_dump().items() if v is not None}
+    status_request = {"project_id": project_id, "update": dict(update)}
+    if "status" in update and isinstance(idempotency_key, str) and idempotency_key.strip():
+        done = await lifecycle.stored_result(user, lifecycle.require_key(idempotency_key),
+                                             "project.status_change", status_request)
+        if done is not None:
+            return done                                        # BOT4-03: a replay
     project_site.validate_site_fields(update)       # RC90 WP-12 (Р184); {} / "" clears a field
     status_reason = update.pop("status_reason", None)
     if "parent_project_id" in update:
@@ -430,8 +436,7 @@ async def update_project(project_id: str, data: ProjectUpdate, request: Request,
                                                   session=session)
 
         return await lifecycle.keyed_transaction(
-            user, key, "project.status_change",
-            {"project_id": project_id, "update": update, "reason": reason}, work)
+            user, key, "project.status_change", status_request, work)
     # W0-03E-A2B: write and re-read THIS tenant's project only (ids collide across tenants).
     await tenant.projects.update_one({"id": project_id, "org_id": user["org_id"]}, {"$set": update})
     await log_audit(user["org_id"], user["id"], user["email"], "updated", "project", project_id, update)
