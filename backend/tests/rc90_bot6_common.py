@@ -106,12 +106,11 @@ def _patch(monkeypatch, op, upload_dir):
         if cur is not None and "Database" in type(cur).__name__:
             monkeypatch.setattr(mod, "db", op)
     from app.services import auth_tx
-    from app.services.ai import files, provider
+    from app.services.ai import provider
 
     async def no_session(_db, body):
         return await body(None)
     monkeypatch.setattr(auth_tx, "run_in_transaction", no_session)
-    monkeypatch.setattr(files, "UPLOAD_DIR", Path(upload_dir))
     return provider
 
 

@@ -1,9 +1,11 @@
 """
 RC90 WP-10 — where the original bytes of a media file live (FLOW-016, FLOW-029).
 
-Interim store: the local upload directory the app always used (``/app/backend/uploads``,
-overridable with ``MEDIA_UPLOAD_DIR`` for tests). The customer-managed Storage Provider of
-FLOW-016 / CLAUDE.md §4 is W0-06 and is decided after the test (plan part D, row 17).
+Interim store: the local upload directory the app always used (``/app/backend/uploads``),
+overridable with ``MEDIA_UPLOAD_DIR``; the older ``BEG_UPLOAD_DIR`` works when only it is
+set. The AI reader (``services/ai/files.py``) uses the same :func:`upload_dir` (BOT6-11).
+The customer-managed Storage Provider of FLOW-016 / CLAUDE.md §4 is W0-06 and is decided
+after the test (plan part D, row 17).
 
 Rules kept here:
   * the original is written ONCE, before any AI/OCR reads it (CLAUDE.md §4);
@@ -17,11 +19,13 @@ from pathlib import Path
 from typing import Optional
 
 UPLOAD_DIR_ENV = "MEDIA_UPLOAD_DIR"
+OLD_UPLOAD_DIR_ENV = "BEG_UPLOAD_DIR"
 DEFAULT_UPLOAD_DIR = "/app/backend/uploads"
 
 
 def upload_dir() -> Path:
-    return Path(os.environ.get(UPLOAD_DIR_ENV) or DEFAULT_UPLOAD_DIR)
+    return Path(os.environ.get(UPLOAD_DIR_ENV) or os.environ.get(OLD_UPLOAD_DIR_ENV)
+                or DEFAULT_UPLOAD_DIR)
 
 
 def sha256_hex(content: bytes) -> str:

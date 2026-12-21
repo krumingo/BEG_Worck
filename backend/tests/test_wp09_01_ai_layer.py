@@ -73,7 +73,7 @@ def env(monkeypatch, tmp_path):
     db = AsyncMongoMockClient()["wp09_%s" % os.urandom(4).hex()]
     for mod in (ai_settings, provider, files, receipt_reader, ai_receipts, ocr_invoice, ocr_service):
         monkeypatch.setattr(mod, "db", db)
-    monkeypatch.setattr(files, "UPLOAD_DIR", tmp_path)
+    monkeypatch.setenv("MEDIA_UPLOAD_DIR", str(tmp_path))
     for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_MODEL", "SETTINGS_ENCRYPTION_KEY", "JWT_SECRET",
                  "ANTHROPIC_SERVER_FALLBACK"):
         monkeypatch.delenv(name, raising=False)

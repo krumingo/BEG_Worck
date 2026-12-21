@@ -115,3 +115,24 @@ def test_the_reader_itself_answers_archived_without_a_call(env, monkeypatch):
     archive(env, fid)
     reading = run(env["reader"].read_receipt(ORG_A, fid, "u-tech"))
     assert reading["status"] == "archived" and reading["lines"] == [] and env["fake"].calls == []
+
+
+# ════════════════════════════════════════════════════════════ one folder for the originals (BOT6-11)
+@pytest.mark.parametrize("media,old,want", [("new", "old", "new"), ("new", None, "new"), (None, "old", "old")])
+def test_ai_reads_and_stores_where_the_uploader_does(env, monkeypatch, media, old, want):
+    from app.services.media import storage
+    configure(monkeypatch, env)
+    for name, folder in (("MEDIA_UPLOAD_DIR", media), ("BEG_UPLOAD_DIR", old)):
+        monkeypatch.setenv(name, str(env["tmp"] / folder)) if folder else monkeypatch.delenv(name, raising=False)
+    fid = put_file(env, None, name="uploaded.png")
+    assert storage.write_original("uploaded.png", TINY_PNG).parent.name == want
+    assert run(env["files"].load_original(ORG_A, fid))["content"] == TINY_PNG
+    row = run(env["files"].store_original(OWNER, TINY_PNG, context_type="assets_ai_intake"))
+    assert (env["tmp"] / want / row["stored_filename"]).read_bytes() == TINY_PNG
+
+
+def test_without_a_setting_the_folder_is_the_one_the_app_always_used(monkeypatch):
+    from app.services.media import storage
+    for name in ("MEDIA_UPLOAD_DIR", "BEG_UPLOAD_DIR"):
+        monkeypatch.delenv(name, raising=False)
+    assert storage.upload_dir().as_posix() == "/app/backend/uploads"

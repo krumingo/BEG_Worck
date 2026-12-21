@@ -18,6 +18,18 @@
 - `POST /ai/receipts/read-file` и `/ai/receipts/{id}/read` връщат 410 `MEDIA_ARCHIVED`. Няма повикване, няма
   AuditEvent `ai.call.*`, черновата остава каквато е. Телефонният екран показва причината и минава на ръчно.
 
+## Emergent в страницата (Р75, Р93, Р109)
+- `index.html` вече не зарежда скриптове от `assets.emergent.sh` и `cdn.tailwindcss.com` и няма значка.
+- Dev сървърът вече не вярва на `*.emergent.sh` и `*.emergentagent.com`.
+- От `claude/sec-03-emergent-removal` са взети само тези части. CSP, екранирането при печат и останалото
+  чакат отделна задача.
+
+## BOT6-11 — една папка за оригиналите (частично)
+- Качването и AI ползват `storage.upload_dir()`: `MEDIA_UPLOAD_DIR`, после `BEG_UPLOAD_DIR`, после
+  `/app/backend/uploads`. Ако на някой сървър е зададена само `BEG_UPLOAD_DIR`, качването вече пише и чете
+  там; файловете, качени преди това в `/app/backend/uploads`, трябва да се преместят.
+- Старият вход `/ocr-invoice/upload` и неговият OCR още са с папката, записана в кода, затова `xfail` остава.
+
 ## За WP-00
 - BOT6-06 вече минава заради екраните на WP-08, а белегът `xfail(strict)` още стои: `test_rc90_bot6_static.py`
   дава един провал „XPASS(strict)“. Белегът не е пипан тук.

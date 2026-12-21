@@ -84,7 +84,7 @@ def install_configured_ai(setattr_fn: Callable[[Any, str, Any], None], answer: A
     ``{"client": FakeClient, "events": [...]}``. ``setattr_fn`` is
     ``monkeypatch.setattr`` (restored after the test) or ``setattr`` (a child
     process that ends anyway). ``db`` / ``upload_dir``: where stored originals
-    of the photo paths go (``app/services/ai/files.py``)."""
+    of the photo paths go (``app/services/media/storage.upload_dir``)."""
     from app.services.ai import files, provider
     client = FakeClient(answer)
     events: List[Dict[str, Any]] = []
@@ -104,7 +104,8 @@ def install_configured_ai(setattr_fn: Callable[[Any, str, Any], None], answer: A
         setattr_fn(files, "db", db)
     if upload_dir is not None:
         from pathlib import Path
-        setattr_fn(files, "UPLOAD_DIR", Path(upload_dir))
+        from app.services.media import storage
+        setattr_fn(storage, "upload_dir", lambda: Path(upload_dir))
     return {"client": client, "events": events}
 
 
