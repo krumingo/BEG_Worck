@@ -1368,6 +1368,7 @@ async def reverse_act(database, *, user: Dict[str, Any], act_id: str, key: Keyed
                 if offer.get("id"):
                     touched[olid] = ol
         number = await next_act_number(tenant, session)
+        layers = act_layers(act)
         reversal = {
             "_id": rev_id, "id": rev_id, "org_id": user["org_id"],
             "project_id": act["project_id"], "source_offer_id": act.get("source_offer_id"),
@@ -1383,6 +1384,14 @@ async def reverse_act(database, *, user: Dict[str, Any], act_id: str, key: Keyed
             "status": ACCEPTED, "kind": KIND_REVERSAL, "reversal_of_act_id": act_id,
             "reversal_reason": reason, "revision": 1, "created_at": now, "updated_at": now,
             "created_by": user["id"], "accepted_at": now, "accepted_by": user["id"],
+            # BOT4-15 (FLOW-004): the layers are reversed with the act — act + сторно = 0 on
+            # every layer, not only on the gross
+            "retention_percent": layers["retention_percent"],
+            "retention_amount": 0.0 - layers["retention"],
+            "retention_due_date": layers["retention_due_date"],
+            "advance_offset_amount": 0.0 - layers["advance_offset"],
+            "other_deductions": 0.0 - layers["other_deductions"],
+            "other_deductions_note": layers["other_deductions_note"],
         }
         await tenant.client_acts.insert_one(dict(reversal), session=session)
         res = await tenant.client_acts.find_one_and_update(

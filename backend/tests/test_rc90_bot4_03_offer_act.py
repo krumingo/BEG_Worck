@@ -76,7 +76,6 @@ def test_01_offer_act_remainder_invoice_reversal_chain(monkeypatch):
 
 
 @real
-@pytest.mark.xfail(strict=True, reason="BOT4-15")
 def test_02_reversal_cancels_the_layers_too(monkeypatch):
     """Оригинал + сторно: бруто, аванс, задържане, удръжки и нето дават нула."""
     async def sc(c, op):
