@@ -1328,8 +1328,8 @@ async def void_line_links(actor: dict, report: dict, why: str) -> None:
 # ─────────────────────────────────────────────── move to another object (О3)
 async def move_line(actor: dict, line_id: str, new_project_id: str, reason: str,
                     new_activity: Optional[str] = None) -> dict:
-    """О3: the office (Admin / Owner / Accountant) or the approver (SiteManager of the new
-    object) moves a report line to the right object BEFORE payment. The new object needs a
+    """О3: the office (Admin / Owner / Accountant) or the approver (SiteManager of BOTH
+    objects) moves a report line to the right object BEFORE payment. The new object needs a
     presence (В1 may create it), the slot there must be free, and the line needs a NEW approval
     (an approved line is reset: work_session flagged, budget, downtime and akord voided)."""
     from app.services.project_guards import check_project_writable
@@ -1344,6 +1344,8 @@ async def move_line(actor: dict, line_id: str, new_project_id: str, reason: str,
         raise HTTPException(status_code=404, detail="Report not found")
     if not line.get("worker_id"):
         raise HTTPException(status_code=400, detail="Старият формат на отчет не се мести — отвори деня.")
+    if actor.get("role") not in OFFICE_ROLES:                    # BOT1-07: the object it leaves, too
+        await check_may_report(tenant, actor, "", line.get("project_id"))
     check_not_paid(line)
     if line.get("status") == LATE_STATUS:
         raise HTTPException(status_code=400, detail={"error_code": ERR_LATE,

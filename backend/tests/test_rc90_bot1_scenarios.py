@@ -642,7 +642,6 @@ def test_s6_move_is_refused_for_a_taken_slot_a_paid_line_and_a_technician(monkey
     run(monkeypatch, backend, scenario)
 
 
-@pytest.mark.xfail(strict=True, reason="BOT1-07 FLOW-013 О3: SiteManager мести ред от обект, на който не е член (move_line не проверява изходния обект)")
 def test_s6_site_manager_cannot_pull_in_a_line_from_an_object_he_has_no_access_to(monkeypatch, backend):
     """FLOW-002 / О3: „местят Админ/офис и одобряващият“ — одобряващият на ОБЕКТА. SiteManager
     (член само на P) не бива да издърпва ред от P2, на който не е член."""

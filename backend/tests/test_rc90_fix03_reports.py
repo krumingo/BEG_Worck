@@ -197,3 +197,19 @@ def test_06_site_manager_reviews_only_his_objects_on_every_review_path(monkeypat
         r = await c.post("/api/daily-reports/%s/reject" % ids[2], headers=headers("sm2"), json=rej)
         assert r.status_code == 200, r.text
     run(monkeypatch, backend, scenario)
+
+
+# ═══════════════════════════════════════════════ BOT1-07 — изходният обект
+def test_07_site_manager_of_both_objects_moves_the_line(monkeypatch, backend):
+    async def scenario(c, op):
+        await mark(op, W0, "Present", P2)
+        rid = (await legacy_tech(c, [(W0, 4)])).json()["draft_report_ids"][0]
+        body = {"project_id": P2, "reason": "грешен обект"}
+
+        async def move():
+            return await c.post("/api/labor/lines/%s/move" % rid, headers=headers("sm"), json=body)
+        assert (await move()).status_code == 403                      # not in the team of P2
+        await op.projects.update_one({"id": P2}, {"$set": {"default_site_manager_id": "sm"}})
+        r = await move()
+        assert r.status_code == 200 and (await lines(op, id=rid))[0]["project_id"] == P2, r.text
+    run(monkeypatch, backend, scenario)
