@@ -75,7 +75,6 @@ def test_04_site_manager_cannot_drive_the_status(monkeypatch, status):
 
 
 @real
-@pytest.mark.xfail(strict=True, reason="BOT4-02")
 def test_05_generic_put_does_not_pause_without_the_p04a_fields(monkeypatch):
     """P-04A: спиране само с отговорна страна, обхват, дата и условие."""
     async def sc(c, op):
@@ -85,7 +84,6 @@ def test_05_generic_put_does_not_pause_without_the_p04a_fields(monkeypatch):
 
 
 @real
-@pytest.mark.xfail(strict=True, reason="BOT4-02")
 def test_06_generic_put_does_not_resume_without_the_seven_checks(monkeypatch):
     async def sc(c, op):
         ok(await c.post(f"/api/projects/{PRJ}/pause", headers=hdr("owner-a"), json=PAUSE))

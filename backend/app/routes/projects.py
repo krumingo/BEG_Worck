@@ -346,6 +346,17 @@ async def update_project(project_id: str, data: ProjectUpdate, request: Request,
             # BOT4-01 (FLOW-001 P-07): the project manager edits the project; activating,
             # pausing, resuming, completing and archiving it is Owner/Admin.
             project_status_flow.require_lifecycle_role(user)
+            # BOT4-02 (FLOW-001 P-04A): pause and resume carry their own fields (who asked,
+            # who is responsible, scope, date, condition; the seven checks). „Stopped“ is not a
+            # canonical status (P-04) — it was the way around them; existing ones are resumed.
+            special = "pause" if new_status in project_status_flow.RESUMABLE else (
+                "resume" if new_status == "Active"
+                and current_status in project_status_flow.RESUMABLE else None)
+            if special:
+                raise lifecycle.refuse(
+                    409, "USE_LIFECYCLE_ENDPOINT",
+                    "Спирането и възобновяването стават от страницата на обекта — с причина, "
+                    "отговорна страна и условие (POST /projects/{id}/%s)" % special)
         if current_status != new_status and new_status in LIFECYCLE_ENDPOINT_STATUSES:
             # PRJ-01 (FG-239): archive/cancel need a reason, Owner/Admin and an AuditEvent.
             raise lifecycle.refuse(

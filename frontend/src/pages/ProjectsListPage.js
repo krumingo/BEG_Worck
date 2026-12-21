@@ -51,9 +51,10 @@ const STATUS_COLORS = {
 
 const STATUS_TRANSITIONS = {
   Draft: ["Active", "Cancelled"],
-  Active: ["Paused", "Stopped", "Completed"],
-  Paused: ["Active", "Stopped", "Cancelled"],
-  Stopped: ["Active", "Cancelled"],
+  // BOT4-02 (P-04A): pause / resume only from the project page (ProjectLifecycleBar)
+  Active: ["Completed"],
+  Paused: ["Cancelled"],
+  Stopped: ["Cancelled"],
   Completed: ["Archived"],   // RC90 WP-12: „Приключи финансово“ is on the project page (P-10 check)
   FinanciallyClosed: ["Archived"],
   Cancelled: ["Archived"],
@@ -513,6 +514,9 @@ function ProjectWizard({ form, setForm, editing, managers, saving, onSave, statu
                   )}
                 </SelectContent>
               </Select>
+              {editing && statusTransitions && ["Active", "Paused", "Stopped"].includes(form._origStatus) && (
+                <p className="text-[10px] text-muted-foreground mt-1" data-testid="pause-from-project-hint">{t("wp12.life.pauseFromProject")}</p>
+              )}
               {form.status === "Completed" && <p className="text-[9px] text-amber-400 mt-1">Приключен: блокира нови разходи и отчети</p>}
             </div>
             <div>

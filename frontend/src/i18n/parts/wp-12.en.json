@@ -61,6 +61,7 @@
       "cancel": "Cancel",
       "confirm": "Confirm",
       "failed": "The action was not saved",
+      "pauseFromProject": "Pause and resume from the project page",
       "fillRequired": "Fill in the required fields",
       "parties": {
         "client": "Client",

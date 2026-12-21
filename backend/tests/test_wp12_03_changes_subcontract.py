@@ -249,3 +249,19 @@ def test_13_the_final_act_is_made_before_the_financial_close(monkeypatch, status
             "project_id": PRJ, "subcontractor_id": "bot4-sub", "title": "Нов"})
         assert r.status_code == code, r.text[:200]
     run(monkeypatch, sc)
+
+
+# ───────────────────────────────────────────────────────── BOT4-02
+@real
+@pytest.mark.parametrize("old,new", [("Active", "Stopped"), ("Stopped", "Active"),
+                                     ("Paused", "Stopped"), ("Stopped", "Paused")])
+def test_14_no_way_around_the_pause_and_the_resume(monkeypatch, old, new):
+    async def sc(c, op):
+        await op.projects.update_one({"id": PRJ}, {"$set": {"status": old}})
+        r = await c.put("/api/projects/%s" % PRJ, headers=hdr("owner-a"),
+                        json={"status": new, "status_reason": "проба"})
+        assert r.status_code == 409 and code_of(r) == "USE_LIFECYCLE_ENDPOINT", r.text[:200]
+        # редакцията на спрян обект без смяна на статуса минава
+        ok(await c.put("/api/projects/%s" % PRJ, headers=hdr("owner-a"),
+                       json={"status": old, "notes": "бележка"}))
+    run(monkeypatch, sc, backend="real")
