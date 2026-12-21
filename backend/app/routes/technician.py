@@ -12,8 +12,10 @@ import uuid
 from app.db import db
 from app.tenancy import project_team
 from app.deps.auth import get_current_user
+from app.deps.media_acl import readable_media
 from app.tenancy.data_access import TenantData
 from app.services import labor_report_service as labor
+from app.services import paused_object
 
 
 def _tenant(user: dict) -> TenantData:
@@ -44,6 +46,7 @@ class DailyReportSubmit(BaseModel):
     # RC90 WP-03: a past day only as „Закъснял — чака офиса" (Р61(3)); over 8 h confirmed (Р182)
     late_request: bool = False
     over_8_confirmed: bool = False
+    pause_reason: Optional[str] = None          # Р203: why on a paused object
 
 
 class QuickSMR(BaseModel):
@@ -102,7 +105,7 @@ async def my_sites(user: dict = Depends(get_current_user)):
     # Get assigned projects
     if user["role"] in ["Admin", "Owner", "SiteManager"]:
         projects = await tenant.projects.find(
-            {"org_id": org_id, "status": {"$in": ["Active", "Draft"]}},
+            {"org_id": org_id, "status": {"$in": ["Active", "Draft", "Paused"]}},   # Р203: paused — with a reason
             {"_id": 0, "id": 1, "name": 1, "code": 1, "address_text": 1, "owner_id": 1, "parent_project_id": 1},
         ).to_list(50)
     else:
@@ -199,6 +202,7 @@ async def my_sites(user: dict = Depends(get_current_user)):
             "approved_count": approved_count,
             "pending_requests": pending_reqs,
             "has_report_today": reported_workers > 0,
+            "paused": await paused_object.paused_since(tenant, org_id, pid),        # Р203: {from, message} / null
         })
 
     return {"sites": result, "total": len(result)}
@@ -262,13 +266,16 @@ async def get_site_detail(project_id: str, user: dict = Depends(get_current_user
     reported_hours = round(sum(d.get("hours", 0) for d in drafts_today), 1)
 
     # Guidance photos (from media linked to project context)
-    photos = await tenant.media_files.find(
-        {"org_id": org_id, "context_type": "project", "context_id": project_id},
-        {"_id": 0, "id": 1, "url": 1, "filename": 1},
-    ).sort("created_at", -1).to_list(6)
+    # Р200 (В8/R20): only what this user may read — a photo of a receipt / an invoice linked to
+    # the object is not shown (nor named) to the crew
+    rows = await tenant.media_files.find(
+        {"context_type": "project", "context_id": project_id, "status": {"$ne": "archived"}},
+        {"_id": 0}).sort("created_at", -1).to_list(50)
+    photos = [{k: r.get(k) for k in ("id", "url", "filename")} for r in (await readable_media(user, rows))[:6]]
 
     return {
         "project_id": project_id,
+        "paused": await paused_object.paused_since(tenant, org_id, project_id),     # Р203
         "name": project.get("name", ""),
         "code": project.get("code", ""),
         "address_text": project.get("address_text", ""),
@@ -438,6 +445,7 @@ class AttendanceRosterSubmit(BaseModel):
     removal_reason: Optional[str] = None
     # RC90 WP-03: a past day is corrected only by the office, with a reason
     reason: Optional[str] = None
+    pause_reason: Optional[str] = None          # Р203: why on a paused object
     # status: Present, Leave, SickLeave, Absent, Other
 
 
@@ -553,6 +561,17 @@ async def save_site_attendance(project_id: str, data: AttendanceRosterSubmit, us
                 "message": "Посочете причина за премахването от списъка (присъствието се анулира)"})
     reason = reason or attendance_void.DEFAULT_ROSTER_REASON
 
+    # Р203: a NEW presence on a paused object needs a reason — asked before anything is written;
+    # saving a list that already stands asks nothing
+    stands = {e.get("user_id"): e.get("status") for e in await tenant.attendance_entries.find(
+        {"org_id": org_id, "date": d, "project_id": project_id, "user_id": {"$in": list(keep_ids)}},
+        {"_id": 0, "user_id": 1, "status": 1}).to_list(None)}
+    marks = {w.get("worker_id") or w.get("id", ""): w.get("status") or "Present" for w in data.workers}
+    fresh = [w for w, st in marks.items() if w and st in labor.PRESENT_STATUSES and stands.get(w) != st]
+    paused = {}
+    if fresh:
+        paused = await paused_object.check(tenant, org_id, project_id, d, data.pause_reason or data.reason)
+
     workers = []
     submitted_ids = set()
     for w in data.workers:
@@ -574,7 +593,8 @@ async def save_site_attendance(project_id: str, data: AttendanceRosterSubmit, us
         from app.routes.attendance import attendance_day_key
         day_key = attendance_day_key(org_id, wid, project_id, d)   # FG-635/640 (PWA-02)
         site_update = {"$inc": {"version": 1}, "$set": {
-            "status": status, "project_id": project_id, "updated_at": now, "note": ""}}
+            "status": status, "project_id": project_id, "updated_at": now, "note": "",
+            **(paused if status in labor.PRESENT_STATUSES else {})}}
         if existing_att:
             # FG-663: same status on the same object → nothing to write (a plain save on a
             # closed day is harmless); a CHANGE on a closed day is refused for this worker
@@ -601,6 +621,7 @@ async def save_site_attendance(project_id: str, data: AttendanceRosterSubmit, us
                     "marked_by_user_id": user["id"],
                     "source": "TechPortal",
                     "attendance_day_key": day_key,
+                    **(paused if status in labor.PRESENT_STATUSES else {}),
                 })
             except DuplicateKeyError:
                 # a concurrent save marked the same worker and day first: already marked —
@@ -617,6 +638,8 @@ async def save_site_attendance(project_id: str, data: AttendanceRosterSubmit, us
                     await tenant.attendance_entries.update_one(
                         {"org_id": org_id, "attendance_day_key": day_key}, site_update)
 
+    for wid in set(fresh) - {r.get("worker_id") for r in refused}:
+        await paused_object.audit_presence(user, project_id, d, wid, paused, "technician")
     for r in refused:                            # FG-661: each refusal is on record
         await attendance_void.audit_refusal(user, r, project_id, d)
     # Workers who were in the previous roster but not in the new list: VOID (FG-650)
@@ -1056,7 +1079,8 @@ async def submit_daily_report_core(data: DailyReportSubmit, user: dict, sync_sta
           "activity": entry.smr_type, "hours": entry.hours} for entry in data.entries],
         reason=data.general_notes or " ".join(e.notes or "" for e in data.entries).strip() or None,
         sync=bool(sync_stamp), allow_auto_presence=True, late_request=data.late_request,
-        over_8_confirmed=data.over_8_confirmed)                 # Р182/Р183: the same question here
+        over_8_confirmed=data.over_8_confirmed,                 # Р182/Р183: the same question here
+        pause_reason=data.pause_reason)                         # Р203
     auto_presence = [p["auto_presence"] for p in plans if p.get("auto_presence")]
     # RC90 WP-03: a late request („Закъснял — чака офиса", Р61(3)) writes only its lines —
     # no presence, no „ново СМР", no work_report summary until the office confirms it
@@ -1164,10 +1188,11 @@ async def submit_daily_report_core(data: DailyReportSubmit, user: dict, sync_sta
             existing_att = await tenant.attendance_entries.find_one(
                 {"org_id": org_id, "date": today, "user_id": wid, "project_id": data.project_id}, **kw
             )
-            if not existing_att and any(ap["worker_id"] == wid for ap in auto_presence):
+            auto = next((ap for ap in auto_presence if ap["worker_id"] == wid), None)
+            if not existing_att and auto:
                 # RC90 WP-03 — В1: the presence the report creates is ``source=report``
                 await _insert_auto_attendance(tenant, kw, labor.auto_presence_doc(
-                    user, data.project_id, today, wid, now))
+                    user, data.project_id, today, wid, now, auto.get("paused")))
 
             # Check if SMR type is unknown → create missing_smr
             if smr_source == "manual":
@@ -1494,6 +1519,7 @@ class DraftLineUpdate(BaseModel):
     hours: Optional[float] = None
     notes: Optional[str] = None
     over_8_confirmed: bool = False              # RC90 WP-03 (Р182): as on the report itself
+    pause_reason: Optional[str] = None          # Р203: why on a paused object
 
 
 
@@ -1628,7 +1654,7 @@ async def update_draft(draft_id: str, data: DraftLineUpdate, user: dict = Depend
     # LAB-R96: through the service (a new activity is a new key → "Вече има отчет"; editor kept)
     return await labor.update_line(user, doc, {"smr_type": data.smr_type, "hours": data.hours,
                                                "notes": data.notes},
-                                   over_8_confirmed=data.over_8_confirmed)
+                                   over_8_confirmed=data.over_8_confirmed, pause_reason=data.pause_reason)
 
 
 @router.delete("/technician/draft/{draft_id}")
