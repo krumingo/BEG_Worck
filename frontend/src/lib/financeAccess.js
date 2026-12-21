@@ -24,6 +24,13 @@
  * for PEOPLE_VIEW_ROLES) fails when these lists drift from the backend.
  */
 export const FINANCE_ROLES = ["Admin", "Owner", "Accountant"];
+/*
+ *   FIELD_ROLES          RC90 WP-01 (Р182, FLOW-037 §3.4): the portal roles that never see
+ *                        money — "Пари" becomes "Часове"; the company switch "workers see
+ *                        pay" does not apply to them. Mirror of backend app/constants.py
+ *                        FIELD_ROLES (tests/test_wp01_01_roles_rights.py fails on drift).
+ */
+export const FIELD_ROLES = ["Worker", "Technician", "Driver"];
 export const BUDGET_VIEW_ROLES = ["Admin", "Owner", "Accountant", "SiteManager"];
 export const PEOPLE_VIEW_ROLES = ["Admin", "Owner", "Accountant", "SiteManager"];
 
@@ -37,4 +44,8 @@ export function canReadBudgetView(role) {
 
 export function canReadPeople(role) {
   return PEOPLE_VIEW_ROLES.includes(role);
+}
+
+export function isFieldRole(role) {
+  return FIELD_ROLES.includes(role);
 }

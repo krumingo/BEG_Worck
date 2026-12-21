@@ -52,11 +52,10 @@ SCAN_ROOTS = ("app", "scripts")
 SCAN_FILES = ("server.py",)
 
 #: Today's writers (П2 step 1 done: finance.py's writes now live in the Payment Core;
-#: step 2 done: subcontractors.py №18, №19 write through it too).
+#: step 2 done: subcontractors.py №18, №19 write through it too; RC90 WP-04 (steps 4–5):
+#: hr.py №11, №13 + the FIX-PAY-01 tranche row and pay_runs.py №16 write through it too).
 CURRENT_WRITERS = {
-    "app/services/payment_core.py",   # FLOW-006, writers №1–9 (step 1), №18–19 (step 2)
-    "app/routes/hr.py",               # №11, №13 + FIX-PAY-01 tranche row — step 4
-    "app/routes/pay_runs.py",         # №16 — step 5
+    "app/services/payment_core.py",   # FLOW-006 — the one writer (Р117)
 }
 TARGET_WRITERS = {"app/services/payment_core.py"}
 
@@ -153,8 +152,8 @@ def test_finance_routes_write_through_the_payment_core():
     assert "app/routes/finance.py" not in ledger_writers()
 
 
-@pytest.mark.xfail(strict=True, reason="П2 steps 4–5: hr, pay_runs still write the ledger")
 def test_target_only_payment_core_writes():
+    """RC90 WP-04: the target is reached — the xfail marker is removed in that same step."""
     assert set(ledger_writers()) == TARGET_WRITERS
 
 

@@ -689,6 +689,9 @@ ENFORCE_EXTRA_WRITES = {
     ("PUT", "/api/settings/payment-approval-limit"): "denial",
     ("POST", "/api/payment-approvals/{approval_id}/approve"): "denial",
     ("POST", "/api/payment-approvals/{approval_id}/reject"): "denial",
+    # RC90 WP-12 (check_money_write): invoicing and reversing a client act.
+    ("POST", "/api/client-acts/{act_id}/invoice"): "denial",
+    ("POST", "/api/client-acts/{act_id}/reverse"): "denial",
 }
 # OFF-02 (R67, Krum 09.11.2026): the offer writes refuse every non-finance role in all three
 # modes (require_money_write); in enforce the refusal is audited, like SEC-01's.

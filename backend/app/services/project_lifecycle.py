@@ -77,7 +77,9 @@ def _any_reference(project_id: str) -> Dict[str, Any]:
 STRUCTURAL = frozenset({"project_team", "project_phases", "audit_logs"})
 
 #: Statuses that FLOW-001 P-08 reopens to ``Active``.
-REOPENABLE = frozenset({"Completed"})
+#: RC90 WP-12: a financially closed project is reopened the same way (warranty, defect …);
+#: it then has to be closed technically and financially again.
+REOPENABLE = frozenset({"Completed", "FinanciallyClosed"})
 #: P-08 lists why a closed project is opened again.
 REOPEN_KINDS = ("warranty", "defect", "completion", "additional_work", "correction")
 
@@ -88,7 +90,10 @@ TRANSITIONS: Dict[str, List[str]] = {
     "Active": ["Paused", "Stopped", "Completed"],
     "Paused": ["Active", "Stopped", "Cancelled"],
     "Stopped": ["Active", "Cancelled"],
-    "Completed": ["Archived"],
+    # RC90 WP-12 (FLOW-001 P-10): Приключен технически → Приключен финансово, only through
+    # POST /projects/{id}/financial-close (the generic PUT refuses it, as archive/cancel)
+    "Completed": ["Archived", "FinanciallyClosed"],
+    "FinanciallyClosed": ["Archived"],
     "Cancelled": ["Archived"],
     "Overhead": ["Active", "Archived"],
     "Archived": [],

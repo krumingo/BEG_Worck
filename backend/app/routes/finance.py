@@ -423,6 +423,23 @@ async def get_settings(user: dict = Depends(require_m5)):
     }
 
 
+def _int_setting(data: dict, key: str) -> int:
+    """RC90 WP-07: an invoice-number setting is a whole number ≥ 1 — anything else (text,
+    a fraction, a bool, null, ≤ 0) → 422, nothing written (was a bare ``int()`` → 500)."""
+    value = data.get(key)
+    if isinstance(value, bool):
+        value = None
+    if isinstance(value, str) and value.strip().isdigit():
+        value = int(value.strip())
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    if not isinstance(value, int) or value < 1 or value > 10**9:
+        raise HTTPException(status_code=422, detail={
+            "error_code": "INVOICE_NUMBER_INVALID",
+            "message": "Номерът трябва да е цяло число по-голямо от 0", "field": key})
+    return value
+
+
 @router.put("/finance/invoice-settings")
 async def update_settings(data: dict, user: dict = Depends(require_m5)):
     """Update invoice numbering settings (Admin only)"""
@@ -444,7 +461,7 @@ async def update_settings(data: dict, user: dict = Depends(require_m5)):
             update["issued_prefix"] = prefix
     
     if "issued_next_number" in data:
-        requested = int(data["issued_next_number"])
+        requested = _int_setting(data, "issued_next_number")
         safe_number = await get_safe_starting_number(_tenant(user), "Issued", requested)
         update["issued_next_number"] = safe_number
         if safe_number != requested:
@@ -452,7 +469,7 @@ async def update_settings(data: dict, user: dict = Depends(require_m5)):
             pass
     
     if "issued_starting_number" in data:
-        update["issued_starting_number"] = int(data["issued_starting_number"])
+        update["issued_starting_number"] = _int_setting(data, "issued_starting_number")
     
     if "received_auto_numbering" in data:
         update["received_auto_numbering"] = bool(data["received_auto_numbering"])
@@ -463,7 +480,7 @@ async def update_settings(data: dict, user: dict = Depends(require_m5)):
             update["received_prefix"] = prefix
     
     if "received_next_number" in data:
-        requested = int(data["received_next_number"])
+        requested = _int_setting(data, "received_next_number")
         safe_number = await get_safe_starting_number(_tenant(user), "Received", requested)
         update["received_next_number"] = safe_number
     
@@ -571,6 +588,11 @@ async def create_transfer(data: dict, user: dict = Depends(require_m5),
                                               destination_account=dst, amount=amount, date=date,
                                               note=note, idempotency_key=key)
         transfer_id = written["transfer_id"]
+        # RC90 WP-07 (Р194): money moved INTO a person's accountable account waits for the
+        # holder's „Получих“ (pending → received); the ledger rows above are the money.
+        from app.services.accountable import record_handover
+        await record_handover(tenant, user, dst, transfer_id=transfer_id, amount=amount,
+                              date=date, note=note, source_account_id=from_id)
         await log_audit(org, user["id"], user["email"], "transfer_created", "transfer", transfer_id,
                         {"amount": amount, "from": from_id, "to": to_id})
         return {"transfer_id": transfer_id, "amount": amount, "from_account_id": from_id, "to_account_id": to_id}
@@ -708,6 +730,12 @@ async def create_account(data: FinancialAccountCreate, user: dict = Depends(requ
         "created_at": now,
         "updated_at": now,
     }
+    if data.kind is not None or data.holder_user_id is not None:
+        # RC90 WP-07 (Р194): a personal accountable account — one per holder, Cash, a user
+        # of THIS tenant (the shared rule of app.services.accountable)
+        from app.services.accountable import check_new_accountable
+        account.update(await check_new_accountable(_tenant(user), data.kind, data.holder_user_id,
+                                                   data.type))
     await _tenant(user).financial_accounts.insert_one(account)
     await log_audit(user["org_id"], user["id"], user["email"], "account_created", "account", account["id"],
                     {"name": data.name, "type": data.type})

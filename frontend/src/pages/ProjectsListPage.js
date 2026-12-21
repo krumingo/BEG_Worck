@@ -45,6 +45,7 @@ const STATUS_COLORS = {
   Stopped: "bg-orange-500/20 text-orange-400 border-orange-500/30",
   Overhead: "bg-violet-500/20 text-violet-400 border-violet-500/30",
   Archived: "bg-gray-500/20 text-gray-300 border-gray-500/30",
+  FinanciallyClosed: "bg-indigo-500/20 text-indigo-300 border-indigo-500/30",   // RC90 WP-12 (P-10)
 };
 
 const STATUS_TRANSITIONS = {
@@ -52,7 +53,8 @@ const STATUS_TRANSITIONS = {
   Active: ["Paused", "Stopped", "Completed"],
   Paused: ["Active", "Stopped", "Cancelled"],
   Stopped: ["Active", "Cancelled"],
-  Completed: ["Archived"],
+  Completed: ["Archived"],   // RC90 WP-12: „Приключи финансово“ is on the project page (P-10 check)
+  FinanciallyClosed: ["Archived"],
   Cancelled: ["Archived"],
   Overhead: ["Active", "Archived"],
   Archived: [],
@@ -61,6 +63,7 @@ const STATUS_TRANSITIONS = {
 const STATUS_BG = {
   Draft: "Чернова", Active: "Активен", Paused: "Пауза", Stopped: "Спрян",
   Completed: "Приключен", Cancelled: "Отменен", Overhead: "Режиен", Archived: "Архивиран",
+  FinanciallyClosed: "Приключен финансово",
 };
 
 const TYPE_COLORS = {
@@ -310,7 +313,7 @@ export default function ProjectsListPage() {
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="all">{t("common.allStatuses")}</SelectItem>
-            {["Draft", "Active", "Paused", "Completed", "Cancelled"].map((s) => (
+            {["Draft", "Active", "Paused", "Completed", "FinanciallyClosed", "Cancelled"].map((s) => (
               <SelectItem key={s} value={s}>{t(`projects.status.${getStatusKey(s)}`)}</SelectItem>
             ))}
           </SelectContent>

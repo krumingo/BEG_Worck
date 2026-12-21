@@ -865,8 +865,12 @@ async def labor_lines(org_id: str, *, project_id: Optional[str] = None,
     profiles = await _profiles(tenant, org_id, (v["worker_id"] for v in everything))
     runs = await _run_rows(tenant, org_id, (v["pay_run_id"] for v in everything))
     akord = await akord_terms(tenant, org_id, everything)
+    down = await downtime_terms(tenant, org_id, everything)                            # Р151
+    from app.services import akord_downtime_pay                                       # RC90 WP-04 / В6
+    akord_downtime_pay.apply(akord, down, everything, profiles, is_akord=lambda p: pay_type_of(p) == AKORD,
+                             with_rates=with_rates, day_snapshot=day_snapshot)
     _cost(everything, profiles, runs, akord, await foreign_roundups(tenant, org_id, everything))
-    _mark_cost_types(everything, await downtime_terms(tenant, org_id, everything))   # Р151
+    _mark_cost_types(everything, down)                                                 # Р151
     return [v for v in everything if v["line_id"] in ids]
 
 

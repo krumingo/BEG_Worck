@@ -72,6 +72,7 @@ export const ROUTE_TEMPLATES = [
   // === RC90 WP-08 END ===
 
   // === RC90 WP-10 BEGIN ===
+  "/photos",
   // === RC90 WP-10 END ===
 
   // === RC90 WP-11 BEGIN ===

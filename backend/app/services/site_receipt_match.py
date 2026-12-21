@@ -89,7 +89,22 @@ STATUS_LABELS = {KIND_INVOICE_LINE: "цена от фактура",
 
 DECISION_CONFIRMED = "confirmed"
 DECISION_NOT_HERE = "not_for_this_project"
-DECISIONS = (DECISION_CONFIRMED, DECISION_NOT_HERE)
+# RC90 WP-07 (Р196(3), Р198, В5) — the new outcomes of a line check:
+#   partial          ⚠ only part of it is on the site (``qty_present`` < the allocated qty;
+#                      Р198 „липса при приемане = ⚠“) — the technician;
+#   office_confirmed ✓ the office checked it (a project without a technician, company
+#                      property, the car — Р196(3); or the office accepts a line — Р198);
+#   self_confirmed   ✓ bought by the project's own technician = confirmed (Р196(3), В5) —
+#                      written by the system when the receipt is sent.
+DECISION_PARTIAL = "partial"
+DECISION_OFFICE = "office_confirmed"
+DECISION_SELF = "self_confirmed"
+#: What the project technician may answer (the original two + ⚠ part).
+DECISIONS = (DECISION_CONFIRMED, DECISION_NOT_HERE, DECISION_PARTIAL)
+#: Every outcome a check record may carry.
+ALL_DECISIONS = DECISIONS + (DECISION_OFFICE, DECISION_SELF)
+#: ✓ — the line may go on (the others block the office approval: ⏳ open, ⚠, ✗).
+OK_DECISIONS = (DECISION_CONFIRMED, DECISION_OFFICE, DECISION_SELF)
 
 DIRECT_RECEIPT = "receive_from_supplier_to_project"
 ACCEPT = "accept_project_delivery"
@@ -799,6 +814,11 @@ async def check_line(user: dict, key: str, line_id: str, body: Dict[str, Any]
         raise _refuse(422, "UNKNOWN_DECISION", "Изберете: потвърждавам или не са за обекта")
     note = _text(body.get("note"), required=decision == DECISION_NOT_HERE,
                  code="NOTE_REQUIRED", message="Напишете защо не са за този обект")
+    qty_present = None
+    if decision == DECISION_PARTIAL:     # RC90 WP-07 (Р198): ⚠ only part is here
+        qty_present = _f(body.get("qty_present"))
+        if qty_present is None or isinstance(body.get("qty_present"), bool) or qty_present < 0:
+            raise _refuse(422, "QTY_PRESENT_REQUIRED", "Посочете колко има на обекта")
     corrects = body.get("corrects_check_id") or None
     tenant = TenantData.for_user(db, user)
     # Permission: only the project's technician (Р126 „техникът на обекта").
@@ -806,7 +826,7 @@ async def check_line(user: dict, key: str, line_id: str, body: Dict[str, Any]
         raise _refuse(403, "NOT_PROJECT_TECHNICIAN",
                       "Само техникът на обекта потвърждава материалите")
     fingerprint = {"invoice_line_id": line_id, "project_id": pid, "decision": decision,
-                   "note": note, "corrects_check_id": corrects}
+                   "note": note, "corrects_check_id": corrects, "qty_present": qty_present}
 
     async def work(session):
         line = await tenant.invoice_lines.find_one({"id": line_id}, {"_id": 0},
@@ -827,6 +847,9 @@ async def check_line(user: dict, key: str, line_id: str, body: Dict[str, Any]
                           check_id=head.get("id"))
         if corrects and (not head or head.get("id") != corrects):
             raise _refuse(409, "CHECK_STALE", "Коригираната проверка не е текущата")
+        if qty_present is not None and qty_present >= qty - 1e-9:
+            raise _refuse(422, "QTY_PRESENT_NOT_PARTIAL",
+                          "Количеството е цялото — изберете „Има го“")
         seq = int((head or {}).get("seq") or 0) + 1
         doc = {"_id": f"{tenant.org_id}:{subject}:{seq}", "id": f"ilc_{line_id}_{pid}_{seq}",
                "org_id": tenant.org_id, "subject": subject, "seq": seq,
@@ -834,10 +857,12 @@ async def check_line(user: dict, key: str, line_id: str, body: Dict[str, Any]
                "project_id": pid, "allocated_qty": qty, "decision": decision, "note": note,
                "corrects_check_id": corrects, "checked_by": user["id"],
                "checked_at": lifecycle.now_iso(), "idempotency_key": key, "rule": RULE}
+        if qty_present is not None:
+            doc["qty_present"] = qty_present
         await _insert_head(tenant.collection(CHECKS), doc, session)
         public = {k: v for k, v in doc.items() if k != "_id"}
         notified = 0
-        if decision == DECISION_NOT_HERE:
+        if decision in (DECISION_NOT_HERE, DECISION_PARTIAL):
             notified = await notify(
                 tenant, await _users(tenant, OFFICE_ROLES, session=session),
                 ntype=NOTIFY_LINE_FLAG, subject=public["id"],
@@ -857,3 +882,78 @@ async def check_line(user: dict, key: str, line_id: str, body: Dict[str, Any]
 
     return await lifecycle.keyed_transaction(user, key, "material.invoice_line_site.check",
                                              fingerprint, work)
+
+
+# ═════════════════════════════════════════════ RC90 WP-07 — checks of receipt lines
+#
+# Р196(3): every receipt line is checked on the site: by the project's technician
+# (✓ / ⚠ / ✗ above, ``check_line``), by the system when the technician bought it himself
+# (``self_confirmed``, В5), and by the office for a project without a technician,
+# company property and the car (``office_confirmed``). The record is the same
+# append-only ``invoice_line_site_checks`` row (seq + 1 corrects, never an edit).
+# The subject of a project allocation stays ``<line>:<project>`` (the shape above);
+# a non-project destination is ``<line>:<type>:<ref>``.
+
+def check_subject(line_id: str, dest_type: str, ref_id: str) -> str:
+    if dest_type == "project":
+        return f"{line_id}:{ref_id}"
+    return f"{line_id}:{dest_type}:{ref_id}"
+
+
+async def current_checks(tenant, line_ids: Iterable[str], *, session=None) -> Dict[str, dict]:
+    """{subject: the current (highest seq) check} of the given lines."""
+    ids = [i for i in line_ids if i]
+    if not ids:
+        return {}
+    kw = {"session": session} if session is not None else {}
+    return _current([d async for d in tenant.collection(CHECKS).find(
+        {"invoice_line_id": {"$in": ids}}, {"_id": 0}, **kw)], "subject")
+
+
+async def project_technician_ids(tenant, project_id: str) -> List[str]:
+    """The current SiteManager / Technician members of a project."""
+    from app.tenancy import project_team
+    members = await project_team.project_member_ids(tenant, project_id)
+    return await _users(tenant, TECHNICIAN_ROLES, ids=members) if members else []
+
+
+async def write_check(tenant, user: dict, *, line: dict, dest_type: str, ref_id: str,
+                      qty: float, decision: str, note: Optional[str], key: Optional[str],
+                      corrects: Optional[str] = None, session=None,
+                      source: str = "office") -> dict:
+    """Write ONE check record (``office_confirmed`` / ``self_confirmed``) with its
+    AuditEvent. A current check of the same allocation is corrected (seq + 1) only when
+    ``corrects`` names it; otherwise 409 ``LINE_ALREADY_CHECKED``."""
+    from app.services import project_lifecycle as lifecycle
+    if decision not in (DECISION_OFFICE, DECISION_SELF):
+        raise _refuse(422, "UNKNOWN_DECISION", "Непознат изход на проверката")
+    subject = check_subject(line["id"], dest_type, ref_id)
+    kw = {"session": session} if session is not None else {}
+    heads = _current([d async for d in tenant.collection(CHECKS).find(
+        {"subject": subject}, {"_id": 0}, **kw)], "subject")
+    head = heads.get(subject)
+    same_alloc = head is not None and abs((_f(head.get("allocated_qty")) or 0) - qty) <= 1e-6
+    if same_alloc and corrects != head.get("id"):
+        raise _refuse(409, "LINE_ALREADY_CHECKED", "Редът вече е проверен", check_id=head.get("id"))
+    seq = int((head or {}).get("seq") or 0) + 1
+    doc = {"_id": f"{tenant.org_id}:{subject}:{seq}",
+           "id": "ilc_%s_%s" % (subject.replace(":", "_"), seq),
+           "org_id": tenant.org_id, "subject": subject, "seq": seq,
+           "invoice_line_id": line["id"], "invoice_id": line.get("invoice_id"),
+           "project_id": ref_id if dest_type == "project" else None,
+           "dest_type": dest_type, "dest_ref_id": ref_id,
+           "allocated_qty": qty, "decision": decision, "note": note,
+           "corrects_check_id": head.get("id") if (same_alloc and head) else None,
+           "checked_by": user["id"], "checked_at": lifecycle.now_iso(),
+           "idempotency_key": key, "rule": "RC90_WP07_R196_line_check", "source": source}
+    await _insert_head(tenant.collection(CHECKS), doc, session)
+    public = {k: v for k, v in doc.items() if k != "_id"}
+    await lifecycle.audit(
+        session, user, action="material.invoice_line_site.check", entity_type="invoice_line",
+        entity_id=line["id"], reason=note or decision,
+        diff={"before": head and {k: head.get(k) for k in ("id", "decision", "note")},
+              "after": {k: public.get(k) for k in ("id", "decision", "note", "dest_type",
+                                                   "dest_ref_id", "allocated_qty", "seq")},
+              "rule": doc["rule"]},
+        key=key, source_flow="FLOW-020")
+    return public

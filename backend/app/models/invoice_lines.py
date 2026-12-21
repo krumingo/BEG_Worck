@@ -5,7 +5,10 @@ Supports multi-allocation: split quantities across multiple projects/warehouses/
 from pydantic import BaseModel, field_validator, model_validator
 from typing import Optional, List, Literal, Any
 
-ALLOCATION_TYPES = ["project", "warehouse", "client"]
+# RC90 WP-07 (Р197(3), Р196): "company_asset" = 🏢 Фирма — имущество (инструмент / машина —
+# never a project cost); "vehicle" = 🚐 the company car (fuel / repair / oil), ref_id = the
+# asset_units id of the car. Neither is a project allocation, so no project cost reads them.
+ALLOCATION_TYPES = ["project", "warehouse", "client", "company_asset", "vehicle"]
 
 class ScanLineRefInput(BaseModel):
     """Reference to specific line in scanned document"""
@@ -16,7 +19,7 @@ class ScanLineRefInput(BaseModel):
 
 class AllocationItem(BaseModel):
     """Single allocation of quantity to a project/warehouse/client"""
-    type: Literal["project", "warehouse", "client"]
+    type: Literal["project", "warehouse", "client", "company_asset", "vehicle"]
     ref_id: str  # Standard key - snake_case
     qty: float
     note: Optional[str] = None
@@ -55,7 +58,7 @@ class InvoiceLineCreate(BaseModel):
     purchased_by_user_id: Optional[str] = None
     
     # DEPRECATED: Single allocation (kept for backward compatibility)
-    allocation_type: Optional[Literal["project", "warehouse", "client"]] = None
+    allocation_type: Optional[Literal["project", "warehouse", "client", "company_asset", "vehicle"]] = None
     allocation_ref_id: Optional[str] = None
     
     # NEW: Multi-allocation support
@@ -78,7 +81,7 @@ class InvoiceLineUpdate(BaseModel):
     vat_percent: Optional[float] = None
     purchased_by_user_id: Optional[str] = None
     # DEPRECATED fields (kept for backward compatibility)
-    allocation_type: Optional[Literal["project", "warehouse", "client"]] = None
+    allocation_type: Optional[Literal["project", "warehouse", "client", "company_asset", "vehicle"]] = None
     allocation_ref_id: Optional[str] = None
     # NEW: Multi-allocation
     allocations: Optional[List[AllocationItem]] = None
@@ -96,7 +99,7 @@ class AllocationInputItem(BaseModel):
     """WH-FIX-01 A4 #10 (Р45): an allocation entered as a PERCENTAGE of the line
     (an input aid only) — converted at once into an exact amount / qty share
     per line by the route; the percentage itself is never stored as the rule."""
-    type: Literal["project", "warehouse", "client"]
+    type: Literal["project", "warehouse", "client", "company_asset", "vehicle"]
     ref_id: str
     qty: Optional[float] = None
     percent: Optional[float] = None
@@ -132,5 +135,5 @@ class InvoiceLineAllocationsUpdate(BaseModel):
 # DEPRECATED: Keep for backward compatibility
 class InvoiceLineAllocationUpdate(BaseModel):
     """DEPRECATED: Use InvoiceLineAllocationsUpdate instead"""
-    allocation_type: Literal["project", "warehouse", "client"]
+    allocation_type: Literal["project", "warehouse", "client", "company_asset", "vehicle"]
     allocation_ref_id: str

@@ -184,6 +184,38 @@ async def can_manage_project(user: dict, project_id: str) -> bool:
     return False
 
 
+# RC90 WP-01 (FLOW-048 "Назначаване на ресурси", master plan К-други): only Krum appoints
+# site leaders. ``can_manage_project`` lets a SiteManager manage the team of their own
+# project, which also let them add ANOTHER SiteManager (a leader) — refused here.
+# Leader roles inside a project team; appointing one needs the company Owner/Admin.
+TEAM_LEADER_ROLES = ("SiteManager",)
+TEAM_LEADER_APPOINTERS = ("Owner", "Admin")
+ERROR_LEADER_APPOINT = "TEAM_LEADER_APPOINT_OWNER_ONLY"
+
+
+def can_assign_team_role(user: dict, role_in_project: str) -> bool:
+    """May ``user`` put somebody on a project team with ``role_in_project``?
+
+    The caller has ALREADY passed :func:`can_manage_project` for the project. A leader
+    role (``TEAM_LEADER_ROLES``) needs Owner/Admin; every other team role keeps the
+    existing rule (whoever manages the project).
+    """
+    if role_in_project in TEAM_LEADER_ROLES:
+        return (user or {}).get("role") in TEAM_LEADER_APPOINTERS
+    return True
+
+
+def require_team_role_assignable(user: dict, role_in_project: str) -> None:
+    """403 with ``TEAM_LEADER_APPOINT_OWNER_ONLY`` when :func:`can_assign_team_role` says no.
+
+    One call in the team-add route (``POST /projects/{id}/team``) right after the
+    ``can_manage_project`` check (WP-12 owns ``routes/projects.py``)."""
+    if not can_assign_team_role(user, role_in_project):
+        raise HTTPException(status_code=403, detail={
+            "error_code": ERROR_LEADER_APPOINT,
+            "message": "Само собственикът/администраторът назначава ръководител на обекта (FLOW-048)"})
+
+
 async def require_platform_admin(user: dict = Depends(get_current_user)):
     """
     Require platform admin access for system management routes.

@@ -344,6 +344,13 @@ FINANCE_READS: List[FinanceRead] = [
     # === RC90 WP-05 FINANCE_READS END ===
 
     # === RC90 WP-07 FINANCE_READS BEGIN ===
+    # RC90 WP-07 (Р196(4), Р194): the office's receipt box and the list of accountable
+    # accounts. The buyer's / holder's own routes (/receipts/my, /accountable/my, a report
+    # of one's own account) are own records, cut in the handler (В8) — not here.
+    _E("GET", "/api/receipts/inbox", "finance.receipts_inbox.read", R20_1,
+       CANON_COMPANY + "; Р196(4) office box"),
+    _E("GET", "/api/accountable/accounts", "finance.accountable_accounts.read", R20_1,
+       CANON_COMPANY + "; Р194 accountable money"),
     # === RC90 WP-07 FINANCE_READS END ===
 
     # === RC90 WP-09 FINANCE_READS BEGIN ===
@@ -356,6 +363,11 @@ FINANCE_READS: List[FinanceRead] = [
     # === RC90 WP-11 FINANCE_READS END ===
 
     # === RC90 WP-12 FINANCE_READS BEGIN ===
+    # FLOW-001 P-10: open invoices / acts / payables of one project, with their amounts
+    _E("GET", "/api/projects/{project_id}/financial-close-check",
+       "finance.project_financial_close_check.read", R20_2, CANON_PROJECT),
+    # FLOW-007 „Промени по обекта“: who pays / status for everyone, prices for finance only
+    _E("GET", "/api/projects/{project_id}/changes", MONEY_VALUES_READ, R20_5M, CANON_D1),
     # === RC90 WP-12 FINANCE_READS END ===
 
     # === RC90 WP-13 FINANCE_READS BEGIN ===
@@ -381,6 +393,12 @@ NOT_MONEY: Dict[tuple, str] = {
                                      "every screen; no amount",
     # RC90 anchors (WP-00): a package writes ONLY between its own BEGIN/END lines (docs/ops/RC90_ANCHORS.md)
     # === RC90 WP-01 NOT_MONEY BEGIN ===
+    ("GET", "/api/my-hours-summary"): "RC90 WP-01 (Р182): the caller's OWN hours per day / "
+                                      "project / status — an allow-list without any amount "
+                                      "(app/routes/settings.py HOURS_LINE_FIELDS)",
+    ("GET", "/api/users/{user_id}/permissions"): "RC90 WP-01 (FLOW-002 \"Права\"): role "
+                                      "assignments and project memberships, Owner/Admin "
+                                      "only; max_amount is an approval limit, not a balance",
     # === RC90 WP-01 NOT_MONEY END ===
 
     # === RC90 WP-03 NOT_MONEY BEGIN ===
@@ -399,6 +417,11 @@ NOT_MONEY: Dict[tuple, str] = {
     # === RC90 WP-09 NOT_MONEY END ===
 
     # === RC90 WP-10 NOT_MONEY BEGIN ===
+    ("GET", "/api/media/gallery"): "file metadata of a project's photos (category, tags, status, "
+                                   "links); receipt/invoice files only for finance roles or "
+                                   "their uploader (app/routes/media.py project_gallery)",
+    ("GET", "/api/media/taxonomy"): "category / status / tag vocabulary, no amount "
+                                    "(app/routes/media.py media_taxonomy)",
     # === RC90 WP-10 NOT_MONEY END ===
 
     # === RC90 WP-11 NOT_MONEY BEGIN ===

@@ -13,14 +13,17 @@ Rules under test, in off, shadow and enforce, on a real MongoDB replica set (ST-
               4 concurrent requests with one key -> still once;
               same key + different amount -> 409 IDEMPOTENCY_CONFLICT, nothing written.
   no key      -> 428 IDEMPOTENCY_KEY_REQUIRED, nothing written (missing and blank key).
-  over-repay  an amount above the remaining balance is capped at it (the existing rule):
-              remaining 0, Closed, the Inflow = the remaining balance; a further repayment of
-              the closed advance -> 400, nothing written; a retry of the closing key -> replay.
+  over-repay  RC90 WP-04 / Р122: an amount above the remaining balance is REFUSED (400
+              REPAY_ABOVE_REMAINING "дължи само X €"), nothing written — the silent cap is
+              gone; the exact remaining balance closes it (remaining 0, Closed, one Inflow);
+              a further repayment of the closed advance -> 400, nothing written; a retry of
+              the closing key -> replay.
   race        4 concurrent repayments under DIFFERENT keys -> the balance never goes below 0
               and every applied entry has exactly one Inflow (no lost update).
   forbidden   Viewer, Technician, SiteManager, Driver -> 403 and nothing written.
   tenant      a user of tenant B repaying A's advance -> 404, nothing written in A or B.
-  deduction   ``apply-deduction``: one key x3 -> reduced once; no key -> 428.
+  deduction   RC90 WP-04 / Р121: ``apply-deduction`` is removed — 410
+              ADVANCE_MANUAL_DEDUCTION_REMOVED, with or without a key, nothing written.
 
     W0_03_REAL_MONGO_URL='mongodb://127.0.0.1:27141/?directConnection=true&replicaSet=rs0' \\
         PYTHONPATH=. pytest tests/test_fix_adv_02_repay_idempotency.py -v --noconftest -p no:cacheprovider
@@ -192,16 +195,21 @@ def run_harness(mongo_url: str, out_json: Path) -> Dict[str, Any]:
             m["race_different_keys"] = {"statuses": sorted(r.status_code for r in rs),
                                         "before": b, "after": state(adv_r)}
 
-            # ── over-repay: capped at the remaining balance, then closed -> 400
+            # ── over-repay: Р122 refused, nothing written; the exact remainder closes it
             ok = "fixadv2-" + uuid.uuid4().hex
             b = state(adv)
-            over = repay("A:accountant", adv, 500, ok)
+            refused = repay("A:accountant", adv, 500, "fixadv2-" + uuid.uuid4().hex)
+            refused_changed = changed(b, state(adv))
+            over = repay("A:accountant", adv, 60, ok)
             a = state(adv)
             again_b = a
             closed = repay("A:accountant", adv, 10, "fixadv2-" + uuid.uuid4().hex)
             after_closed = state(adv)
-            replay = repay("A:accountant", adv, 500, ok)
+            replay = repay("A:accountant", adv, 60, ok)
             m["over_repay"] = {"status": over["status"], "before": b, "after": a,
+                               "refused": {"status": refused["status"],
+                                           "error_code": refused["error_code"],
+                                           "changed": refused_changed},
                                "closed_status": closed["status"],
                                "closed_changed": changed(again_b, after_closed),
                                "replay_status": replay["status"],
@@ -229,7 +237,7 @@ def run_harness(mongo_url: str, out_json: Path) -> Dict[str, Any]:
                 "statuses": [ra["status"], rb["status"]],
                 "A": state(adv_f), "B": state(adv_b, "B")}
 
-            # ── apply-deduction: one key x3 -> once; no key -> 428
+            # ── apply-deduction: Р121 removed -> 410, nothing written (with / without a key)
             adv_d = new_loan()
             dkey = "fixadv2-" + uuid.uuid4().hex
             b = state(adv_d)
@@ -238,6 +246,7 @@ def run_harness(mongo_url: str, out_json: Path) -> Dict[str, Any]:
             a = state(adv_d)
             dn = call("A:accountant", "/api/advances/%s/apply-deduction?amount=15" % adv_d, None)
             m["deduction"] = {"statuses": [r["status"] for r in ds], "before": b, "after": a,
+                              "error_codes": [r["error_code"] for r in ds],
                               "no_key": {"status": dn["status"], "error_code": dn["error_code"],
                                          "changed": changed(a, state(adv_d))}}
             out["modes"][mode] = m
@@ -316,6 +325,8 @@ def check_result(result: Dict[str, Any]) -> None:
         assert a["inflows"] - b["inflows"] == a["repayments"] == rc["statuses"].count(200), (mode, rc)
         assert round(a["inflow_sum"] - b["inflow_sum"], 2) == a["repaid"], (mode, rc)
         o = m["over_repay"]
+        assert (o["refused"]["status"], o["refused"]["error_code"], o["refused"]["changed"]) == (
+            400, "REPAY_ABOVE_REMAINING", {}), (mode, o)                        # Р122
         assert o["status"] == 200, (mode, o)
         assert o["after"]["remaining"] == 0 and o["after"]["status"] == "Closed", (mode, o)
         assert round(o["after"]["inflow_sum"] - o["before"]["inflow_sum"], 2) == 60, (mode, o)
@@ -329,18 +340,16 @@ def check_result(result: Dict[str, Any]) -> None:
         st = t["same_key_each_tenant"]
         assert st["statuses"] == [200, 200], (mode, st)
         assert st["A"]["remaining"] == 90 and st["B"]["remaining"] == 90, (mode, st)
-        d = m["deduction"]
-        assert d["statuses"] == [200, 200, 200], (mode, d)
-        assert d["after"]["remaining"] == 85, (mode, d)                          # was 55
-        assert d["after"]["inflows"] == d["before"]["inflows"], (mode, d)        # no cash move
+        d = m["deduction"]                                                       # Р121
+        assert d["statuses"] == [410, 410, 410], (mode, d)
+        assert d["error_codes"] == ["ADVANCE_MANUAL_DEDUCTION_REMOVED"] * 3, (mode, d)
+        assert d["after"] == d["before"], (mode, d)                              # nothing written
         assert (d["no_key"]["status"], d["no_key"]["error_code"], d["no_key"]["changed"]) == (
-            428, "IDEMPOTENCY_KEY_REQUIRED", {}), (mode, d)
+            410, "ADVANCE_MANUAL_DEDUCTION_REMOVED", {}), (mode, d)
 
 
 # ═══════════════════════════════════════════════════════════════════ static checks
-@pytest.mark.parametrize("path, fn", [("/api/advances/{advance_id}/repay", "repay_advance"),
-                                      ("/api/advances/{advance_id}/apply-deduction",
-                                       "apply_advance_deduction")])
+@pytest.mark.parametrize("path, fn", [("/api/advances/{advance_id}/repay", "repay_advance")])
 def test_the_route_takes_the_key_and_keeps_its_permission_check(path, fn):
     import server
     from app.routes import hr
@@ -355,8 +364,17 @@ def test_the_route_takes_the_key_and_keeps_its_permission_check(path, fn):
 def test_the_repayment_inflow_is_inserted_once_per_key():
     from app.routes import hr
     src = inspect.getsource(hr.repay_advance)
-    assert "insert_once()" in src and "mw.unique(" in src
+    # RC90 WP-04 (Р117): through the Payment Core, ``insert_once`` on the key-derived id
+    assert "payment_core.record_payment(" in src and "insert_once=True" in src
     assert 'mw.new_id("finance_payment")' in src and 'mw.new_id("repayment")' in src
+
+
+def test_apply_deduction_is_removed_and_keeps_its_permission_check():
+    """RC90 WP-04 / Р121: the route answers 410 after the role check; it writes nothing."""
+    from app.routes import hr
+    src = inspect.getsource(hr.apply_advance_deduction)
+    assert src.index("payroll_permission(user)") < src.index("status_code=410")
+    assert "MoneyWrite" not in src and "update_one" not in src and "_reduce_advance_once" not in src
 
 
 # ═══════════════════════════════════════════════════════════════════ real MongoDB run

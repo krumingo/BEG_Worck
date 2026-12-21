@@ -1,8 +1,9 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useNavigate } from "react-router-dom";
+import { useTranslation } from "react-i18next";
 import API from "@/lib/api";
 import { payTypeLabel } from "@/lib/payTypes";
-import { createIdempotencyHolder, idempotencyHeaders } from "@/lib/idempotency";
+import { createIdempotencyHolder, idempotencyHeaders, apiErrorText } from "@/lib/idempotency";
 import { useAuth } from "@/contexts/AuthContext";
 import { canPreviewPayRun, canCreatePayRun, canEditCompanySettings } from "@/lib/screenAccess";
 import { Button } from "@/components/ui/button";
@@ -53,6 +54,8 @@ const PAYROLL_CELL_REJECTED = { cls: "bg-gray-500/15 text-gray-400 border-gray-5
 // Day-of-week names for column headers (index matches JS Date.getDay(): 0=Sun..6=Sat)
 const BG_D = ["Нд", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"];
 
+const ADV_ADJ = ["advance", "loan_repayment"];          // RC90 WP-04: need the advance (ref_id)
+const BONUS_KINDS = ["general", "management_bonus_fund", "management_improvement_bonus"]; // FLOW-028
 const ADJ_TYPES = [
   { value: "bonus", label: "Бонус", color: "text-emerald-400" },
   { value: "advance", label: "Аванс", color: "text-blue-400" },
@@ -82,6 +85,7 @@ function computePayrollWeek(firstDay = 6, today = new Date()) {
 
 export default function PayRunsPage() {
   const navigate = useNavigate();
+  const { t } = useTranslation();
   // FIX-PERM-02 (R98): "Ново разплащане" reads GET /pay-runs/generate
   // (pay_runs.generate_pay_run) — roles without it start on "Месечен".
   // FIX-PERM-03 (R20): the Accountant READS that preview; "Чернова" / "Потвърди плащане"
@@ -168,6 +172,8 @@ export default function PayRunsPage() {
 
   const [adjDialog, setAdjDialog] = useState(null);
   const [adjType, setAdjType] = useState("deduction");
+  const [adjBonusKind, setAdjBonusKind] = useState("general");   // RC90 WP-04 / FLOW-028
+  const [adjRefId, setAdjRefId] = useState("");                  // RC90 WP-04: the advance repaid
   const [adjTitle, setAdjTitle] = useState("");
   const [adjAmount, setAdjAmount] = useState("");
   const [adjNote, setAdjNote] = useState("");
@@ -584,13 +590,12 @@ export default function PayRunsPage() {
     try {
       const res = await postPayRun({ run_type: "weekly", period_start: periodStart, period_end: periodEnd, rows: buildRows(), status: "confirmed" });
       const newId = res.data?.id;
-      // Pay immediately so the advance balance drops and (later) cash leaves Каса — one action.
-      if (newId) {
-        await API.post(`/pay-runs/${newId}/mark-paid`, { payment_method: "cash", payment_reference: "", payment_note: "" });
-      }
-      toast.success("Платено");
+      // RC90 WP-04 (Р120): no silent "pay from Каса" any more — the run is confirmed, then the
+      // payment dialog asks for each worker's account (Р118: above the limit a 2nd person approves).
+      toast.success(t("wp04.pay.createdChooseAccount"));
       setTab("history");
-    } catch (err) { toast.error(err.response?.data?.detail || "Грешка"); }
+      if (newId) { await loadDetail(newId); openPayDialog(newId); }
+    } catch (err) { toast.error(apiErrorText(err, "Грешка")); }
     finally { setCreating(false); }
   };
 
@@ -625,9 +630,16 @@ export default function PayRunsPage() {
     if (!adjAmount) return;
     setAdjustments(prev => ({
       ...prev,
-      [eid]: [...(prev[eid] || []), { type: adjType, title: adjTitle || ADJ_TYPES.find(t => t.value === adjType)?.label, amount: parseFloat(adjAmount) || 0, note: adjNote }],
+      [eid]: [...(prev[eid] || []), {
+        type: adjType, title: adjTitle || ADJ_TYPES.find(t => t.value === adjType)?.label,
+        amount: parseFloat(adjAmount) || 0, note: adjNote,
+        // RC90 WP-04: a bonus says its kind; an advance / loan repayment names the advance it
+        // reduces (the server refuses one without it, of another worker or above its remainder)
+        ...(adjType === "bonus" ? { bonus_kind: adjBonusKind } : {}),
+        ...(ADV_ADJ.includes(adjType) && adjRefId ? { ref_id: adjRefId } : {}),
+      }],
     }));
-    setAdjDialog(null); setAdjTitle(""); setAdjAmount(""); setAdjNote("");
+    setAdjDialog(null); setAdjTitle(""); setAdjAmount(""); setAdjNote(""); setAdjBonusKind("general"); setAdjRefId("");
   };
 
   const removeAdj = (eid, idx) => {
@@ -635,21 +647,52 @@ export default function PayRunsPage() {
   };
 
   const [payDialog, setPayDialog] = useState(null); // run_id
-  const [payMethod, setPayMethod] = useState("cash");
   const [payRef, setPayRef] = useState("");
   const [payNote, setPayNote] = useState("");
+  // RC90 WP-04 (Р120 / Р118): the account(s) the salaries leave from, and a pending approval
+  const [payAccounts, setPayAccounts] = useState([]);
+  const [payAccount, setPayAccount] = useState("");          // "" = each worker's own account
+  const [payRowAccounts, setPayRowAccounts] = useState({}); // {employee_id: account_id}
+  const [payApproval, setPayApproval] = useState(null);
+  const [payMissing, setPayMissing] = useState([]);
+  const [paying, setPaying] = useState(false);
+
+  const openPayDialog = async (runId) => {
+    setPayAccount(""); setPayRowAccounts({}); setPayApproval(null); setPayMissing([]);
+    setPayRef(""); setPayNote("");
+    setPayDialog(runId);
+    try {
+      const res = await API.get("/finance/accounts");
+      const list = Array.isArray(res.data) ? res.data : (res.data?.items || []);
+      setPayAccounts(list.filter(a => a.active !== false));
+    } catch { setPayAccounts([]); }
+  };
+
+  const closePayDialog = () => {
+    setPayDialog(null); setPayApproval(null); setPayMissing([]); setPayRowAccounts({}); setPayAccount("");
+  };
 
   const handleMarkPaid = async (runId) => {
+    const accounts = Object.fromEntries(Object.entries(payRowAccounts).filter(([, v]) => v));
+    const body = { payment_reference: payRef, payment_note: payNote, accounts };
+    if (payAccount) body.account_id = payAccount;
+    if (payApproval?.id) body.approval_id = payApproval.id;
+    setPaying(true);
     try {
-      await API.post(`/pay-runs/${runId}/mark-paid`, {
-        payment_method: payMethod,
-        payment_reference: payRef,
-        payment_note: payNote,
-      });
-      toast.success("Маркиран като платен");
-      setPayDialog(null); setPayMethod("cash"); setPayRef(""); setPayNote("");
+      const res = await API.post(`/pay-runs/${runId}/mark-paid`, body);
+      if (res.status === 202 || res.data?.approval_required) {
+        setPayApproval(res.data?.approval || null);
+        toast.info(res.data?.message || t("wp04.pay.waitingApproval"));
+        return;
+      }
+      toast.success(t("wp04.pay.paid"));
+      closePayDialog();
       loadRuns(); setDetailRun(null);
-    } catch (err) { toast.error(err.response?.data?.detail || "Грешка"); }
+    } catch (err) {
+      const d = err.response?.data?.detail;
+      if (d && d.error_code === "PAY_ACCOUNT_REQUIRED") setPayMissing((d.employees || []).map(e => e.employee_id));
+      toast.error(apiErrorText(err, "Грешка"));
+    } finally { setPaying(false); }
   };
 
   const handleReopen = async (runId, employeeIds = [], reason = "") => {
@@ -1048,7 +1091,7 @@ export default function PayRunsPage() {
                                   </TableCell>;
                                 }
                               }
-                              return <TableCell key={t} className="text-center p-1 cursor-pointer hover:bg-muted/20" onClick={() => { setAdjDialog(row); setAdjType(t); setAdjTitle(""); setAdjAmount(""); setAdjNote(""); }}>
+                              return <TableCell key={t} className="text-center p-1 cursor-pointer hover:bg-muted/20" onClick={() => { setAdjDialog(row); setAdjType(t); setAdjTitle(""); setAdjAmount(""); setAdjNote(""); setAdjBonusKind("general"); setAdjRefId(""); }}>
                                 {v > 0 ? <span className={`text-xs font-mono ${isPos ? "text-emerald-400" : "text-red-400"}`}>{isPos ? "+" : "-"}{v}</span> : <span className="text-[10px] text-muted-foreground/30">+</span>}
                               </TableCell>;
                             })}
@@ -1617,7 +1660,7 @@ export default function PayRunsPage() {
                 </div>
                 <div className="flex gap-2">
                   {detailRun.status === "confirmed" && (
-                    <Button onClick={() => setPayDialog(detailRun.id)} className="gap-1.5 bg-emerald-600 hover:bg-emerald-700" data-testid="mark-paid-btn"><Check className="w-4 h-4" /> Маркирай платен</Button>
+                    <Button onClick={() => openPayDialog(detailRun.id)} className="gap-1.5 bg-emerald-600 hover:bg-emerald-700" data-testid="mark-paid-btn"><Check className="w-4 h-4" /> Маркирай платен</Button>
                   )}
                 </div>
               </div>
@@ -1775,33 +1818,60 @@ export default function PayRunsPage() {
         </DialogContent>
       </Dialog>
 
-      {/* Payment Dialog */}
-      <Dialog open={!!payDialog} onOpenChange={() => setPayDialog(null)}>
-        <DialogContent className="max-w-sm" data-testid="pay-dialog">
-          <DialogHeader><DialogTitle>Потвърди плащане</DialogTitle></DialogHeader>
+      {/* Payment Dialog — RC90 WP-04: an account per worker (Р120), approval above the limit (Р118) */}
+      <Dialog open={!!payDialog} onOpenChange={closePayDialog}>
+        <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto" data-testid="pay-dialog">
+          <DialogHeader><DialogTitle>{t("wp04.pay.title")}</DialogTitle></DialogHeader>
           <div className="space-y-3">
             <div>
-              <label className="text-[10px] text-muted-foreground">Метод на плащане</label>
-              <Select value={payMethod} onValueChange={setPayMethod}>
-                <SelectTrigger className="h-9"><SelectValue /></SelectTrigger>
+              <label className="text-[10px] text-muted-foreground">{t("wp04.pay.account")}</label>
+              <Select value={payAccount || "__profile"} onValueChange={v => setPayAccount(v === "__profile" ? "" : v)} disabled={!!payApproval}>
+                <SelectTrigger className="h-9" data-testid="pay-account-select"><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="cash">В брой</SelectItem>
-                  <SelectItem value="bank_transfer">Банков превод</SelectItem>
-                  <SelectItem value="card">Карта</SelectItem>
-                  <SelectItem value="other">Друго</SelectItem>
+                  <SelectItem value="__profile">{t("wp04.pay.accountFromProfile")}</SelectItem>
+                  {payAccounts.map(a => (
+                    <SelectItem key={a.id} value={a.id}>{a.name}{a.type ? ` (${a.type})` : ""}</SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
+              <p className="text-[10px] text-muted-foreground mt-1">{t("wp04.pay.accountHint")}</p>
+            </div>
+            {detailRun?.id === payDialog && (detailRun.employee_rows || []).filter(r => Number(r.paid_now_amount) > 0).length > 0 && (
+              <div className="rounded-lg border border-border divide-y divide-border" data-testid="pay-rows">
+                {(detailRun.employee_rows || []).filter(r => Number(r.paid_now_amount) > 0).map(r => (
+                  <div key={r.employee_id} className={`flex items-center gap-2 px-2 py-1.5 ${payMissing.includes(r.employee_id) ? "bg-red-500/10" : ""}`}>
+                    <span className="text-xs flex-1 truncate">{r.first_name} {r.last_name}</span>
+                    <span className="text-xs font-mono w-20 text-right">{Number(r.paid_now_amount).toFixed(2)} €</span>
+                    <Select value={payRowAccounts[r.employee_id] || "__default"} disabled={!!payApproval}
+                      onValueChange={v => setPayRowAccounts(prev => ({ ...prev, [r.employee_id]: v === "__default" ? "" : v }))}>
+                      <SelectTrigger className="h-7 w-40 text-xs" data-testid={`pay-row-account-${r.employee_id}`}><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="__default">{t("wp04.pay.rowDefault")}</SelectItem>
+                        {payAccounts.map(a => <SelectItem key={a.id} value={a.id}>{a.name}</SelectItem>)}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                ))}
+              </div>
+            )}
+            <div>
+              <label className="text-[10px] text-muted-foreground">{t("wp04.pay.reference")}</label>
+              <Input value={payRef} onChange={e => setPayRef(e.target.value)} className="h-9" disabled={!!payApproval} />
             </div>
             <div>
-              <label className="text-[10px] text-muted-foreground">Референция (опц.)</label>
-              <Input value={payRef} onChange={e => setPayRef(e.target.value)} placeholder="Номер на превод..." className="h-9" />
+              <label className="text-[10px] text-muted-foreground">{t("wp04.pay.note")}</label>
+              <Input value={payNote} onChange={e => setPayNote(e.target.value)} className="h-9" disabled={!!payApproval} />
             </div>
-            <div>
-              <label className="text-[10px] text-muted-foreground">Бележка (опц.)</label>
-              <Input value={payNote} onChange={e => setPayNote(e.target.value)} placeholder="Бележка..." className="h-9" />
-            </div>
-            <Button onClick={() => handleMarkPaid(payDialog)} className="w-full gap-1.5 bg-emerald-600 hover:bg-emerald-700">
-              <Check className="w-4 h-4" /> Потвърди плащане
+            {payApproval && (
+              <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-2 text-xs space-y-1" data-testid="pay-approval-pending">
+                <p className="font-semibold text-amber-400">{t("wp04.pay.waitingApproval")}</p>
+                <p className="text-muted-foreground">{t("wp04.pay.waitingApprovalHint")}</p>
+                <p className="font-mono text-[10px] text-muted-foreground">{payApproval.id}</p>
+              </div>
+            )}
+            <Button onClick={() => handleMarkPaid(payDialog)} disabled={paying} className="w-full gap-1.5 bg-emerald-600 hover:bg-emerald-700" data-testid="pay-confirm-btn">
+              {paying ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
+              {payApproval ? t("wp04.pay.payApproved") : t("wp04.pay.confirm")}
             </Button>
           </div>
         </DialogContent>
@@ -1967,8 +2037,29 @@ export default function PayRunsPage() {
             </Select>
             <Input value={adjTitle} onChange={e => setAdjTitle(e.target.value)} placeholder="Заглавие" className="h-9" />
             <Input type="number" value={adjAmount} onChange={e => setAdjAmount(e.target.value)} placeholder="Сума €" className="h-9" />
-            <Input value={adjNote} onChange={e => setAdjNote(e.target.value)} placeholder="Бележка..." className="h-9" />
-            <Button onClick={() => adjDialog && addAdj(adjDialog.employee_id)} disabled={!adjAmount} className="w-full">Добави</Button>
+            <Input value={adjNote} onChange={e => setAdjNote(e.target.value)} placeholder={adjType === "bonus" ? t("wp04.adjDialog.bonusReason") : "Бележка..."} className="h-9" />
+            {adjType === "bonus" && (
+              <Select value={adjBonusKind} onValueChange={setAdjBonusKind}>
+                <SelectTrigger className="h-9" data-testid="adj-bonus-kind"><SelectValue /></SelectTrigger>
+                <SelectContent>{BONUS_KINDS.map(k => <SelectItem key={k} value={k}>{t(`wp04.bonusKind.${k}`)}</SelectItem>)}</SelectContent>
+              </Select>
+            )}
+            {ADV_ADJ.includes(adjType) && (
+              (adjDialog?.open_advances || []).length > 0 ? (
+                <Select value={adjRefId || "__none"} onValueChange={v => setAdjRefId(v === "__none" ? "" : v)}>
+                  <SelectTrigger className="h-9" data-testid="adj-advance-ref"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__none">{t("wp04.adjDialog.chooseAdvance")}</SelectItem>
+                    {(adjDialog?.open_advances || []).map(a => (
+                      <SelectItem key={a.id} value={a.id}>{(a.type_label || a.type || "")} · {t("wp04.adjDialog.remaining")} {Number(a.remaining_amount || 0).toFixed(2)} €</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              ) : <p className="text-xs text-amber-400">{t("wp04.adjDialog.noOpenAdvance")}</p>
+            )}
+            <Button onClick={() => adjDialog && addAdj(adjDialog.employee_id)}
+              disabled={!adjAmount || (ADV_ADJ.includes(adjType) && !adjRefId) || (adjType === "bonus" && !adjNote.trim() && !adjTitle.trim())}
+              className="w-full">Добави</Button>
           </div>
         </DialogContent>
       </Dialog>

@@ -416,7 +416,18 @@ _APPROVE_FAIL_MSG = {
     "coefficient_must_be_at_least_1": "Коефициентът за извънреден труд трябва да е поне 1.",
     "reason_required": "Изисква се причина за override на извънреден труд.",
     "self_approval": labor.SELF_APPROVAL_MSG,
+    # RC90 WP-03 (Р61(3)): a late request is not a report until the office confirms it
+    "late_pending_office": "„Закъснял — чака офиса“: първо офисът потвърждава закъснелия отчет.",
 }
+
+
+def _reject_reason(data) -> str:
+    """RC90 WP-03: a refusal carries its reason (MASTER_PLAN_90 WP-03 „причина при отказ")."""
+    reason = ((data or {}).get("reason") or "").strip()
+    if not reason:
+        raise HTTPException(status_code=400, detail={"error_code": "REJECT_REASON_REQUIRED",
+                                                     "message": "Посочете причина за отказа."})
+    return reason
 
 
 @router.post("/daily-reports/{report_id}/approve")
@@ -475,14 +486,15 @@ async def reject_daily_report(report_id: str, data: dict = {}, user: dict = Depe
     report = await tenant.employee_daily_reports.find_one({"id": report_id, "org_id": user["org_id"]})
     if not report:
         raise HTTPException(status_code=404, detail="Report not found")
+    reason = _reject_reason(data)
     if (data or {}).get("scope") == "day" and not _is_old_format(report):
         day = await labor.day_lines(tenant, user["org_id"], report["worker_id"], report["date"])
         if any((ln.get("status") or "").upper() == "APPROVED" for ln in day):
             raise HTTPException(status_code=400, detail="Отчет със статус APPROVED не може да бъде отхвърлен.")
         for ln in day:
-            await reject_report_one(ln, user, (data or {}).get("reason", ""))
+            await reject_report_one(ln, user, reason)
         return await _day_view(tenant, user["org_id"], report_id, report["worker_id"], report["date"])
-    res = await reject_report_one(report, user, (data or {}).get("reason", ""))
+    res = await reject_report_one(report, user, reason)
     if res["status"] == "failed":
         raise HTTPException(status_code=400, detail="Отчет със статус APPROVED не може да бъде отхвърлен.")
     # ok or skipped(already_rejected) → idempotent: return current report
@@ -520,34 +532,9 @@ async def reset_daily_report(report_id: str, user: dict = Depends(require_m4)):
 
     now = datetime.now(timezone.utc).isoformat()
 
-    # Void work_sessions created by this report
-    await tenant.work_sessions.update_many(
-        {"approved_report_id": report_id, "org_id": user["org_id"]},
-        {"$set": {"is_flagged": True, "flag_reason": "voided_by_reset", "updated_at": now}},
-    )
-
-    # Reverse budget consumed on void
-    if report.get("smr_type") or report.get("activity_type"):
-        smr_type = report.get("smr_type") or report.get("activity_type", "")
-        hours = report.get("hours") or report.get("hours_worked", 0)
-        if smr_type and report.get("project_id") and hours:
-            budget = await tenant.activity_budgets.find_one({
-                "org_id": user["org_id"],
-                "project_id": report["project_id"],
-                "smr_type_id": smr_type,
-            })
-            if budget:
-                new_consumed = max(0, round((budget.get("consumed_hours", 0) or 0) - hours, 2))
-                planned = budget.get("planned_hours", 0) or 1
-                burn_pct = round((new_consumed / planned) * 100, 1)
-                await tenant.activity_budgets.update_one(
-                    {"id": budget["id"]},
-                    {"$set": {
-                        "consumed_hours": new_consumed,
-                        "burn_percent": burn_pct,
-                        "last_updated": now,
-                    }}
-                )
+    # Void work_sessions created by this report + reverse budget consumed (RC90 WP-03: the
+    # same logic now lives in the service, shared with the move of a line, О3)
+    await labor.reverse_approval_effects(user, report, "reset")
 
     # Reset report
     await tenant.employee_daily_reports.update_one({"id": report_id}, {"$inc": {"version": 1}, "$set": {
@@ -556,12 +543,8 @@ async def reset_daily_report(report_id: str, user: dict = Depends(require_m4)):
         "payroll_ready": False, "sessions_created": 0,
         "updated_at": now,
     }})
-    # PR 4 / Р151 (FLOW-019): a change of the approved line voids its downtime classification
-    from app.services.labor_downtime_service import void_for_line_change
-    await void_for_line_change(user, report, "line_reset")
-    # AUDIT-2 M1: ... and its akord quantity (approved for the line as it was)
-    from app.services.labor_quantity_service import void_for_line_change as void_quantity_for_line_change
-    await void_quantity_for_line_change(user, report, "line_reset")
+    # PR 4 / Р151 + AUDIT-2 M1: the downtime classification and the akord quantity are voided
+    await labor.void_line_links(user, report, "line_reset")
     return await tenant.employee_daily_reports.find_one({"id": report_id}, {"_id": 0})
 
 
@@ -1106,7 +1089,7 @@ async def bulk_reject(data: dict, user: dict = Depends(require_m4)):
 
     org_id = user["org_id"]
     report_ids = data.get("report_ids", [])
-    reason = data.get("reason", "")
+    reason = _reject_reason(data)
 
     succeeded, failed = [], []
     for rid in report_ids:

@@ -398,18 +398,28 @@ api_router.include_router(project_schedule_router)
 # === RC90 WP-01 ROUTERS END ===
 
 # === RC90 WP-03 ROUTERS BEGIN ===
+from app.routes.labor_reports import router as labor_reports_router
+api_router.include_router(labor_reports_router)
 # === RC90 WP-03 ROUTERS END ===
 
 # === RC90 WP-04 ROUTERS BEGIN ===
 # === RC90 WP-04 ROUTERS END ===
 
 # === RC90 WP-05 ROUTERS BEGIN ===
+# WP-05 (FLOW-012, Р186–Р188): driver trips on `deliveries`
+from app.routes.deliveries import router as deliveries_router
+api_router.include_router(deliveries_router)
 # === RC90 WP-05 ROUTERS END ===
 
 # === RC90 WP-07 ROUTERS BEGIN ===
+# RC90 WP-07: бонове от снимка + подотчетни пари (Р194, Р196–Р198) — app/routes/receipts.py
+from app.routes.receipts import router as rc90_receipts_router
+api_router.include_router(rc90_receipts_router)
 # === RC90 WP-07 ROUTERS END ===
 
 # === RC90 WP-09 ROUTERS BEGIN ===
+from app.routes.ai_receipts import router as ai_receipts_router
+api_router.include_router(ai_receipts_router)
 # === RC90 WP-09 ROUTERS END ===
 
 # === RC90 WP-10 ROUTERS BEGIN ===
@@ -672,6 +682,9 @@ async def startup():
     # === RC90 WP-09 STARTUP END ===
 
     # === RC90 WP-10 STARTUP BEGIN ===
+    # media_files: unique (org_id, sha256) for new uploads + the gallery index; never blocks the start
+    from app.services.media.indexes import ensure_media_indexes_for_installation
+    await ensure_media_indexes_for_installation(db, _oh01_registry.system_db)
     # === RC90 WP-10 STARTUP END ===
 
     # === RC90 WP-11 STARTUP BEGIN ===

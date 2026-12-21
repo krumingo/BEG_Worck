@@ -41,6 +41,9 @@ class DailyReportSubmit(BaseModel):
     entries: List[DailyReportEntry]
     general_notes: Optional[str] = None
     photos: List[str] = []
+    # RC90 WP-03: a past day only as „Закъснял — чака офиса" (Р61(3)); over 8 h confirmed (Р182)
+    late_request: bool = False
+    over_8_confirmed: bool = False
 
 
 class QuickSMR(BaseModel):
@@ -78,8 +81,13 @@ class EquipmentRequest(BaseModel):
 # ── Helper: snapshot hourly rate ───────────────────────────────────
 
 async def _get_hourly_rate(org_id: str, worker_id: str) -> float:
+    """RC90 WP-03: the resolver takes (worker_id, org_id) and returns a dict — the arguments were
+    swapped here and the dict was returned as the rate (MASTER_PLAN_90 WP-03, technician.py:81)."""
     from app.services.resolve_hourly_rate import resolve_worker_hourly_rate
-    return await resolve_worker_hourly_rate(org_id, worker_id)
+    result = await resolve_worker_hourly_rate(worker_id, org_id)
+    if isinstance(result, dict):
+        return float(result.get("rate") or 0)
+    return float(result or 0)
 
 
 # ── My Sites ───────────────────────────────────────────────────────
@@ -428,6 +436,8 @@ class AttendanceRosterSubmit(BaseModel):
     workers: list  # [{worker_id, worker_name, status}]
     # FG-650: why workers left out of today's list are removed (their presence is VOIDED)
     removal_reason: Optional[str] = None
+    # RC90 WP-03: a past day is corrected only by the office, with a reason
+    reason: Optional[str] = None
     # status: Present, Leave, SickLeave, Absent, Other
 
 
@@ -460,13 +470,58 @@ async def get_roster(project_id: str, date: Optional[str] = None, user: dict = D
     return doc
 
 
+SITE_ATTENDANCE_OFFICE = ("Admin", "Owner", "Accountant")
+
+
+async def guard_site_attendance(tenant, user: dict, project_id: str, d: str, reason: Optional[str]) -> None:
+    """RC90 WP-03 (MASTER_PLAN_90: защита на ``/technician/site/{id}/attendance``; FLOW-013
+    „Всеки техник отчита хората, които са при него"; Р61(3)):
+    * role — office (Admin / Owner / Accountant) or a Technician / SiteManager who is an active
+      member of the object (or its ``default_site_manager_id``); anyone else 403;
+    * day — today (the tenant's local day or the UTC day); never a future day; a past day only
+      by the office, with a reason (the technician never marks backwards)."""
+    role = user.get("role")
+    if role not in SITE_ATTENDANCE_OFFICE:
+        if role not in labor.FIELD_ROLES:
+            raise HTTPException(status_code=403, detail={"error_code": "ATTENDANCE_FORBIDDEN",
+                                                         "message": "Присъствие на обекта отбелязват техникът и офисът."})
+        team = project_team.tenant_for(db, user)
+        member = await project_team.is_member(team, user["id"], project_id)
+        if not member and not await tenant.projects.find_one(
+                {"id": project_id, "org_id": user["org_id"], "default_site_manager_id": user["id"]}, {"_id": 0, "id": 1}):
+            raise HTTPException(status_code=403, detail={"error_code": "ATTENDANCE_FORBIDDEN",
+                                                         "message": "Можете да отбелязвате само хората на обект, в чийто екип сте."})
+    utc_day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    first_day = await labor.local_today(user)              # the earlier of local / UTC day
+    last_day = max(utc_day, first_day)
+    try:
+        from app.services.offline_sync import local_day, tenant_zone
+        last_day = max(last_day, local_day(datetime.now(timezone.utc), await tenant_zone(user)))
+    except Exception:                                      # noqa: BLE001 — no org row / tz
+        pass
+    if d > last_day:
+        raise HTTPException(status_code=400, detail={"error_code": "ATTENDANCE_FUTURE_DATE",
+                                                     "message": "Присъствие за бъдещ ден не се отбелязва."})
+    if d < first_day:
+        if role not in SITE_ATTENDANCE_OFFICE:
+            raise HTTPException(status_code=400, detail={
+                "error_code": "ATTENDANCE_BACKDATE_FORBIDDEN",
+                "message": "Присъствие за минал ден поправя само офисът, с причина."})
+        if not (reason or "").strip():
+            raise HTTPException(status_code=400, detail={
+                "error_code": "ATTENDANCE_BACKDATE_REASON_REQUIRED",
+                "message": "Поправка на присъствие за минал ден изисква причина."})
+
+
 @router.post("/technician/site/{project_id}/attendance", status_code=200)
 async def save_site_attendance(project_id: str, data: AttendanceRosterSubmit, user: dict = Depends(get_current_user)):
-    """Save daily attendance for workers on a site. Creates attendance_entries (source of truth)."""
+    """Save daily attendance for workers on a site. Creates attendance_entries (source of truth).
+    RC90 WP-03: role + member of the object + today (``guard_site_attendance``)."""
     tenant = _tenant(user)
     org_id = user["org_id"]
     d = data.date or datetime.now(timezone.utc).strftime("%Y-%m-%d")
     now = datetime.now(timezone.utc).isoformat()
+    await guard_site_attendance(tenant, user, project_id, d, data.reason or data.removal_reason)
 
     # FG-650: workers left out of today's list — checked BEFORE anything is written. Their
     # presence on this object is voided (never deleted), with a reason; refused if in use.
@@ -936,17 +991,8 @@ async def set_report_auto_presence(user, enabled: bool) -> None:
 
 
 async def _audit_auto_presence(user, project_id, date, ap):
-    from app.audit.envelope import ACTOR_HUMAN, RETENTION_R1_CRITICAL_BUSINESS, build_event
-    from app.audit.store import record_event
-    await record_event(db, build_event(
-        tenant_id=user["org_id"], actor_type=ACTOR_HUMAN, actor_id=user["id"],
-        action="attendance.auto_from_report", source_flow="FLOW-013",
-        retention_class=RETENTION_R1_CRITICAL_BUSINESS, entity_type="attendance",
-        entity_id="%s:%s:%s" % (ap["worker_id"], project_id, date), reason="автоматично от отчет",
-        structured_diff={"worker_id": ap["worker_id"], "project_id": project_id, "date": date,
-                         "presence_on": ap.get("from_project_id"), "setting": REPORT_AUTO_PRESENCE},
-        effective_role_assignments=[user.get("role") or ""], idempotency_key=None,
-        source_channel="daily_report"))
+    # RC90 WP-03: the one AuditEvent of the presence В1 creates (shared with every path)
+    await labor.audit_auto_presence(user, project_id, date, ap)
 
 
 async def _insert_auto_attendance(tenant, kw, entry):
@@ -1013,8 +1059,14 @@ async def submit_daily_report_core(data: DailyReportSubmit, user: dict, sync_sta
         [{"worker_id": entry.worker_id or user["id"], "worker_name": entry.worker_name,
           "activity": entry.smr_type, "hours": entry.hours} for entry in data.entries],
         reason=data.general_notes or " ".join(e.notes or "" for e in data.entries).strip() or None,
-        sync=bool(sync_stamp), allow_auto_presence=True)
+        sync=bool(sync_stamp), allow_auto_presence=True, late_request=data.late_request)
     auto_presence = [p["auto_presence"] for p in plans if p.get("auto_presence")]
+    # RC90 WP-03: a late request („Закъснял — чака офиса", Р61(3)) writes only its lines —
+    # no presence, no „ново СМР", no work_report summary until the office confirms it
+    late = any(p.get("date_mode") == "late" for p in plans)
+    for p in plans:
+        if data.over_8_confirmed:
+            p["entry"]["over_8_confirmed"] = True
 
     roster_ids = set()
     if roster:
@@ -1105,9 +1157,12 @@ async def submit_daily_report_core(data: DailyReportSubmit, user: dict, sync_sta
             if sync_stamp:
                 draft.update(sync_stamp)
                 draft["sync_entry_index"] = entry_index
+            draft.update(labor.rc90_fields(user, plans[entry_index], now))      # RC90 WP-03
             await labor.insert_line(tenant, draft, session=session)
             draft_ids.append(draft["id"])
             drafts_written.append(draft)
+            if late:
+                continue
 
             # Auto-create attendance_entry if not exists (report = present).
             # FG-640 (FLOW-013): per worker, OBJECT and day — a report on a second object
@@ -1116,20 +1171,9 @@ async def submit_daily_report_core(data: DailyReportSubmit, user: dict, sync_sta
                 {"org_id": org_id, "date": today, "user_id": wid, "project_id": data.project_id}, **kw
             )
             if not existing_att and any(ap["worker_id"] == wid for ap in auto_presence):
-                await _insert_auto_attendance(tenant, kw, {
-                    "id": str(uuid.uuid4()),
-                    "org_id": org_id,
-                    "date": today,
-                    "project_id": data.project_id,
-                    "user_id": wid,
-                    "status": "Present",
-                    "note": "Автоматично от отчет",
-                    "auto_from_report": True,
-                    "marked_at": now,
-                    "marked_by_user_id": user["id"],
-                    "source": "DailyReportAuto",
-                    "attendance_day_key": "%s|%s|%s|%s" % (org_id, wid, data.project_id or "", today),
-                })
+                # RC90 WP-03 — В1: the presence the report creates is ``source=report``
+                await _insert_auto_attendance(tenant, kw, labor.auto_presence_doc(
+                    user, data.project_id, today, wid, now))
 
             # Check if SMR type is unknown → create missing_smr
             if smr_source == "manual":
@@ -1164,6 +1208,8 @@ async def submit_daily_report_core(data: DailyReportSubmit, user: dict, sync_sta
                 await tenant.missing_smr.insert_one(ms, **kw)
                 missing_smr_created.append(ms["id"])
 
+        if late:
+            return
         # Create/update work_report summary
         total_hours = round(sum(e.hours for e in data.entries), 2)
         report.update({
@@ -1200,12 +1246,13 @@ async def submit_daily_report_core(data: DailyReportSubmit, user: dict, sync_sta
     else:
         await _write(None)
     total_hours = round(sum(e.hours for e in data.entries), 2)
-    for ap in auto_presence:
+    for ap in ([] if late else auto_presence):
         await _audit_auto_presence(user, data.project_id, today, ap)
     for d in drafts_written:
         await labor.audit(user, "labor_line.created", d, {"after": labor.line_summary(d)},
                           idempotency_key=idempotency_key or (sync_stamp or {}).get("sync_local_id"),
                           source_channel="offline_sync" if sync_stamp else "technician")
+        await labor.audit_date_mode(user, d)
 
     # Hours warnings per unique worker
     hours_warnings = []
@@ -1224,7 +1271,8 @@ async def submit_daily_report_core(data: DailyReportSubmit, user: dict, sync_sta
         pass
 
     return {
-        "report_id": report["id"],
+        "report_id": report.get("id"),
+        "late_request": late,
         "draft_report_ids": draft_ids,
         "roster_id": roster["id"] if roster else None,
         "missing_smr_created": missing_smr_created,
@@ -1279,7 +1327,9 @@ async def quick_smr(data: QuickSMR, user: dict = Depends(get_current_user)):
 
 # ── Material Request ───────────────────────────────────────────────
 
-@router.post("/technician/material-request", status_code=201)
+# RC90 WP-03: DEPRECATED — the new homes are WP-05 (заявки, ``/material-requests``) and WP-07
+# (бонове / разходи). Kept working until those land; removed only then (MASTER_PLAN_90 WP-03).
+@router.post("/technician/material-request", status_code=201, deprecated=True)
 async def material_request(data: MaterialRequestSubmit, user: dict = Depends(get_current_user)):
     tenant = _tenant(user)
     org_id = user["org_id"]
@@ -1305,7 +1355,9 @@ async def material_request(data: MaterialRequestSubmit, user: dict = Depends(get
 
 # ── Photo Invoice ──────────────────────────────────────────────────
 
-@router.post("/technician/photo-invoice", status_code=201)
+# RC90 WP-03: DEPRECATED — the new homes are WP-05 (заявки, ``/material-requests``) and WP-07
+# (бонове / разходи). Kept working until those land; removed only then (MASTER_PLAN_90 WP-03).
+@router.post("/technician/photo-invoice", status_code=201, deprecated=True)
 async def photo_invoice(
     file: UploadFile = File(...),
     project_id: str = Form(...),
@@ -1364,7 +1416,9 @@ async def photo_invoice(
 
 # ── Pending Expenses (Admin) ───────────────────────────────────────
 
-@router.get("/pending-expenses")
+# RC90 WP-03: DEPRECATED — the new homes are WP-05 (заявки, ``/material-requests``) and WP-07
+# (бонове / разходи). Kept working until those land; removed only then (MASTER_PLAN_90 WP-03).
+@router.get("/pending-expenses", deprecated=True)
 async def list_pending_expenses(status: str = "pending_approval", user: dict = Depends(get_current_user)):
     tenant = _tenant(user)
     items = await tenant.pending_expenses.find(
@@ -1373,7 +1427,9 @@ async def list_pending_expenses(status: str = "pending_approval", user: dict = D
     return {"items": items, "total": len(items)}
 
 
-@router.put("/pending-expenses/{expense_id}/approve")
+# RC90 WP-03: DEPRECATED — the new homes are WP-05 (заявки, ``/material-requests``) and WP-07
+# (бонове / разходи). Kept working until those land; removed only then (MASTER_PLAN_90 WP-03).
+@router.put("/pending-expenses/{expense_id}/approve", deprecated=True)
 async def approve_expense(expense_id: str, user: dict = Depends(get_current_user)):
     tenant = _tenant(user)
     if user["role"] not in ["Admin", "Owner", "SiteManager"]:
@@ -1388,7 +1444,9 @@ async def approve_expense(expense_id: str, user: dict = Depends(get_current_user
     return await tenant.pending_expenses.find_one({"id": expense_id}, {"_id": 0})
 
 
-@router.put("/pending-expenses/{expense_id}/reject")
+# RC90 WP-03: DEPRECATED — the new homes are WP-05 (заявки, ``/material-requests``) and WP-07
+# (бонове / разходи). Kept working until those land; removed only then (MASTER_PLAN_90 WP-03).
+@router.put("/pending-expenses/{expense_id}/reject", deprecated=True)
 async def reject_expense(expense_id: str, reason: str = "", user: dict = Depends(get_current_user)):
     tenant = _tenant(user)
     if user["role"] not in ["Admin", "Owner", "SiteManager"]:

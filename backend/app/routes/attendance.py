@@ -37,6 +37,25 @@ def _team_org(org_id: str):
 
 # Constants
 ATTENDANCE_STATUSES = ["Present", "Absent", "Late", "SickLeave", "Vacation"]
+# RC90 WP-03 — FLOW-013 §Статуси за деня: the 12 canonical day statuses (codes + Bulgarian
+# labels). The five old codes stay valid (``Absent`` ≈ „Няма го / за проверка", ``Late`` ≈ „На
+# работа"), nothing stored is rewritten; the canonical ones are added to the accepted list.
+ATTENDANCE_CANON_STATUSES = {
+    "Present": "На работа",
+    "OtherSite": "На друг обект",
+    "ToCheck": "Няма го / за проверка",
+    "Unexcused": "Самоотлъчка",
+    "Vacation": "Платен отпуск",
+    "UnpaidLeave": "Неплатен отпуск",
+    "SickLeave": "Болничен",
+    "DayOff": "Почивен ден",
+    "BusinessTrip": "Командировка",
+    "WeekendWork": "Работа събота/неделя",
+    "Overtime": "Извънреден труд",
+    "Other": "Друго",
+}
+ATTENDANCE_LEGACY_STATUSES = {"Absent": "Отсъства", "Late": "Закъснял"}
+ATTENDANCE_STATUSES += [s for s in ATTENDANCE_CANON_STATUSES if s not in ATTENDANCE_STATUSES]
 REPORT_STATUSES = ["Draft", "Submitted", "Approved", "Rejected"]
 REMINDER_TYPES = ["MissingAttendance", "MissingWorkReport"]
 
@@ -671,6 +690,15 @@ async def get_missing_attendance_today(user: dict = Depends(get_current_user), p
 async def get_attendance_statuses():
     return ATTENDANCE_STATUSES
 
+
+@router.get("/attendance/statuses/canon")
+async def get_attendance_canon_statuses(user: dict = Depends(get_current_user)):
+    """RC90 WP-03: the 12 canonical day statuses of FLOW-013 with their labels, plus the old
+    codes that still stand on stored rows."""
+    return {"canon": [{"code": k, "label": v} for k, v in ATTENDANCE_CANON_STATUSES.items()],
+            "legacy": [{"code": k, "label": v} for k, v in ATTENDANCE_LEGACY_STATUSES.items()],
+            "present_for_labor": list(labor.PRESENT_STATUSES)}
+
 # ══════════════════════════════════════════════════════════════════
 # WORK REPORT ROUTES
 # ══════════════════════════════════════════════════════════════════
@@ -728,7 +756,9 @@ async def create_or_get_draft(data: WorkReportDraftCreate, user: dict = Depends(
     # THIS object that day (FLOW-013), from the one service
     await labor.check_backdate(user, date, None)
     name = ("%s %s" % (user.get("first_name", ""), user.get("last_name", ""))).strip()
-    await labor.check_presence(tenant, org_id, user["id"], name, date, data.project_id)
+    # RC90 WP-03 — В1: with ``report_auto_presence`` ON the presence is created when the lines
+    # are written (submit), so the draft is not refused for a missing one
+    await labor.check_presence(tenant, org_id, user["id"], name, date, data.project_id, allow_auto=True)
     att = await tenant.attendance_entries.find_one({
         "org_id": org_id, "date": date, "user_id": user["id"], "project_id": data.project_id,
         "status": {"$in": ["Present", "Late"]}

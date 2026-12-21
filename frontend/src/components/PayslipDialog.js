@@ -1,6 +1,11 @@
 /**
- * PayslipDialog — Official payslip view for a worker in a payroll batch.
- * Shows: period, days, projects, SMR, normal/overtime, gross/deductions/net.
+ * PayslipDialog — the worker's payment slip from a Pay Run.
+ *
+ * RC90 WP-04: reads the one slip record, GET /payment-slips/{id} (the old /payslip/{batch}/{worker}
+ * endpoint does not exist). Pass `slipId`, or an already loaded `slip`.
+ * Shows: period, days/hours (normal / overtime / downtime), the frozen rate (Р158), earned,
+ * bonuses and deductions (incl. the bonus kind, FLOW-028), previously paid / paid now /
+ * remaining, the whole-euro roundup (Р115), the report lines and the paid status + account.
  */
 import { useState, useEffect } from "react";
 import { useTranslation } from "react-i18next";
@@ -12,34 +17,46 @@ import {
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
-import {
-  FileText, Clock, MapPin, Loader2, Calendar, Check, DollarSign,
-} from "lucide-react";
+import { FileText, Loader2, Check } from "lucide-react";
 
-export default function PayslipDialog({ open, onClose, batchId, workerId }) {
+const money = (v) => (Number(v) || 0).toFixed(2);
+
+export function adjustmentLabel(t, a) {
+  if (a.type === "bonus") {
+    if (a.bonus_kind && a.bonus_kind !== "general") return t(`wp04.bonusKind.${a.bonus_kind}`);
+    return t("payslip.adjBonus");
+  }
+  const known = {
+    deduction: "payslip.adjDeduction", loan: "payslip.adjLoan", rent: "payslip.adjRent",
+    fine: "payslip.adjFine", advance: "wp04.adj.advance", loan_repayment: "wp04.adj.loan_repayment",
+    manual_correction: "wp04.adj.manual_correction",
+  };
+  return known[a.type] ? t(known[a.type]) : a.type;
+}
+
+export default function PayslipDialog({ open, onClose, slipId, slip }) {
   const { t } = useTranslation();
-  const [data, setData] = useState(null);
+  const [data, setData] = useState(slip || null);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(null);
+  const id = slipId || slip?.id;
 
   useEffect(() => {
-    if (!open || !batchId || !workerId) { setData(null); return; }
+    if (!open || !id) { setData(slip || null); setError(null); return; }
+    let live = true;
     setLoading(true);
-    API.get(`/payslip/${batchId}/${workerId}`)
-      .then(r => setData(r.data))
-      .catch(() => setData(null))
-      .finally(() => setLoading(false));
-  }, [open, batchId, workerId]);
+    setError(null);
+    API.get(`/payment-slips/${id}`)
+      .then((r) => { if (live) setData(r.data); })
+      .catch((e) => { if (live) { setData(null); setError(e?.response?.status === 404 ? "notFound" : "failed"); } })
+      .finally(() => { if (live) setLoading(false); });
+    return () => { live = false; };
+  }, [open, id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const s = data?.summary || {};
-  const w = data?.worker || {};
-
-  const statusBadge = (st) => {
-    if (st === "paid") return { label: t("payslip.paid"), cls: "bg-emerald-500/15 text-emerald-400 border-emerald-500/30" };
-    if (st === "batched") return { label: t("payslip.batched"), cls: "bg-violet-500/15 text-violet-400 border-violet-500/30" };
-    return { label: st, cls: "bg-gray-500/15 text-gray-400 border-gray-500/30" };
-  };
-
-  const stb = statusBadge(data?.batch_status);
+  const s = data || {};
+  const paid = s.status === "paid";
+  const adjustments = Array.isArray(s.adjustments) ? s.adjustments : [];
+  const lines = Array.isArray(s.report_lines) ? s.report_lines : [];
 
   return (
     <Dialog open={open} onOpenChange={onClose}>
@@ -47,136 +64,119 @@ export default function PayslipDialog({ open, onClose, batchId, workerId }) {
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <FileText className="w-4 h-4" /> {t("payslip.title")}
+            {s.slip_number && <span className="text-xs font-mono text-muted-foreground">{s.slip_number}</span>}
           </DialogTitle>
         </DialogHeader>
 
         {loading ? (
           <div className="flex justify-center py-12"><Loader2 className="w-6 h-6 animate-spin" /></div>
-        ) : !data || data.error ? (
-          <div className="text-center py-12 text-muted-foreground">{data?.error || t("payslip.noData")}</div>
+        ) : !data ? (
+          <div className="text-center py-12 text-muted-foreground" data-testid="payslip-empty">
+            {error === "notFound" ? t("wp04.slip.notFound") : error ? t("wp04.slip.loadFailed") : t("payslip.noData")}
+          </div>
         ) : (
           <div className="space-y-4">
-            {/* Worker header */}
             <div className="flex items-center justify-between p-3 rounded-lg bg-muted/30">
-              <div className="flex items-center gap-3">
-                {w.avatar_url ? (
-                  <img src={`${process.env.REACT_APP_BACKEND_URL}${w.avatar_url}`} className="w-10 h-10 rounded-full object-cover" alt="" />
-                ) : (
-                  <div className="w-10 h-10 rounded-full bg-primary/20 flex items-center justify-center text-sm font-bold text-primary">
-                    {(w.first_name?.[0] || "")}{(w.last_name?.[0] || "")}
-                  </div>
-                )}
-                <div>
-                  <p className="font-semibold">{w.first_name} {w.last_name}</p>
-                  <p className="text-xs text-muted-foreground">{w.position || "—"} | {w.pay_type || "—"} | {w.hourly_rate > 0 ? `${w.hourly_rate} €/ч` : "—"}</p>
-                </div>
+              <div>
+                <p className="font-semibold" data-testid="payslip-worker">{s.first_name} {s.last_name}</p>
+                <p className="text-xs text-muted-foreground">
+                  {s.position || "—"} | {s.pay_type || "—"} | {Number(s.frozen_hourly_rate) > 0 ? `${s.frozen_hourly_rate} €/ч` : "—"}
+                </p>
+                {Number(s.frozen_hourly_rate) > 0 && <p className="text-[9px] text-emerald-400/70">{t("payslip.rateFrozen")}</p>}
               </div>
               <div className="text-right">
-                <Badge variant="outline" className={stb.cls}>{stb.label}</Badge>
-                <p className="text-[10px] text-muted-foreground mt-1">{data.week_start} → {data.week_end}</p>
-                {w.rate_frozen && <p className="text-[8px] text-emerald-400/60 mt-0.5">{t("payslip.rateFrozen")}</p>}
-                {w.rate_source === "legacy_profile" && <p className="text-[8px] text-amber-400/60 mt-0.5">{t("payslip.rateLegacy")}</p>}
+                <Badge variant="outline" className={paid
+                  ? "bg-emerald-500/15 text-emerald-400 border-emerald-500/30"
+                  : "bg-violet-500/15 text-violet-400 border-violet-500/30"} data-testid="payslip-status">
+                  {paid ? t("payslip.paid") : t("wp04.slip.unpaid")}
+                </Badge>
+                <p className="text-[10px] text-muted-foreground mt-1">{s.period_start} → {s.period_end}</p>
+                {s.pay_run_number && <p className="text-[10px] text-muted-foreground">{s.pay_run_number}</p>}
               </div>
             </div>
 
-            {/* Summary grid */}
             <div className="grid grid-cols-3 sm:grid-cols-6 gap-2" data-testid="payslip-summary">
-              <SumCard label={t("payslip.days")} value={s.included_days} />
-              <SumCard label={t("payslip.hours")} value={`${s.total_hours}ч`} />
-              <SumCard label={t("payslip.normal")} value={`${s.normal_hours}ч`} color="text-emerald-400" />
-              <SumCard label={t("payslip.overtime")} value={s.overtime_hours > 0 ? `+${s.overtime_hours}ч` : "—"} color={s.overtime_hours > 0 ? "text-amber-400" : ""} />
-              <SumCard label={t("payslip.gross")} value={`${s.gross?.toFixed(0)} €`} color="text-primary" />
-              <SumCard label={t("payslip.net")} value={`${s.net?.toFixed(0)} €`} color="text-primary" bold />
+              <SumCard label={t("payslip.days")} value={s.approved_days ?? 0} />
+              <SumCard label={t("payslip.hours")} value={`${s.approved_hours ?? 0}ч`} />
+              <SumCard label={t("payslip.normal")} value={`${s.normal_hours ?? 0}ч`} color="text-emerald-400" />
+              <SumCard label={t("payslip.overtime")} value={Number(s.overtime_hours) > 0 ? `+${s.overtime_hours}ч` : "—"} color={Number(s.overtime_hours) > 0 ? "text-amber-400" : ""} />
+              <SumCard label={t("wp04.slip.downtime")} value={Number(s.downtime_hours) > 0 ? `${s.downtime_hours}ч` : "—"} />
+              <SumCard label={t("wp04.slip.earned")} value={`${money(s.earned_amount)} €`} color="text-primary" bold />
             </div>
 
-            {/* Day breakdown */}
-            <div>
-              <p className="text-[10px] text-muted-foreground font-semibold uppercase mb-1">{t("payslip.byDay")}</p>
-              <div className="rounded-lg border border-border overflow-hidden">
-                <Table>
-                  <TableHeader><TableRow>
-                    <TableHead className="text-[10px]">{t("payslip.date")}</TableHead>
-                    <TableHead className="text-[10px] text-center">{t("payslip.hours")}</TableHead>
-                    <TableHead className="text-[10px] text-center">{t("payslip.normalH")}</TableHead>
-                    <TableHead className="text-[10px] text-center">{t("payslip.overtimeH")}</TableHead>
-                    <TableHead className="text-[10px]">{t("payslip.details")}</TableHead>
-                  </TableRow></TableHeader>
-                  <TableBody>
-                    {data.by_day?.map(d => (
-                      <TableRow key={d.date}>
-                        <TableCell className="text-xs font-mono">{d.date}</TableCell>
-                        <TableCell className="text-center text-xs font-mono font-bold">{d.hours}</TableCell>
-                        <TableCell className="text-center text-xs font-mono text-emerald-400">{d.normal}</TableCell>
-                        <TableCell className={`text-center text-xs font-mono ${d.overtime > 0 ? "text-amber-400 font-bold" : "text-muted-foreground"}`}>{d.overtime > 0 ? `+${d.overtime}` : "—"}</TableCell>
-                        <TableCell className="text-[10px] text-muted-foreground">{d.entries?.map(e => `${e.smr} @ ${e.project}`).join(", ")}</TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </div>
-            </div>
-
-            {/* Project breakdown */}
-            {data.by_project?.length > 0 && (
-              <div>
-                <p className="text-[10px] text-muted-foreground font-semibold uppercase mb-1">{t("payslip.byProject")}</p>
-                <div className="space-y-1">
-                  {data.by_project.map(p => (
-                    <div key={p.project_id} className="flex items-center justify-between px-3 py-2 rounded-lg bg-muted/10 border border-border/50">
-                      <div className="flex items-center gap-2">
-                        <MapPin className="w-3 h-3 text-primary" />
-                        <span className="text-xs">{p.project_name || p.project_id}</span>
-                      </div>
-                      <div className="flex items-center gap-3 text-xs">
-                        <span className="font-mono text-muted-foreground">{p.hours}ч</span>
-                        <span className="font-mono text-primary font-bold">{p.value?.toFixed(0)} €</span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Adjustments */}
-            {s.adjustments?.length > 0 && (
+            {adjustments.length > 0 && (
               <div>
                 <p className="text-[10px] text-muted-foreground font-semibold uppercase mb-1">{t("payslip.adjustments")}</p>
-                <div className="space-y-1">
-                  {s.adjustments.map((a, i) => (
+                <div className="space-y-1" data-testid="payslip-adjustments">
+                  {adjustments.map((a, i) => (
                     <div key={i} className="flex items-center justify-between px-3 py-2 rounded-lg bg-muted/10">
                       <span className={`text-xs ${a.type === "bonus" ? "text-emerald-400" : "text-red-400"}`}>
-                        {a.type === "bonus" ? t("payslip.adjBonus") : a.type === "deduction" ? t("payslip.adjDeduction") : a.type === "loan" ? t("payslip.adjLoan") : a.type === "rent" ? t("payslip.adjRent") : a.type === "fine" ? t("payslip.adjFine") : a.type}
-                        {a.note && ` (${a.note})`}
+                        {adjustmentLabel(t, a)}{(a.title || a.note) && ` (${a.title || a.note})`}
                       </span>
-                      <span className="text-xs font-mono">{a.type === "bonus" ? "+" : "-"}{a.amount} €</span>
+                      <span className="text-xs font-mono">{a.type === "bonus" ? "+" : "-"}{money(a.amount)} €</span>
                     </div>
                   ))}
                 </div>
               </div>
             )}
 
-            {/* Final calculation */}
-            <div className="rounded-lg border border-primary/30 bg-primary/5 p-3 space-y-1">
-              <div className="flex justify-between text-xs"><span>{t("payslip.gross")}</span><span className="font-mono">{s.gross?.toFixed(2)} €</span></div>
-              {s.bonuses > 0 && <div className="flex justify-between text-xs text-emerald-400"><span>+ {t("payslip.bonusesTotal")}</span><span className="font-mono">+{s.bonuses?.toFixed(2)} €</span></div>}
-              {s.deductions > 0 && <div className="flex justify-between text-xs text-red-400"><span>- {t("payslip.deductionsTotal")}</span><span className="font-mono">-{s.deductions?.toFixed(2)} €</span></div>}
+            <div className="rounded-lg border border-primary/30 bg-primary/5 p-3 space-y-1" data-testid="payslip-totals">
+              <Row label={t("wp04.slip.earned")} value={money(s.earned_amount)} />
+              {Number(s.bonuses_amount) > 0 && <Row label={`+ ${t("payslip.bonusesTotal")}`} value={`+${money(s.bonuses_amount)}`} cls="text-emerald-400" />}
+              {Number(s.deductions_amount) > 0 && <Row label={`- ${t("payslip.deductionsTotal")}`} value={`-${money(s.deductions_amount)}`} cls="text-red-400" />}
+              {Number(s.previously_paid) > 0 && <Row label={t("wp04.slip.previouslyPaid")} value={money(s.previously_paid)} />}
+              {Number(s.roundup_amount) > 0 && <Row label={t("wp04.slip.roundup")} value={`+${money(s.roundup_amount)}`} />}
               <div className="flex justify-between font-bold text-sm pt-1 border-t border-border">
-                <span>{t("payslip.netPayable")}</span>
-                <span className="font-mono text-primary">{s.net?.toFixed(2)} €</span>
+                <span>{t("wp04.slip.paidNow")}</span>
+                <span className="font-mono text-primary" data-testid="payslip-paid-now">{money(s.paid_now_amount)} €</span>
               </div>
+              <Row label={t("wp04.slip.remaining")} value={money(s.remaining_after_payment)} />
             </div>
 
-            {/* Paid info */}
-            {data.paid_at && (
-              <div className="flex items-center gap-2 text-xs text-emerald-400">
+            {lines.length > 0 && (
+              <div>
+                <p className="text-[10px] text-muted-foreground font-semibold uppercase mb-1">{t("wp04.slip.reportLines")}</p>
+                <div className="rounded-lg border border-border overflow-hidden">
+                  <Table>
+                    <TableHeader><TableRow>
+                      <TableHead className="text-[10px]">{t("payslip.date")}</TableHead>
+                      <TableHead className="text-[10px]">{t("wp04.slip.project")}</TableHead>
+                      <TableHead className="text-[10px] text-center">{t("payslip.hours")}</TableHead>
+                      <TableHead className="text-[10px] text-right">€</TableHead>
+                    </TableRow></TableHeader>
+                    <TableBody>
+                      {lines.map((l, i) => (
+                        <TableRow key={l.report_id || i}>
+                          <TableCell className="text-xs font-mono">{l.date}</TableCell>
+                          <TableCell className="text-xs">{l.project_name || l.project_id || "—"}</TableCell>
+                          <TableCell className="text-center text-xs font-mono">{l.hours}</TableCell>
+                          <TableCell className="text-right text-xs font-mono">{money(l.amount)}</TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+              </div>
+            )}
+
+            {paid && (
+              <div className="flex items-center gap-2 text-xs text-emerald-400" data-testid="payslip-paid-info">
                 <Check className="w-3 h-3" />
-                {t("payslip.paidOn")} {data.paid_at?.slice(0, 10)}
+                {t("payslip.paidOn")} {s.paid_at?.slice(0, 10)}
               </div>
             )}
           </div>
         )}
       </DialogContent>
     </Dialog>
+  );
+}
+
+function Row({ label, value, cls = "" }) {
+  return (
+    <div className={`flex justify-between text-xs ${cls}`}>
+      <span>{label}</span><span className="font-mono">{value} €</span>
+    </div>
   );
 }
 

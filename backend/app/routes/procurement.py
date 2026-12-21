@@ -2,7 +2,7 @@
 Routes - Material Requests + Supplier Invoice Intake + Warehouse Posting.
 Foundation layer for procurement flow.
 """
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, Request
 from typing import Optional, List
 from datetime import datetime, timezone
 from pydantic import BaseModel
@@ -17,6 +17,9 @@ from app.deps.modules import require_m2
 from app.utils.audit import log_audit
 from app.tenancy.data_access import TenantData
 from app.permissions.money_write import require_money_write
+# RC90 WP-05 — the request life cycle (Р181, Р186, Р188, Р180)
+from app.services.deliveries import common as wp05
+from app.services.deliveries import requests as wp05_rq
 # LIVE-OPS-01 / TASK 5C — Legacy warehouse writer fail-close guard.
 # The four writer endpoints below (post-to-warehouse, warehouse-issue,
 # warehouse-return, project-consumption) are retired physical writers per
@@ -119,73 +122,88 @@ async def get_next_request_number(org_id: str) -> str:
 
 
 @router.post("/material-requests", status_code=201)
-async def create_material_request(data: MaterialRequestCreate, user: dict = Depends(require_m2)):
+async def create_material_request(data: dict, request: Request,
+                                  user: dict = Depends(require_m2)):
+    """RC90 WP-05 (Р181): a request from the field portal or the office gets a
+    number and status "wait" at once — never a draft; Technician / Worker /
+    SiteManager of the project, Owner / Admin. Idempotency-Key required."""
     tenant = _tenant(user)
-    if user["role"] not in ["Admin", "Owner", "SiteManager"]:
-        raise HTTPException(status_code=403, detail="Insufficient permissions")
-    
-    from app.services.project_guards import check_project_writable
-    await check_project_writable(data.project_id, user["org_id"], "заявки за материали")
+    await wp05_rq.precheck_create(tenant, user, data)   # 403/404 before 428
+    op = wp05.KeyedOp(tenant, user, "material_request.create",
+                      request.headers.get("Idempotency-Key"))
 
-    project = await tenant.projects.find_one({"id": data.project_id, "org_id": user["org_id"]})
-    if not project:
-        raise HTTPException(status_code=404, detail="Project not found")
-    
-    now = datetime.now(timezone.utc).isoformat()
-    req_no = await get_next_request_number(user["org_id"])
-    
-    lines = []
-    for i, line in enumerate(data.lines):
-        lines.append({
-            "id": str(uuid.uuid4()),
-            "material_name": line.material_name,
-            "category": line.category,
-            "qty_requested": line.qty_requested,
-            "qty_fulfilled": 0,
-            "unit": line.unit,
-            "dimension_spec": line.dimension_spec,
-            "notes": line.notes,
-            "linked_offer_line_id": line.linked_offer_line_id,
-            "sort_order": i,
-        })
-    
-    req = {
-        "id": str(uuid.uuid4()),
-        "org_id": user["org_id"],
-        "project_id": data.project_id,
-        "source_offer_id": data.source_offer_id,
-        "source_offer_type": data.source_offer_type,
-        "stage_name": data.stage_name,
-        "request_number": req_no,
-        "status": "draft",
-        "needed_date": data.needed_date,
-        "notes": data.notes,
-        "lines": lines,
-        "created_at": now,
-        "updated_at": now,
-        "created_by": user["id"],
-    }
-    await tenant.material_requests.insert_one(req)
-    return {k: v for k, v in req.items() if k != "_id"}
+    async def write():
+        return await wp05_rq.create_request(tenant, user, data, op,
+                                            await get_next_request_number(user["org_id"]))
+    return await op.run({"body": data}, write)
 
 
 @router.get("/material-requests")
 async def list_material_requests(
     project_id: Optional[str] = None,
     status: Optional[str] = None,
+    mine: bool = False,
     user: dict = Depends(require_m2),
 ):
+    """RC90 WP-05: Owner/Admin/Accountant see every request; the others only the
+    requests of their projects (and their own with ``mine=true``)."""
     tenant = _tenant(user)
     query = {"org_id": user["org_id"]}
     if project_id: query["project_id"] = project_id
     if status: query["status"] = status
-    
+    if mine: query["created_by"] = user["id"]
+    if user["role"] not in ("Admin", "Owner", "Accountant"):
+        from app.tenancy import project_team
+        ids = await project_team.assigned_project_ids(tenant, user["id"])
+        query["$or"] = [{"project_id": {"$in": ids}}, {"created_by": user["id"]}]
+
     reqs = await tenant.material_requests.find(query, {"_id": 0}).sort("created_at", -1).to_list(200)
+    out = []
     for r in reqs:
         p = await tenant.projects.find_one({"id": r["project_id"]}, {"_id": 0, "code": 1, "name": 1})
+        r = wp05_rq.present(r)
         r["project_code"] = p["code"] if p else ""
         r["project_name"] = p["name"] if p else ""
-    return reqs
+        out.append(r)
+    return out
+
+
+@router.get("/material-requests/overview")
+async def material_requests_overview(user: dict = Depends(require_m2)):
+    """RC90 WP-05 (Р186, mockup "Заявки" of the manager): counters + per project."""
+    if user["role"] not in ("Admin", "Owner", "Accountant"):
+        raise HTTPException(status_code=403, detail="Insufficient permissions")
+    tenant = _tenant(user)
+    rows = await tenant.material_requests.find({"flow": "wp05"}, {"_id": 0}).to_list(2000)
+    counts = {"wait": 0, "in_progress": 0, "done": 0, "untaken_lines": 0, "open_rests": 0,
+              "open_claims": 0, "rejected": 0}
+    per_project = {}
+    for r in rows:
+        st = r.get("status")
+        if st in ("wait", "submitted"):
+            counts["wait"] += 1
+        elif st in ("approved", "in_progress", "part"):
+            counts["in_progress"] += 1
+        elif st == "done":
+            counts["done"] += 1
+        elif st == "rejected":
+            counts["rejected"] += 1
+        sm = wp05_rq.summary(r)
+        counts["untaken_lines"] += sm["untaken"]
+        counts["open_rests"] += sm["open_rests"]
+        counts["open_claims"] += sm["open_claims"]
+        pp = per_project.setdefault(r["project_id"], {"project_id": r["project_id"],
+                                                      "requested": 0, "fulfilled": 0,
+                                                      "requests": 0})
+        pp["requests"] += 1
+        pp["requested"] = round(pp["requested"] + sm["qty_requested"], 4)
+        pp["fulfilled"] = round(pp["fulfilled"] + sm["qty_fulfilled"], 4)
+    for pid, pp in per_project.items():
+        p = await tenant.projects.find_one({"id": pid}, {"_id": 0, "code": 1, "name": 1})
+        pp["project_name"] = (p or {}).get("name", "")
+        pp["project_code"] = (p or {}).get("code", "")
+    return {"counts": counts, "per_project": sorted(per_project.values(),
+                                                    key=lambda x: x["project_code"] or "")}
 
 
 @router.get("/material-requests/{req_id}")
@@ -194,37 +212,136 @@ async def get_material_request(req_id: str, user: dict = Depends(require_m2)):
     req = await tenant.material_requests.find_one({"id": req_id, "org_id": user["org_id"]}, {"_id": 0})
     if not req:
         raise HTTPException(status_code=404, detail="Request not found")
-    return req
+    await _require_request_read(tenant, user, req)
+    return wp05_rq.present(req)
+
+
+async def _require_request_read(tenant, user: dict, req: dict) -> None:
+    if user["role"] in ("Admin", "Owner", "Accountant") or req.get("created_by") == user["id"]:
+        return
+    if user["role"] == "Driver":
+        if any(ln.get("assigned_driver_id") in (None, user["id"])
+               for ln in req.get("lines") or []):
+            return
+    from app.tenancy import project_team
+    if not await project_team.is_member(tenant, user["id"], req["project_id"]):
+        raise HTTPException(status_code=404, detail="Request not found")
+
+
+@router.get("/material-requests/{req_id}/history")
+async def material_request_history(req_id: str, user: dict = Depends(require_m2)):
+    """RC90 WP-05 (Р186: every request has a history) — from AuditEvents."""
+    tenant = _tenant(user)
+    req = await tenant.material_requests.find_one({"id": req_id}, {"_id": 0})
+    if not req:
+        raise HTTPException(status_code=404, detail="Request not found")
+    await _require_request_read(tenant, user, req)
+    trip_ids = sorted({ln.get("delivery_id") for ln in req.get("lines") or []
+                       if ln.get("delivery_id")})
+    return {"request_id": req_id, "history": await wp05.history(tenant, [req_id] + trip_ids)}
 
 
 @router.put("/material-requests/{req_id}")
-async def update_material_request(req_id: str, data: dict, user: dict = Depends(require_m2)):
+async def update_material_request(req_id: str, data: dict, request: Request,
+                                  user: dict = Depends(require_m2)):
+    """RC90 WP-05 (FLOW-020): PUT no longer changes the status."""
     tenant = _tenant(user)
-    req = await tenant.material_requests.find_one({"id": req_id, "org_id": user["org_id"]})
-    if not req:
-        raise HTTPException(status_code=404, detail="Request not found")
-    
-    allowed = ["stage_name", "needed_date", "notes", "status", "lines"]
-    update = {k: v for k, v in data.items() if k in allowed and v is not None}
-    update["updated_at"] = datetime.now(timezone.utc).isoformat()
-    await tenant.material_requests.update_one({"id": req_id}, {"$set": update})
-    return await tenant.material_requests.find_one({"id": req_id}, {"_id": 0})
+    await _visible_request(tenant, user, req_id)
+    op = wp05.KeyedOp(tenant, user, "material_request.update",
+                      request.headers.get("Idempotency-Key"))
+    return await op.run({"id": req_id, "body": data},
+                        lambda: wp05_rq.update_request(tenant, user, req_id, data, op))
 
 
 @router.post("/material-requests/{req_id}/submit")
-async def submit_material_request(req_id: str, user: dict = Depends(require_m2)):
+async def submit_material_request(req_id: str, request: Request,
+                                  user: dict = Depends(require_m2)):
     tenant = _tenant(user)
-    req = await tenant.material_requests.find_one({"id": req_id, "org_id": user["org_id"]})
-    if not req:
-        raise HTTPException(status_code=404, detail="Request not found")
-    if req["status"] != "draft":
-        raise HTTPException(status_code=400, detail="Only draft requests can be submitted")
-    
-    now = datetime.now(timezone.utc).isoformat()
-    await tenant.material_requests.update_one({"id": req_id}, {"$set": {
-        "status": "submitted", "submitted_at": now, "updated_at": now,
-    }})
-    return await tenant.material_requests.find_one({"id": req_id}, {"_id": 0})
+    await _visible_request(tenant, user, req_id)
+    op = wp05.KeyedOp(tenant, user, "material_request.submit",
+                      request.headers.get("Idempotency-Key"))
+    return await op.run({"id": req_id},
+                        lambda: wp05_rq.submit_request(tenant, user, req_id, op))
+
+
+async def _visible_request(tenant, user: dict, req_id: str) -> dict:
+    """A foreign or unseen request answers 404 BEFORE the Idempotency-Key check,
+    so isolation and refusals look the same with or without a key."""
+    req = await wp05_rq.get_request(tenant, req_id)
+    await _require_request_read(tenant, user, req)
+    return req
+
+
+async def _decision(request: Request, user: dict, action: str, payload: dict, fn):
+    tenant = _tenant(user)
+    await _visible_request(tenant, user, payload["id"])
+    op = wp05.KeyedOp(tenant, user, action, request.headers.get("Idempotency-Key"))
+    return await op.run(payload, lambda: fn(tenant, op))
+
+
+@router.post("/material-requests/{req_id}/approve")
+async def approve_material_request(req_id: str, data: dict, request: Request,
+                                   user: dict = Depends(require_m2)):
+    """RC90 WP-05 (Р186): Owner/Admin — source (warehouse / supplier) and who
+    brings it (pool / driver / technician_self); every line needs item_id."""
+    return await _decision(request, user, "material_request.approve",
+                           {"id": req_id, "body": data},
+                           lambda t, op: wp05_rq.approve_request(t, user, req_id, data, op))
+
+
+@router.post("/material-requests/{req_id}/reject")
+async def reject_material_request(req_id: str, data: dict, request: Request,
+                                  user: dict = Depends(require_m2)):
+    return await _decision(request, user, "material_request.reject",
+                           {"id": req_id, "body": data},
+                           lambda t, op: wp05_rq.reject_request(t, user, req_id, data, op))
+
+
+@router.post("/material-requests/{req_id}/lines/{line_id}/assign")
+async def assign_material_request_line(req_id: str, line_id: str, data: dict,
+                                       request: Request, user: dict = Depends(require_m2)):
+    return await _decision(request, user, "material_request.assign",
+                           {"id": req_id, "line": line_id, "body": data},
+                           lambda t, op: wp05_rq.assign_line(t, user, req_id, line_id, data, op))
+
+
+@router.post("/material-requests/{req_id}/lines/{line_id}/rest-decision")
+async def material_request_rest_decision(req_id: str, line_id: str, data: dict,
+                                         request: Request, user: dict = Depends(require_m2)):
+    return await _decision(request, user, "material_request.rest_decision",
+                           {"id": req_id, "line": line_id, "body": data},
+                           lambda t, op: wp05_rq.decide_rest(t, user, req_id, line_id, data, op))
+
+
+@router.post("/material-requests/{req_id}/lines/{line_id}/claim-decision")
+async def material_request_claim_decision(req_id: str, line_id: str, data: dict,
+                                          request: Request, user: dict = Depends(require_m2)):
+    return await _decision(request, user, "material_request.claim_decision",
+                           {"id": req_id, "line": line_id, "body": data},
+                           lambda t, op: wp05_rq.decide_claim(t, user, req_id, line_id, data, op))
+
+
+@router.post("/material-requests/{req_id}/accept")
+async def accept_material_request(req_id: str, data: dict, request: Request,
+                                  user: dict = Depends(require_m2)):
+    """RC90 WP-05 (Р180): acceptance of the lines the technician brought himself
+    (delivery_mode technician_self). Trip deliveries are accepted on
+    ``POST /deliveries/{id}/stops/{project_id}/accept``."""
+    async def run(tenant, op):
+        req = await wp05_rq.get_request(tenant, req_id)
+        await wp05_rq.require_acceptor(tenant, user, req["project_id"])
+        if req.get("delivery_mode") != "technician_self":
+            raise HTTPException(status_code=409, detail={
+                "error_code": "ACCEPT_ON_TRIP",
+                "message": "Доставката с курс се приема от курса"})
+        note = (data.get("note") or "").strip() or None
+        req = await wp05_rq.accept_lines(
+            tenant, user, req, data.get("lines") or [], op=op, delivery_id=None, note=note,
+            file_ids=[f for f in data.get("file_ids") or [] if isinstance(f, str) and f],
+            request=request, endpoint="POST /material-requests/{id}/accept")
+        return wp05_rq.present(req)
+    return await _decision(request, user, "material_request.accept",
+                           {"id": req_id, "body": data}, run)
 
 
 @router.delete("/material-requests/{req_id}")
@@ -235,6 +352,8 @@ async def delete_material_request(req_id: str, user: dict = Depends(require_m2))
         raise HTTPException(status_code=404, detail="Request not found")
     if req["status"] != "draft":
         raise HTTPException(status_code=400, detail="Only draft requests can be deleted")
+    if req.get("created_by") != user["id"] and user["role"] not in ("Admin", "Owner"):
+        raise HTTPException(status_code=403, detail="Insufficient permissions")
     await tenant.material_requests.delete_one({"id": req_id})
     return {"ok": True}
 

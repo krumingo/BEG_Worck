@@ -23,6 +23,7 @@ identity created after a migration is accounted for and planned with its old id.
 
 Run:  pytest tests/test_w0_03e_c02_corrections.py -v --noconftest
 """
+import base64
 import json
 import sys
 import types
@@ -320,7 +321,7 @@ def test_ocr_keeps_the_supplier_id_adds_its_master_ref_and_only_proposes(monkeyp
     assert r.status_code == 201 and "supplier_master_ref" not in r.json()
 
 
-def test_ai_batch_recognition_match_stays_a_suggestion_with_a_master_ref(monkeypatch):
+def test_ai_batch_recognition_match_stays_a_suggestion_with_a_master_ref(monkeypatch, tmp_path):
     db = world()
     ctx = enforce_with(monkeypatch, db)
 
@@ -330,28 +331,17 @@ def test_ai_batch_recognition_match_stays_a_suggestion_with_a_master_ref(monkeyp
         return True
     monkeypatch.setattr(assets_intake_pending, "_can_submit", can_submit)
     monkeypatch.setattr(asset_item_types, "db", db)
-    monkeypatch.setenv("EMERGENT_LLM_KEY", "test-only")
     answer = json.dumps({"name": "Bosch GBH", "brand": "Bosch", "model": "GBH",
                          "type_label": "Бормашини", "confidence": 90})
-
-    class Chat:
-        def __init__(self, **kw):
-            pass
-
-        def with_model(self, *a):
-            return self
-
-        async def send_message(self, msg):
-            return answer
-    fake = types.ModuleType("emergentintegrations.llm.chat")
-    fake.LlmChat, fake.UserMessage, fake.ImageContent = Chat, (lambda **kw: kw), (lambda **kw: kw)
-    for name in ("emergentintegrations", "emergentintegrations.llm"):
-        monkeypatch.setitem(sys.modules, name, types.ModuleType(name))
-    monkeypatch.setitem(sys.modules, "emergentintegrations.llm.chat", fake)
+    # RC90 WP-09 / Р76: the recognition goes through app/services/ai/provider.py
+    # (Anthropic directly). AI is made available and the SDK client replaced by a
+    # fake answering the same JSON; the original photo is stored first (§4).
+    from tests import wp09_ai_fakes
+    wp09_ai_fakes.install_configured_ai(monkeypatch.setattr, answer, db=db, upload_dir=tmp_path)
     run(db["asset_items"].update_one({"id": "ai1"}, {"$set": {"is_active": True}}))
     masters = run(db["md_asset_type"].count_documents({}))
     r = client_for(monkeypatch, assets_batch_intake, db, ADMIN).post(
-        "/api/assets/batch-intake/recognize", json={"images_base64": ["x" * 200]})
+        "/api/assets/batch-intake/recognize", json={"images_base64": [base64.b64encode(wp09_ai_fakes.TINY_PNG * 4).decode()]})
     assert r.status_code == 200, r.text
     match = r.json()["matched_item"]
     assert match["id"] == "ai1"

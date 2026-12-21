@@ -1,1 +1,23 @@
-{}
+{
+  "wp03": {
+    "latePending": "Late — waiting for the office",
+    "lateHint": "A report for a past day — not a report until the office confirms it.",
+    "lateConfirm": "Confirm",
+    "lateReject": "Refuse",
+    "lateConfirmReason": "Reason for the confirmation (required):",
+    "lateRejectReason": "Reason for the refusal (required):",
+    "lateConfirmed": "Confirmed — sent to review",
+    "lateRejected": "Refused — the line is voided",
+    "stamp": {
+      "technician": "filed by technician {{name}}",
+      "office": "entered by the office — {{name}}",
+      "driver": "automatic from the trips",
+      "quickMgmt": "⚡ Management"
+    },
+    "badge": {
+      "backdated": "backdated",
+      "over8": "over 8 h — confirmed",
+      "moved": "moved"
+    }
+  }
+}
