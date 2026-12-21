@@ -860,10 +860,11 @@ async def office_check(tenant, actor: dict, doc: dict, line_id: str, body: dict,
     return {"ok": True, "check": check}
 
 
-async def _finish(tenant, actor: dict, doc: dict, status: str, reason: str, event: str) -> dict:
+async def _finish(tenant, actor: dict, doc: dict, status: str, reason: str, event: str,
+                  from_status=(STATUS_SUBMITTED,)) -> dict:
     now = _now()
     res = await tenant.ocr_invoice_intake.update_one(
-        {"id": doc["id"], "status": STATUS_SUBMITTED},
+        {"id": doc["id"], "status": {"$in": list(from_status)}},
         {"$set": {"status": status, "return_reason" if status == STATUS_RETURNED else "rejection_reason": reason,
                   "decided_by": actor["id"], "decided_at": now, "updated_at": now},
          "$push": {"history": {"at": now, "by": actor["id"], "event": event, "reason": reason}}})
@@ -884,12 +885,26 @@ async def reject_receipt(tenant, actor: dict, doc: dict, reason: str) -> dict:
     if not is_finance(actor):
         raise refuse(403, "OFFICE_ONLY", "Само офисът")
     out = await _finish(tenant, actor, doc, STATUS_REJECTED, reason, "rejected")
+    await _cancel_draft_invoice(tenant, actor, doc, "Бонът е отказан: %s" % reason)
+    return out
+
+
+async def withdraw_receipt(tenant, actor: dict, doc: dict, reason: str) -> dict:
+    """The buyer takes back his OWN receipt before the office has approved it."""
+    if doc.get("buyer_user_id") != actor["id"]:
+        raise refuse(403, "OFFICE_ONLY", "Само офисът отказва чужд бон")
+    out = await _finish(tenant, actor, doc, STATUS_REJECTED, reason, "withdrawn",
+                        from_status=(STATUS_DRAFT, STATUS_RETURNED, STATUS_SUBMITTED))
+    await _cancel_draft_invoice(tenant, actor, doc, "Бонът е оттеглен: %s" % reason)
+    return out
+
+
+async def _cancel_draft_invoice(tenant, actor: dict, doc: dict, reason: str) -> None:
     if doc.get("linked_supplier_invoice_id"):
         await tenant.invoices.update_one(
             {"id": doc["linked_supplier_invoice_id"], "status": "Draft"},
             {"$set": {"status": "Cancelled", "cancelled_at": _now(), "cancelled_by": actor["id"],
-                      "cancel_reason": "Бонът е отказан: %s" % reason}})
-    return out
+                      "cancel_reason": reason}})
 
 
 async def payment_account(tenant, actor: dict, doc: dict, body: dict) -> Optional[dict]:

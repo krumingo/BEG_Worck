@@ -12,7 +12,9 @@ from app.db import db
 from app.master_data.legacy_adapter import annotate_refs, require_tenant_identity
 from app.deps.auth import get_current_user
 from app.services.ocr_invoice import create_ocr_intake, OCR_CURRENCIES
-from app.services.receipts import refuse_foreign_media, refuse_viewer
+from app.services.receipts import (FLOW as RECEIPT_FLOW, is_finance, refuse, refuse_foreign_media,
+                                   refuse_viewer, reject_receipt, withdraw_receipt)
+from app.services.project_lifecycle import require_reason
 from app.master_data.intake_hooks import observe_ocr_supplier
 from app.tenancy.data_access import TenantData
 from app.permissions.money_write import (require_money_write, strip_money_for_non_finance)
@@ -155,12 +157,16 @@ async def get_raw_text(intake_id: str, user: dict = Depends(get_current_user)):
 @router.put("/ocr-invoice/{intake_id}/review")
 async def review_intake(intake_id: str, data: ReviewData, user: dict = Depends(get_current_user)):
     refuse_viewer(user)                         # BOT3-01
+    if not is_finance(user):                    # Р200 В5: the office decides on a receipt
+        raise refuse(403, "OFFICE_ONLY", "Само офисът (Owner / Admin / Accountant)")
     tenant = _tenant(user)
     doc = await tenant.ocr_invoice_intake.find_one({"id": intake_id, "org_id": user["org_id"]})
     if not doc:
         raise HTTPException(status_code=404, detail="Intake not found")
     if doc["status"] in ("approved", "rejected"):
         raise HTTPException(status_code=400, detail="Already finalized")
+    if doc.get("flow") == RECEIPT_FLOW:         # its status belongs to /receipts/*
+        raise refuse(409, "RECEIPT_IN_FLOW", "Този бон се поправя и одобрява в „Бонове“")
 
     now = datetime.now(timezone.utc).isoformat()
     reviewed = {k: v for k, v in data.model_dump().items() if v is not None}
@@ -253,10 +259,18 @@ async def reject_intake(intake_id: str, data: RejectBody, user: dict = Depends(g
     if not doc:
         raise HTTPException(status_code=404, detail="Intake not found")
 
+    # Р200 В5: the office refuses; a person only takes back his OWN document, not approved yet
+    in_flow, office = doc.get("flow") == RECEIPT_FLOW, is_finance(user)
+    if not office and doc.get("buyer_user_id" if in_flow else "created_by") != user["id"]:
+        raise refuse(403, "OFFICE_ONLY", "Само офисът отказва чужд бон")
+    reason = require_reason(data.reason)
+    if in_flow:                                 # the same rules as POST /receipts/{id}/reject
+        return await (reject_receipt if office else withdraw_receipt)(tenant, user, doc, reason)
+    if not office and doc["status"] in ("approved", "rejected"):
+        raise HTTPException(status_code=400, detail="Already finalized")
+
     now = datetime.now(timezone.utc).isoformat()
-    warnings = doc.get("warnings", [])
-    if data.reason:
-        warnings.append(f"Отказано: {data.reason}")
+    warnings = doc.get("warnings", []) + [f"Отказано: {reason}"]
     await tenant.ocr_invoice_intake.update_one({"id": intake_id, "org_id": user["org_id"]}, {"$set": {
         "status": "rejected", "warnings": warnings, "updated_at": now,
     }})

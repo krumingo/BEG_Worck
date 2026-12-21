@@ -384,7 +384,7 @@ def test_positive_without_ai_the_draft_stays_empty_with_a_warning_and_manual_ent
     assert doc["detected_data"]["items"] == [] and doc["ai_reading"]["lines"] == []
     assert "AI не е настроен — данните не са разчетени автоматично." in doc["warnings"]
     assert env["fake"].calls == []                                  # nothing left the server
-    rv = client_as(env, TECH, routers=("ocr",)).put(
+    rv = client_as(env, ADMIN, routers=("ocr",)).put(
         "/api/ocr-invoice/%s/review" % iid, json={"supplier_name": "Ръчно", "total_amount": 12.5,
                                                    "currency": "EUR"})
     assert rv.status_code == 200 and rv.json()["status"] == "reviewed"

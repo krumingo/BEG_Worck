@@ -45,7 +45,7 @@ def test_no_key_reading_is_ai_disabled_with_warning_and_manual_entry_works(monke
         assert d["detected_data"].get("total_amount") in (None, 0)
         assert fake.calls == []                                       # nothing left the server
         # manual entry continues: review → saved
-        rv = await c.put("/api/ocr-invoice/%s/review" % intake["id"], headers=headers("tech"),
+        rv = await c.put("/api/ocr-invoice/%s/review" % intake["id"], headers=headers("acc"),
                          json={"supplier_name": "Магазин", "total_amount": 12.5, "currency": "EUR",
                                "items": [{"description": "Винтове", "total": 12.5}]})
         assert rv.status_code == 200, rv.text
@@ -132,7 +132,7 @@ def test_provider_failure_or_refusal_falls_back_to_manual(monkeypatch, tmp_path)
         r = await c.post("/api/ai/receipts/%s/read" % intake["id"], headers=headers("tech"))
         assert r.status_code == 200 and r.json()["ai_status"] == "failed"
         assert any("ръчно" in w for w in r.json()["warnings"])
-        rv = await c.put("/api/ocr-invoice/%s/review" % intake["id"], headers=headers("tech"),
+        rv = await c.put("/api/ocr-invoice/%s/review" % intake["id"], headers=headers("acc"),
                          json={"total_amount": 5.0, "currency": "EUR"})
         assert rv.status_code == 200
     run(monkeypatch, tmp_path, scenario, fake=FakeClient(GOOD, fail=RuntimeError("upstream down")))
