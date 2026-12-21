@@ -963,6 +963,26 @@
    "finance.money_values.read"
   ],
   [
+   "PATCH /api/extra-works/{draft_id}/change",
+   "R20-5M",
+   "finance.money_values.read"
+  ],
+  [
+   "GET /api/projects",
+   "R20-5M",
+   "finance.money_values.read"
+  ],
+  [
+   "GET /api/projects/{project_id}",
+   "R20-5M",
+   "finance.money_values.read"
+  ],
+  [
+   "PUT /api/projects/{project_id}",
+   "R20-5M",
+   "finance.money_values.read"
+  ],
+  [
    "GET /api/projects/{project_id}/object-dashboard",
    "R20-2",
    "finance.object_dashboard.read"
@@ -1003,6 +1023,16 @@
    "finance.sales_overview.read"
   ],
   [
+   "PUT /api/alarms/{event_id}/ignore",
+   "R20-5M",
+   "finance.money_values.read"
+  ],
+  [
+   "PUT /api/alarms/{event_id}/reopen",
+   "R20-5M",
+   "finance.money_values.read"
+  ],
+  [
    "all_reports",
    "R20-5",
    "finance.money_values.read"
@@ -1030,7 +1060,7 @@
  ],
  "mongo": "local replica set (oplog)",
  "outbound_http": "closed local port",
- "seconds": 300.1,
+ "seconds": 270.0,
  "rows": [
   {
    "mode": "off",
@@ -13600,11 +13630,9 @@
    "probe": "GET /api/projects/{project_id}/dashboard",
    "rule": "R20-5M",
    "target": "P1",
-   "status": 200,
+   "status": 403,
    "written": [],
-   "foreign_ids": false,
-   "money_keys": [],
-   "leaks_7777": false
+   "foreign_ids": false
   },
   {
    "mode": "off",
@@ -13710,11 +13738,9 @@
    "probe": "GET /api/projects/{project_id}/dashboard",
    "rule": "R20-5M",
    "target": "P2",
-   "status": 200,
+   "status": 403,
    "written": [],
-   "foreign_ids": false,
-   "money_keys": [],
-   "leaks_7777": false
+   "foreign_ids": false
   },
   {
    "mode": "off",
@@ -13724,11 +13750,9 @@
    "probe": "GET /api/projects/{project_id}/dashboard",
    "rule": "R20-5M",
    "target": "P2",
-   "status": 200,
+   "status": 403,
    "written": [],
-   "foreign_ids": false,
-   "money_keys": [],
-   "leaks_7777": false
+   "foreign_ids": false
   },
   {
    "mode": "off",
@@ -13772,11 +13796,9 @@
    "probe": "GET /api/projects/{project_id}/dashboard",
    "rule": "R20-5M",
    "target": "P2",
-   "status": 200,
+   "status": 403,
    "written": [],
-   "foreign_ids": false,
-   "money_keys": [],
-   "leaks_7777": false
+   "foreign_ids": false
   },
   {
    "mode": "off",
@@ -13786,11 +13808,9 @@
    "probe": "GET /api/projects/{project_id}/dashboard",
    "rule": "R20-5M",
    "target": "P2",
-   "status": 200,
+   "status": 403,
    "written": [],
-   "foreign_ids": false,
-   "money_keys": [],
-   "leaks_7777": false
+   "foreign_ids": false
   },
   {
    "mode": "off",
@@ -13800,11 +13820,9 @@
    "probe": "GET /api/projects/{project_id}/dashboard",
    "rule": "R20-5M",
    "target": "P2",
-   "status": 200,
+   "status": 403,
    "written": [],
-   "foreign_ids": false,
-   "money_keys": [],
-   "leaks_7777": false
+   "foreign_ids": false
   },
   {
    "mode": "off",
@@ -13818,6 +13836,7 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "metric_value",
     "overhead",
     "overhead_per_person_day",
     "payments"
@@ -13836,6 +13855,7 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "metric_value",
     "overhead",
     "overhead_per_person_day",
     "payments"
@@ -13882,6 +13902,7 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "metric_value",
     "overhead",
     "overhead_per_person_day",
     "payments"
@@ -13942,6 +13963,7 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "metric_value",
     "payments"
    ],
    "leaks_7777": false
@@ -13958,6 +13980,7 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "metric_value",
     "payments"
    ],
    "leaks_7777": false
@@ -14002,6 +14025,7 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "metric_value",
     "payments"
    ],
    "leaks_7777": false
@@ -27347,6 +27371,618 @@
    "tenant": "A",
    "role": "owner",
    "legacy_role": "Owner",
+   "probe": "PATCH /api/extra-works/{draft_id}/change",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "admin",
+   "legacy_role": "Admin",
+   "probe": "PATCH /api/extra-works/{draft_id}/change",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "requester",
+   "legacy_role": "SiteManager",
+   "probe": "PATCH /api/extra-works/{draft_id}/change",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "technician",
+   "legacy_role": "Technician",
+   "probe": "PATCH /api/extra-works/{draft_id}/change",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "accountant",
+   "legacy_role": "Accountant",
+   "probe": "PATCH /api/extra-works/{draft_id}/change",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "warehousekeeper",
+   "legacy_role": "Warehousekeeper",
+   "probe": "PATCH /api/extra-works/{draft_id}/change",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "driver",
+   "legacy_role": "Driver",
+   "probe": "PATCH /api/extra-works/{draft_id}/change",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "viewer",
+   "legacy_role": "Viewer",
+   "probe": "PATCH /api/extra-works/{draft_id}/change",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "owner",
+   "legacy_role": "Owner",
+   "probe": "GET /api/projects",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "admin",
+   "legacy_role": "Admin",
+   "probe": "GET /api/projects",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "requester",
+   "legacy_role": "SiteManager",
+   "probe": "GET /api/projects",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "technician",
+   "legacy_role": "Technician",
+   "probe": "GET /api/projects",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "accountant",
+   "legacy_role": "Accountant",
+   "probe": "GET /api/projects",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "warehousekeeper",
+   "legacy_role": "Warehousekeeper",
+   "probe": "GET /api/projects",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "driver",
+   "legacy_role": "Driver",
+   "probe": "GET /api/projects",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "viewer",
+   "legacy_role": "Viewer",
+   "probe": "GET /api/projects",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "owner",
+   "legacy_role": "Owner",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "admin",
+   "legacy_role": "Admin",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "requester",
+   "legacy_role": "SiteManager",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "technician",
+   "legacy_role": "Technician",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "accountant",
+   "legacy_role": "Accountant",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "warehousekeeper",
+   "legacy_role": "Warehousekeeper",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "driver",
+   "legacy_role": "Driver",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "viewer",
+   "legacy_role": "Viewer",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "owner",
+   "legacy_role": "Owner",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "admin",
+   "legacy_role": "Admin",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "requester",
+   "legacy_role": "SiteManager",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "technician",
+   "legacy_role": "Technician",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "accountant",
+   "legacy_role": "Accountant",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "warehousekeeper",
+   "legacy_role": "Warehousekeeper",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "driver",
+   "legacy_role": "Driver",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "viewer",
+   "legacy_role": "Viewer",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "owner",
+   "legacy_role": "Owner",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "admin",
+   "legacy_role": "Admin",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "requester",
+   "legacy_role": "SiteManager",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "technician",
+   "legacy_role": "Technician",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "accountant",
+   "legacy_role": "Accountant",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "warehousekeeper",
+   "legacy_role": "Warehousekeeper",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "driver",
+   "legacy_role": "Driver",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "viewer",
+   "legacy_role": "Viewer",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "owner",
+   "legacy_role": "Owner",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "admin",
+   "legacy_role": "Admin",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "requester",
+   "legacy_role": "SiteManager",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "technician",
+   "legacy_role": "Technician",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "accountant",
+   "legacy_role": "Accountant",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "warehousekeeper",
+   "legacy_role": "Warehousekeeper",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "driver",
+   "legacy_role": "Driver",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "viewer",
+   "legacy_role": "Viewer",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "owner",
+   "legacy_role": "Owner",
    "probe": "GET /api/projects/{project_id}/object-dashboard",
    "rule": "R20-2",
    "target": "P1",
@@ -28339,6 +28975,198 @@
    "rule": "R20-1",
    "target": null,
    "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "owner",
+   "legacy_role": "Owner",
+   "probe": "PUT /api/alarms/{event_id}/ignore",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "admin",
+   "legacy_role": "Admin",
+   "probe": "PUT /api/alarms/{event_id}/ignore",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "requester",
+   "legacy_role": "SiteManager",
+   "probe": "PUT /api/alarms/{event_id}/ignore",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "technician",
+   "legacy_role": "Technician",
+   "probe": "PUT /api/alarms/{event_id}/ignore",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "accountant",
+   "legacy_role": "Accountant",
+   "probe": "PUT /api/alarms/{event_id}/ignore",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "warehousekeeper",
+   "legacy_role": "Warehousekeeper",
+   "probe": "PUT /api/alarms/{event_id}/ignore",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "driver",
+   "legacy_role": "Driver",
+   "probe": "PUT /api/alarms/{event_id}/ignore",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "viewer",
+   "legacy_role": "Viewer",
+   "probe": "PUT /api/alarms/{event_id}/ignore",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "owner",
+   "legacy_role": "Owner",
+   "probe": "PUT /api/alarms/{event_id}/reopen",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "admin",
+   "legacy_role": "Admin",
+   "probe": "PUT /api/alarms/{event_id}/reopen",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "requester",
+   "legacy_role": "SiteManager",
+   "probe": "PUT /api/alarms/{event_id}/reopen",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "technician",
+   "legacy_role": "Technician",
+   "probe": "PUT /api/alarms/{event_id}/reopen",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "accountant",
+   "legacy_role": "Accountant",
+   "probe": "PUT /api/alarms/{event_id}/reopen",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "warehousekeeper",
+   "legacy_role": "Warehousekeeper",
+   "probe": "PUT /api/alarms/{event_id}/reopen",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "driver",
+   "legacy_role": "Driver",
+   "probe": "PUT /api/alarms/{event_id}/reopen",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "viewer",
+   "legacy_role": "Viewer",
+   "probe": "PUT /api/alarms/{event_id}/reopen",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
    "written": [],
    "foreign_ids": false
   },
@@ -41882,11 +42710,9 @@
    "probe": "GET /api/projects/{project_id}/dashboard",
    "rule": "R20-5M",
    "target": "P1",
-   "status": 200,
+   "status": 403,
    "written": [],
-   "foreign_ids": false,
-   "money_keys": [],
-   "leaks_7777": false
+   "foreign_ids": false
   },
   {
    "mode": "off",
@@ -41992,11 +42818,9 @@
    "probe": "GET /api/projects/{project_id}/dashboard",
    "rule": "R20-5M",
    "target": "P2",
-   "status": 200,
+   "status": 403,
    "written": [],
-   "foreign_ids": false,
-   "money_keys": [],
-   "leaks_7777": false
+   "foreign_ids": false
   },
   {
    "mode": "off",
@@ -42006,11 +42830,9 @@
    "probe": "GET /api/projects/{project_id}/dashboard",
    "rule": "R20-5M",
    "target": "P2",
-   "status": 200,
+   "status": 403,
    "written": [],
-   "foreign_ids": false,
-   "money_keys": [],
-   "leaks_7777": false
+   "foreign_ids": false
   },
   {
    "mode": "off",
@@ -42054,11 +42876,9 @@
    "probe": "GET /api/projects/{project_id}/dashboard",
    "rule": "R20-5M",
    "target": "P2",
-   "status": 200,
+   "status": 403,
    "written": [],
-   "foreign_ids": false,
-   "money_keys": [],
-   "leaks_7777": false
+   "foreign_ids": false
   },
   {
    "mode": "off",
@@ -42068,11 +42888,9 @@
    "probe": "GET /api/projects/{project_id}/dashboard",
    "rule": "R20-5M",
    "target": "P2",
-   "status": 200,
+   "status": 403,
    "written": [],
-   "foreign_ids": false,
-   "money_keys": [],
-   "leaks_7777": false
+   "foreign_ids": false
   },
   {
    "mode": "off",
@@ -42082,11 +42900,9 @@
    "probe": "GET /api/projects/{project_id}/dashboard",
    "rule": "R20-5M",
    "target": "P2",
-   "status": 200,
+   "status": 403,
    "written": [],
-   "foreign_ids": false,
-   "money_keys": [],
-   "leaks_7777": false
+   "foreign_ids": false
   },
   {
    "mode": "off",
@@ -42100,6 +42916,7 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "metric_value",
     "overhead",
     "overhead_per_person_day",
     "payments"
@@ -42118,6 +42935,7 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "metric_value",
     "overhead",
     "overhead_per_person_day",
     "payments"
@@ -42164,6 +42982,7 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "metric_value",
     "overhead",
     "overhead_per_person_day",
     "payments"
@@ -42224,6 +43043,7 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "metric_value",
     "payments"
    ],
    "leaks_7777": false
@@ -42240,6 +43060,7 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "metric_value",
     "payments"
    ],
    "leaks_7777": false
@@ -42284,6 +43105,7 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "metric_value",
     "payments"
    ],
    "leaks_7777": false
@@ -55629,6 +56451,618 @@
    "tenant": "B",
    "role": "owner",
    "legacy_role": "Owner",
+   "probe": "PATCH /api/extra-works/{draft_id}/change",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "admin",
+   "legacy_role": "Admin",
+   "probe": "PATCH /api/extra-works/{draft_id}/change",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "requester",
+   "legacy_role": "SiteManager",
+   "probe": "PATCH /api/extra-works/{draft_id}/change",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "technician",
+   "legacy_role": "Technician",
+   "probe": "PATCH /api/extra-works/{draft_id}/change",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "accountant",
+   "legacy_role": "Accountant",
+   "probe": "PATCH /api/extra-works/{draft_id}/change",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "warehousekeeper",
+   "legacy_role": "Warehousekeeper",
+   "probe": "PATCH /api/extra-works/{draft_id}/change",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "driver",
+   "legacy_role": "Driver",
+   "probe": "PATCH /api/extra-works/{draft_id}/change",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "viewer",
+   "legacy_role": "Viewer",
+   "probe": "PATCH /api/extra-works/{draft_id}/change",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "owner",
+   "legacy_role": "Owner",
+   "probe": "GET /api/projects",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "admin",
+   "legacy_role": "Admin",
+   "probe": "GET /api/projects",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "requester",
+   "legacy_role": "SiteManager",
+   "probe": "GET /api/projects",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "technician",
+   "legacy_role": "Technician",
+   "probe": "GET /api/projects",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "accountant",
+   "legacy_role": "Accountant",
+   "probe": "GET /api/projects",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "warehousekeeper",
+   "legacy_role": "Warehousekeeper",
+   "probe": "GET /api/projects",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "driver",
+   "legacy_role": "Driver",
+   "probe": "GET /api/projects",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "viewer",
+   "legacy_role": "Viewer",
+   "probe": "GET /api/projects",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "owner",
+   "legacy_role": "Owner",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "admin",
+   "legacy_role": "Admin",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "requester",
+   "legacy_role": "SiteManager",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "technician",
+   "legacy_role": "Technician",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "accountant",
+   "legacy_role": "Accountant",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "warehousekeeper",
+   "legacy_role": "Warehousekeeper",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "driver",
+   "legacy_role": "Driver",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "viewer",
+   "legacy_role": "Viewer",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "owner",
+   "legacy_role": "Owner",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "admin",
+   "legacy_role": "Admin",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "requester",
+   "legacy_role": "SiteManager",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "technician",
+   "legacy_role": "Technician",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "accountant",
+   "legacy_role": "Accountant",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "warehousekeeper",
+   "legacy_role": "Warehousekeeper",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "driver",
+   "legacy_role": "Driver",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "viewer",
+   "legacy_role": "Viewer",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "owner",
+   "legacy_role": "Owner",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "admin",
+   "legacy_role": "Admin",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "requester",
+   "legacy_role": "SiteManager",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "technician",
+   "legacy_role": "Technician",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "accountant",
+   "legacy_role": "Accountant",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "warehousekeeper",
+   "legacy_role": "Warehousekeeper",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "driver",
+   "legacy_role": "Driver",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "viewer",
+   "legacy_role": "Viewer",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "owner",
+   "legacy_role": "Owner",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "admin",
+   "legacy_role": "Admin",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "requester",
+   "legacy_role": "SiteManager",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "technician",
+   "legacy_role": "Technician",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "accountant",
+   "legacy_role": "Accountant",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "warehousekeeper",
+   "legacy_role": "Warehousekeeper",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "driver",
+   "legacy_role": "Driver",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "viewer",
+   "legacy_role": "Viewer",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "owner",
+   "legacy_role": "Owner",
    "probe": "GET /api/projects/{project_id}/object-dashboard",
    "rule": "R20-2",
    "target": "P1",
@@ -56621,6 +58055,198 @@
    "rule": "R20-1",
    "target": null,
    "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "owner",
+   "legacy_role": "Owner",
+   "probe": "PUT /api/alarms/{event_id}/ignore",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "admin",
+   "legacy_role": "Admin",
+   "probe": "PUT /api/alarms/{event_id}/ignore",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "requester",
+   "legacy_role": "SiteManager",
+   "probe": "PUT /api/alarms/{event_id}/ignore",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "technician",
+   "legacy_role": "Technician",
+   "probe": "PUT /api/alarms/{event_id}/ignore",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "accountant",
+   "legacy_role": "Accountant",
+   "probe": "PUT /api/alarms/{event_id}/ignore",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "warehousekeeper",
+   "legacy_role": "Warehousekeeper",
+   "probe": "PUT /api/alarms/{event_id}/ignore",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "driver",
+   "legacy_role": "Driver",
+   "probe": "PUT /api/alarms/{event_id}/ignore",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "viewer",
+   "legacy_role": "Viewer",
+   "probe": "PUT /api/alarms/{event_id}/ignore",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "owner",
+   "legacy_role": "Owner",
+   "probe": "PUT /api/alarms/{event_id}/reopen",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "admin",
+   "legacy_role": "Admin",
+   "probe": "PUT /api/alarms/{event_id}/reopen",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "requester",
+   "legacy_role": "SiteManager",
+   "probe": "PUT /api/alarms/{event_id}/reopen",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "technician",
+   "legacy_role": "Technician",
+   "probe": "PUT /api/alarms/{event_id}/reopen",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "accountant",
+   "legacy_role": "Accountant",
+   "probe": "PUT /api/alarms/{event_id}/reopen",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "warehousekeeper",
+   "legacy_role": "Warehousekeeper",
+   "probe": "PUT /api/alarms/{event_id}/reopen",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "driver",
+   "legacy_role": "Driver",
+   "probe": "PUT /api/alarms/{event_id}/reopen",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "viewer",
+   "legacy_role": "Viewer",
+   "probe": "PUT /api/alarms/{event_id}/reopen",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
    "written": [],
    "foreign_ids": false
   },
@@ -61219,6 +62845,126 @@
    "rule": "R20-5M",
    "target": "XA",
    "status": 404,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "admin",
+   "legacy_role": "Admin",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "XA",
+   "status": 404,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "accountant",
+   "legacy_role": "Accountant",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "XA",
+   "status": 404,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "requester",
+   "legacy_role": "SiteManager",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "XA",
+   "status": 404,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "technician",
+   "legacy_role": "Technician",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "XA",
+   "status": 404,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "viewer",
+   "legacy_role": "Viewer",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "XA",
+   "status": 404,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "admin",
+   "legacy_role": "Admin",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "XA",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "accountant",
+   "legacy_role": "Accountant",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "XA",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "requester",
+   "legacy_role": "SiteManager",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "XA",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "technician",
+   "legacy_role": "Technician",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "XA",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "viewer",
+   "legacy_role": "Viewer",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "XA",
+   "status": 422,
    "written": [],
    "foreign_ids": false
   },
@@ -73910,11 +75656,9 @@
    "probe": "GET /api/projects/{project_id}/dashboard",
    "rule": "R20-5M",
    "target": "P1",
-   "status": 200,
+   "status": 403,
    "written": [],
-   "foreign_ids": false,
-   "money_keys": [],
-   "leaks_7777": false
+   "foreign_ids": false
   },
   {
    "mode": "shadow",
@@ -74020,11 +75764,9 @@
    "probe": "GET /api/projects/{project_id}/dashboard",
    "rule": "R20-5M",
    "target": "P2",
-   "status": 200,
+   "status": 403,
    "written": [],
-   "foreign_ids": false,
-   "money_keys": [],
-   "leaks_7777": false
+   "foreign_ids": false
   },
   {
    "mode": "shadow",
@@ -74034,11 +75776,9 @@
    "probe": "GET /api/projects/{project_id}/dashboard",
    "rule": "R20-5M",
    "target": "P2",
-   "status": 200,
+   "status": 403,
    "written": [],
-   "foreign_ids": false,
-   "money_keys": [],
-   "leaks_7777": false
+   "foreign_ids": false
   },
   {
    "mode": "shadow",
@@ -74082,11 +75822,9 @@
    "probe": "GET /api/projects/{project_id}/dashboard",
    "rule": "R20-5M",
    "target": "P2",
-   "status": 200,
+   "status": 403,
    "written": [],
-   "foreign_ids": false,
-   "money_keys": [],
-   "leaks_7777": false
+   "foreign_ids": false
   },
   {
    "mode": "shadow",
@@ -74096,11 +75834,9 @@
    "probe": "GET /api/projects/{project_id}/dashboard",
    "rule": "R20-5M",
    "target": "P2",
-   "status": 200,
+   "status": 403,
    "written": [],
-   "foreign_ids": false,
-   "money_keys": [],
-   "leaks_7777": false
+   "foreign_ids": false
   },
   {
    "mode": "shadow",
@@ -74110,11 +75846,9 @@
    "probe": "GET /api/projects/{project_id}/dashboard",
    "rule": "R20-5M",
    "target": "P2",
-   "status": 200,
+   "status": 403,
    "written": [],
-   "foreign_ids": false,
-   "money_keys": [],
-   "leaks_7777": false
+   "foreign_ids": false
   },
   {
    "mode": "shadow",
@@ -74128,6 +75862,7 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "metric_value",
     "overhead",
     "overhead_per_person_day",
     "payments"
@@ -74146,6 +75881,7 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "metric_value",
     "overhead",
     "overhead_per_person_day",
     "payments"
@@ -74192,6 +75928,7 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "metric_value",
     "overhead",
     "overhead_per_person_day",
     "payments"
@@ -74252,6 +75989,7 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "metric_value",
     "payments"
    ],
    "leaks_7777": false
@@ -74268,6 +76006,7 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "metric_value",
     "payments"
    ],
    "leaks_7777": false
@@ -74312,6 +76051,7 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "metric_value",
     "payments"
    ],
    "leaks_7777": false
@@ -87657,6 +89397,618 @@
    "tenant": "A",
    "role": "owner",
    "legacy_role": "Owner",
+   "probe": "PATCH /api/extra-works/{draft_id}/change",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "admin",
+   "legacy_role": "Admin",
+   "probe": "PATCH /api/extra-works/{draft_id}/change",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "requester",
+   "legacy_role": "SiteManager",
+   "probe": "PATCH /api/extra-works/{draft_id}/change",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "technician",
+   "legacy_role": "Technician",
+   "probe": "PATCH /api/extra-works/{draft_id}/change",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "accountant",
+   "legacy_role": "Accountant",
+   "probe": "PATCH /api/extra-works/{draft_id}/change",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "warehousekeeper",
+   "legacy_role": "Warehousekeeper",
+   "probe": "PATCH /api/extra-works/{draft_id}/change",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "driver",
+   "legacy_role": "Driver",
+   "probe": "PATCH /api/extra-works/{draft_id}/change",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "viewer",
+   "legacy_role": "Viewer",
+   "probe": "PATCH /api/extra-works/{draft_id}/change",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "owner",
+   "legacy_role": "Owner",
+   "probe": "GET /api/projects",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "admin",
+   "legacy_role": "Admin",
+   "probe": "GET /api/projects",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "requester",
+   "legacy_role": "SiteManager",
+   "probe": "GET /api/projects",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "technician",
+   "legacy_role": "Technician",
+   "probe": "GET /api/projects",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "accountant",
+   "legacy_role": "Accountant",
+   "probe": "GET /api/projects",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "warehousekeeper",
+   "legacy_role": "Warehousekeeper",
+   "probe": "GET /api/projects",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "driver",
+   "legacy_role": "Driver",
+   "probe": "GET /api/projects",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "viewer",
+   "legacy_role": "Viewer",
+   "probe": "GET /api/projects",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "owner",
+   "legacy_role": "Owner",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "admin",
+   "legacy_role": "Admin",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "requester",
+   "legacy_role": "SiteManager",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "technician",
+   "legacy_role": "Technician",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "accountant",
+   "legacy_role": "Accountant",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "warehousekeeper",
+   "legacy_role": "Warehousekeeper",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "driver",
+   "legacy_role": "Driver",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "viewer",
+   "legacy_role": "Viewer",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "owner",
+   "legacy_role": "Owner",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "admin",
+   "legacy_role": "Admin",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "requester",
+   "legacy_role": "SiteManager",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "technician",
+   "legacy_role": "Technician",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "accountant",
+   "legacy_role": "Accountant",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "warehousekeeper",
+   "legacy_role": "Warehousekeeper",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "driver",
+   "legacy_role": "Driver",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "viewer",
+   "legacy_role": "Viewer",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "owner",
+   "legacy_role": "Owner",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "admin",
+   "legacy_role": "Admin",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "requester",
+   "legacy_role": "SiteManager",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "technician",
+   "legacy_role": "Technician",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "accountant",
+   "legacy_role": "Accountant",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "warehousekeeper",
+   "legacy_role": "Warehousekeeper",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "driver",
+   "legacy_role": "Driver",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "viewer",
+   "legacy_role": "Viewer",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "owner",
+   "legacy_role": "Owner",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "admin",
+   "legacy_role": "Admin",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "requester",
+   "legacy_role": "SiteManager",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "technician",
+   "legacy_role": "Technician",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "accountant",
+   "legacy_role": "Accountant",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "warehousekeeper",
+   "legacy_role": "Warehousekeeper",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "driver",
+   "legacy_role": "Driver",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "viewer",
+   "legacy_role": "Viewer",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "owner",
+   "legacy_role": "Owner",
    "probe": "GET /api/projects/{project_id}/object-dashboard",
    "rule": "R20-2",
    "target": "P1",
@@ -88649,6 +91001,198 @@
    "rule": "R20-1",
    "target": null,
    "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "owner",
+   "legacy_role": "Owner",
+   "probe": "PUT /api/alarms/{event_id}/ignore",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "admin",
+   "legacy_role": "Admin",
+   "probe": "PUT /api/alarms/{event_id}/ignore",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "requester",
+   "legacy_role": "SiteManager",
+   "probe": "PUT /api/alarms/{event_id}/ignore",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "technician",
+   "legacy_role": "Technician",
+   "probe": "PUT /api/alarms/{event_id}/ignore",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "accountant",
+   "legacy_role": "Accountant",
+   "probe": "PUT /api/alarms/{event_id}/ignore",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "warehousekeeper",
+   "legacy_role": "Warehousekeeper",
+   "probe": "PUT /api/alarms/{event_id}/ignore",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "driver",
+   "legacy_role": "Driver",
+   "probe": "PUT /api/alarms/{event_id}/ignore",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "viewer",
+   "legacy_role": "Viewer",
+   "probe": "PUT /api/alarms/{event_id}/ignore",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "owner",
+   "legacy_role": "Owner",
+   "probe": "PUT /api/alarms/{event_id}/reopen",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "admin",
+   "legacy_role": "Admin",
+   "probe": "PUT /api/alarms/{event_id}/reopen",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "requester",
+   "legacy_role": "SiteManager",
+   "probe": "PUT /api/alarms/{event_id}/reopen",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "technician",
+   "legacy_role": "Technician",
+   "probe": "PUT /api/alarms/{event_id}/reopen",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "accountant",
+   "legacy_role": "Accountant",
+   "probe": "PUT /api/alarms/{event_id}/reopen",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "warehousekeeper",
+   "legacy_role": "Warehousekeeper",
+   "probe": "PUT /api/alarms/{event_id}/reopen",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "driver",
+   "legacy_role": "Driver",
+   "probe": "PUT /api/alarms/{event_id}/reopen",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "viewer",
+   "legacy_role": "Viewer",
+   "probe": "PUT /api/alarms/{event_id}/reopen",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
    "written": [],
    "foreign_ids": false
   },
@@ -102192,11 +104736,9 @@
    "probe": "GET /api/projects/{project_id}/dashboard",
    "rule": "R20-5M",
    "target": "P1",
-   "status": 200,
+   "status": 403,
    "written": [],
-   "foreign_ids": false,
-   "money_keys": [],
-   "leaks_7777": false
+   "foreign_ids": false
   },
   {
    "mode": "shadow",
@@ -102302,11 +104844,9 @@
    "probe": "GET /api/projects/{project_id}/dashboard",
    "rule": "R20-5M",
    "target": "P2",
-   "status": 200,
+   "status": 403,
    "written": [],
-   "foreign_ids": false,
-   "money_keys": [],
-   "leaks_7777": false
+   "foreign_ids": false
   },
   {
    "mode": "shadow",
@@ -102316,11 +104856,9 @@
    "probe": "GET /api/projects/{project_id}/dashboard",
    "rule": "R20-5M",
    "target": "P2",
-   "status": 200,
+   "status": 403,
    "written": [],
-   "foreign_ids": false,
-   "money_keys": [],
-   "leaks_7777": false
+   "foreign_ids": false
   },
   {
    "mode": "shadow",
@@ -102364,11 +104902,9 @@
    "probe": "GET /api/projects/{project_id}/dashboard",
    "rule": "R20-5M",
    "target": "P2",
-   "status": 200,
+   "status": 403,
    "written": [],
-   "foreign_ids": false,
-   "money_keys": [],
-   "leaks_7777": false
+   "foreign_ids": false
   },
   {
    "mode": "shadow",
@@ -102378,11 +104914,9 @@
    "probe": "GET /api/projects/{project_id}/dashboard",
    "rule": "R20-5M",
    "target": "P2",
-   "status": 200,
+   "status": 403,
    "written": [],
-   "foreign_ids": false,
-   "money_keys": [],
-   "leaks_7777": false
+   "foreign_ids": false
   },
   {
    "mode": "shadow",
@@ -102392,11 +104926,9 @@
    "probe": "GET /api/projects/{project_id}/dashboard",
    "rule": "R20-5M",
    "target": "P2",
-   "status": 200,
+   "status": 403,
    "written": [],
-   "foreign_ids": false,
-   "money_keys": [],
-   "leaks_7777": false
+   "foreign_ids": false
   },
   {
    "mode": "shadow",
@@ -102410,6 +104942,7 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "metric_value",
     "overhead",
     "overhead_per_person_day",
     "payments"
@@ -102428,6 +104961,7 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "metric_value",
     "overhead",
     "overhead_per_person_day",
     "payments"
@@ -102474,6 +105008,7 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "metric_value",
     "overhead",
     "overhead_per_person_day",
     "payments"
@@ -102534,6 +105069,7 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "metric_value",
     "payments"
    ],
    "leaks_7777": false
@@ -102550,6 +105086,7 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "metric_value",
     "payments"
    ],
    "leaks_7777": false
@@ -102594,6 +105131,7 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "metric_value",
     "payments"
    ],
    "leaks_7777": false
@@ -115939,6 +118477,618 @@
    "tenant": "B",
    "role": "owner",
    "legacy_role": "Owner",
+   "probe": "PATCH /api/extra-works/{draft_id}/change",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "admin",
+   "legacy_role": "Admin",
+   "probe": "PATCH /api/extra-works/{draft_id}/change",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "requester",
+   "legacy_role": "SiteManager",
+   "probe": "PATCH /api/extra-works/{draft_id}/change",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "technician",
+   "legacy_role": "Technician",
+   "probe": "PATCH /api/extra-works/{draft_id}/change",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "accountant",
+   "legacy_role": "Accountant",
+   "probe": "PATCH /api/extra-works/{draft_id}/change",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "warehousekeeper",
+   "legacy_role": "Warehousekeeper",
+   "probe": "PATCH /api/extra-works/{draft_id}/change",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "driver",
+   "legacy_role": "Driver",
+   "probe": "PATCH /api/extra-works/{draft_id}/change",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "viewer",
+   "legacy_role": "Viewer",
+   "probe": "PATCH /api/extra-works/{draft_id}/change",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "owner",
+   "legacy_role": "Owner",
+   "probe": "GET /api/projects",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "admin",
+   "legacy_role": "Admin",
+   "probe": "GET /api/projects",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "requester",
+   "legacy_role": "SiteManager",
+   "probe": "GET /api/projects",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "technician",
+   "legacy_role": "Technician",
+   "probe": "GET /api/projects",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "accountant",
+   "legacy_role": "Accountant",
+   "probe": "GET /api/projects",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "warehousekeeper",
+   "legacy_role": "Warehousekeeper",
+   "probe": "GET /api/projects",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "driver",
+   "legacy_role": "Driver",
+   "probe": "GET /api/projects",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "viewer",
+   "legacy_role": "Viewer",
+   "probe": "GET /api/projects",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "owner",
+   "legacy_role": "Owner",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "admin",
+   "legacy_role": "Admin",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "requester",
+   "legacy_role": "SiteManager",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "technician",
+   "legacy_role": "Technician",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "accountant",
+   "legacy_role": "Accountant",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "warehousekeeper",
+   "legacy_role": "Warehousekeeper",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "driver",
+   "legacy_role": "Driver",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "viewer",
+   "legacy_role": "Viewer",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "owner",
+   "legacy_role": "Owner",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "admin",
+   "legacy_role": "Admin",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "requester",
+   "legacy_role": "SiteManager",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "technician",
+   "legacy_role": "Technician",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "accountant",
+   "legacy_role": "Accountant",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "warehousekeeper",
+   "legacy_role": "Warehousekeeper",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "driver",
+   "legacy_role": "Driver",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "viewer",
+   "legacy_role": "Viewer",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "owner",
+   "legacy_role": "Owner",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "admin",
+   "legacy_role": "Admin",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "requester",
+   "legacy_role": "SiteManager",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "technician",
+   "legacy_role": "Technician",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "accountant",
+   "legacy_role": "Accountant",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "warehousekeeper",
+   "legacy_role": "Warehousekeeper",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "driver",
+   "legacy_role": "Driver",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "viewer",
+   "legacy_role": "Viewer",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "owner",
+   "legacy_role": "Owner",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "admin",
+   "legacy_role": "Admin",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "requester",
+   "legacy_role": "SiteManager",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "technician",
+   "legacy_role": "Technician",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "accountant",
+   "legacy_role": "Accountant",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "warehousekeeper",
+   "legacy_role": "Warehousekeeper",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "driver",
+   "legacy_role": "Driver",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "viewer",
+   "legacy_role": "Viewer",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "owner",
+   "legacy_role": "Owner",
    "probe": "GET /api/projects/{project_id}/object-dashboard",
    "rule": "R20-2",
    "target": "P1",
@@ -116931,6 +120081,198 @@
    "rule": "R20-1",
    "target": null,
    "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "owner",
+   "legacy_role": "Owner",
+   "probe": "PUT /api/alarms/{event_id}/ignore",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "admin",
+   "legacy_role": "Admin",
+   "probe": "PUT /api/alarms/{event_id}/ignore",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "requester",
+   "legacy_role": "SiteManager",
+   "probe": "PUT /api/alarms/{event_id}/ignore",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "technician",
+   "legacy_role": "Technician",
+   "probe": "PUT /api/alarms/{event_id}/ignore",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "accountant",
+   "legacy_role": "Accountant",
+   "probe": "PUT /api/alarms/{event_id}/ignore",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "warehousekeeper",
+   "legacy_role": "Warehousekeeper",
+   "probe": "PUT /api/alarms/{event_id}/ignore",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "driver",
+   "legacy_role": "Driver",
+   "probe": "PUT /api/alarms/{event_id}/ignore",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "viewer",
+   "legacy_role": "Viewer",
+   "probe": "PUT /api/alarms/{event_id}/ignore",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "owner",
+   "legacy_role": "Owner",
+   "probe": "PUT /api/alarms/{event_id}/reopen",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "admin",
+   "legacy_role": "Admin",
+   "probe": "PUT /api/alarms/{event_id}/reopen",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "requester",
+   "legacy_role": "SiteManager",
+   "probe": "PUT /api/alarms/{event_id}/reopen",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "technician",
+   "legacy_role": "Technician",
+   "probe": "PUT /api/alarms/{event_id}/reopen",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "accountant",
+   "legacy_role": "Accountant",
+   "probe": "PUT /api/alarms/{event_id}/reopen",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "warehousekeeper",
+   "legacy_role": "Warehousekeeper",
+   "probe": "PUT /api/alarms/{event_id}/reopen",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "driver",
+   "legacy_role": "Driver",
+   "probe": "PUT /api/alarms/{event_id}/reopen",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "viewer",
+   "legacy_role": "Viewer",
+   "probe": "PUT /api/alarms/{event_id}/reopen",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
    "written": [],
    "foreign_ids": false
   },
@@ -121529,6 +124871,126 @@
    "rule": "R20-5M",
    "target": "XA",
    "status": 404,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "admin",
+   "legacy_role": "Admin",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "XA",
+   "status": 404,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "accountant",
+   "legacy_role": "Accountant",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "XA",
+   "status": 404,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "requester",
+   "legacy_role": "SiteManager",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "XA",
+   "status": 404,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "technician",
+   "legacy_role": "Technician",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "XA",
+   "status": 404,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "viewer",
+   "legacy_role": "Viewer",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "XA",
+   "status": 404,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "admin",
+   "legacy_role": "Admin",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "XA",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "accountant",
+   "legacy_role": "Accountant",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "XA",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "requester",
+   "legacy_role": "SiteManager",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "XA",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "technician",
+   "legacy_role": "Technician",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "XA",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "viewer",
+   "legacy_role": "Viewer",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "XA",
+   "status": 422,
    "written": [],
    "foreign_ids": false
   },
@@ -134260,11 +137722,9 @@
    "probe": "GET /api/projects/{project_id}/dashboard",
    "rule": "R20-5M",
    "target": "P1",
-   "status": 200,
+   "status": 403,
    "written": [],
-   "foreign_ids": false,
-   "money_keys": [],
-   "leaks_7777": false
+   "foreign_ids": false
   },
   {
    "mode": "enforce",
@@ -134370,11 +137830,9 @@
    "probe": "GET /api/projects/{project_id}/dashboard",
    "rule": "R20-5M",
    "target": "P2",
-   "status": 200,
+   "status": 403,
    "written": [],
-   "foreign_ids": false,
-   "money_keys": [],
-   "leaks_7777": false
+   "foreign_ids": false
   },
   {
    "mode": "enforce",
@@ -134384,11 +137842,9 @@
    "probe": "GET /api/projects/{project_id}/dashboard",
    "rule": "R20-5M",
    "target": "P2",
-   "status": 200,
+   "status": 403,
    "written": [],
-   "foreign_ids": false,
-   "money_keys": [],
-   "leaks_7777": false
+   "foreign_ids": false
   },
   {
    "mode": "enforce",
@@ -134432,11 +137888,9 @@
    "probe": "GET /api/projects/{project_id}/dashboard",
    "rule": "R20-5M",
    "target": "P2",
-   "status": 200,
+   "status": 403,
    "written": [],
-   "foreign_ids": false,
-   "money_keys": [],
-   "leaks_7777": false
+   "foreign_ids": false
   },
   {
    "mode": "enforce",
@@ -134446,11 +137900,9 @@
    "probe": "GET /api/projects/{project_id}/dashboard",
    "rule": "R20-5M",
    "target": "P2",
-   "status": 200,
+   "status": 403,
    "written": [],
-   "foreign_ids": false,
-   "money_keys": [],
-   "leaks_7777": false
+   "foreign_ids": false
   },
   {
    "mode": "enforce",
@@ -134460,11 +137912,9 @@
    "probe": "GET /api/projects/{project_id}/dashboard",
    "rule": "R20-5M",
    "target": "P2",
-   "status": 200,
+   "status": 403,
    "written": [],
-   "foreign_ids": false,
-   "money_keys": [],
-   "leaks_7777": false
+   "foreign_ids": false
   },
   {
    "mode": "enforce",
@@ -134478,6 +137928,7 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "metric_value",
     "overhead",
     "overhead_per_person_day",
     "payments"
@@ -134496,6 +137947,7 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "metric_value",
     "overhead",
     "overhead_per_person_day",
     "payments"
@@ -134542,6 +137994,7 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "metric_value",
     "overhead",
     "overhead_per_person_day",
     "payments"
@@ -134602,6 +138055,7 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "metric_value",
     "payments"
    ],
    "leaks_7777": false
@@ -134618,6 +138072,7 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "metric_value",
     "payments"
    ],
    "leaks_7777": false
@@ -134662,6 +138117,7 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "metric_value",
     "payments"
    ],
    "leaks_7777": false
@@ -148307,6 +151763,618 @@
    "tenant": "A",
    "role": "owner",
    "legacy_role": "Owner",
+   "probe": "PATCH /api/extra-works/{draft_id}/change",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "admin",
+   "legacy_role": "Admin",
+   "probe": "PATCH /api/extra-works/{draft_id}/change",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "requester",
+   "legacy_role": "SiteManager",
+   "probe": "PATCH /api/extra-works/{draft_id}/change",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "technician",
+   "legacy_role": "Technician",
+   "probe": "PATCH /api/extra-works/{draft_id}/change",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "accountant",
+   "legacy_role": "Accountant",
+   "probe": "PATCH /api/extra-works/{draft_id}/change",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "warehousekeeper",
+   "legacy_role": "Warehousekeeper",
+   "probe": "PATCH /api/extra-works/{draft_id}/change",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "driver",
+   "legacy_role": "Driver",
+   "probe": "PATCH /api/extra-works/{draft_id}/change",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "viewer",
+   "legacy_role": "Viewer",
+   "probe": "PATCH /api/extra-works/{draft_id}/change",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "owner",
+   "legacy_role": "Owner",
+   "probe": "GET /api/projects",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "admin",
+   "legacy_role": "Admin",
+   "probe": "GET /api/projects",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "requester",
+   "legacy_role": "SiteManager",
+   "probe": "GET /api/projects",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "technician",
+   "legacy_role": "Technician",
+   "probe": "GET /api/projects",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "accountant",
+   "legacy_role": "Accountant",
+   "probe": "GET /api/projects",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "warehousekeeper",
+   "legacy_role": "Warehousekeeper",
+   "probe": "GET /api/projects",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "driver",
+   "legacy_role": "Driver",
+   "probe": "GET /api/projects",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "viewer",
+   "legacy_role": "Viewer",
+   "probe": "GET /api/projects",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "owner",
+   "legacy_role": "Owner",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "admin",
+   "legacy_role": "Admin",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "requester",
+   "legacy_role": "SiteManager",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "technician",
+   "legacy_role": "Technician",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "accountant",
+   "legacy_role": "Accountant",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "warehousekeeper",
+   "legacy_role": "Warehousekeeper",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "driver",
+   "legacy_role": "Driver",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "viewer",
+   "legacy_role": "Viewer",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "owner",
+   "legacy_role": "Owner",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "admin",
+   "legacy_role": "Admin",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "requester",
+   "legacy_role": "SiteManager",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "technician",
+   "legacy_role": "Technician",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "accountant",
+   "legacy_role": "Accountant",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "warehousekeeper",
+   "legacy_role": "Warehousekeeper",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "driver",
+   "legacy_role": "Driver",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "viewer",
+   "legacy_role": "Viewer",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "owner",
+   "legacy_role": "Owner",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "admin",
+   "legacy_role": "Admin",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "requester",
+   "legacy_role": "SiteManager",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "technician",
+   "legacy_role": "Technician",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "accountant",
+   "legacy_role": "Accountant",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "warehousekeeper",
+   "legacy_role": "Warehousekeeper",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "driver",
+   "legacy_role": "Driver",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "viewer",
+   "legacy_role": "Viewer",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "owner",
+   "legacy_role": "Owner",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "admin",
+   "legacy_role": "Admin",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "requester",
+   "legacy_role": "SiteManager",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "technician",
+   "legacy_role": "Technician",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "accountant",
+   "legacy_role": "Accountant",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "warehousekeeper",
+   "legacy_role": "Warehousekeeper",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "driver",
+   "legacy_role": "Driver",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "viewer",
+   "legacy_role": "Viewer",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "owner",
+   "legacy_role": "Owner",
    "probe": "GET /api/projects/{project_id}/object-dashboard",
    "rule": "R20-2",
    "target": "P1",
@@ -149299,6 +153367,198 @@
    "rule": "R20-1",
    "target": null,
    "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "owner",
+   "legacy_role": "Owner",
+   "probe": "PUT /api/alarms/{event_id}/ignore",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "admin",
+   "legacy_role": "Admin",
+   "probe": "PUT /api/alarms/{event_id}/ignore",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "requester",
+   "legacy_role": "SiteManager",
+   "probe": "PUT /api/alarms/{event_id}/ignore",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "technician",
+   "legacy_role": "Technician",
+   "probe": "PUT /api/alarms/{event_id}/ignore",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "accountant",
+   "legacy_role": "Accountant",
+   "probe": "PUT /api/alarms/{event_id}/ignore",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "warehousekeeper",
+   "legacy_role": "Warehousekeeper",
+   "probe": "PUT /api/alarms/{event_id}/ignore",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "driver",
+   "legacy_role": "Driver",
+   "probe": "PUT /api/alarms/{event_id}/ignore",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "viewer",
+   "legacy_role": "Viewer",
+   "probe": "PUT /api/alarms/{event_id}/ignore",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "owner",
+   "legacy_role": "Owner",
+   "probe": "PUT /api/alarms/{event_id}/reopen",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "admin",
+   "legacy_role": "Admin",
+   "probe": "PUT /api/alarms/{event_id}/reopen",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "requester",
+   "legacy_role": "SiteManager",
+   "probe": "PUT /api/alarms/{event_id}/reopen",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "technician",
+   "legacy_role": "Technician",
+   "probe": "PUT /api/alarms/{event_id}/reopen",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "accountant",
+   "legacy_role": "Accountant",
+   "probe": "PUT /api/alarms/{event_id}/reopen",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "warehousekeeper",
+   "legacy_role": "Warehousekeeper",
+   "probe": "PUT /api/alarms/{event_id}/reopen",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "driver",
+   "legacy_role": "Driver",
+   "probe": "PUT /api/alarms/{event_id}/reopen",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "viewer",
+   "legacy_role": "Viewer",
+   "probe": "PUT /api/alarms/{event_id}/reopen",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
    "written": [],
    "foreign_ids": false
   },
@@ -162898,11 +167158,9 @@
    "probe": "GET /api/projects/{project_id}/dashboard",
    "rule": "R20-5M",
    "target": "P1",
-   "status": 200,
+   "status": 403,
    "written": [],
-   "foreign_ids": false,
-   "money_keys": [],
-   "leaks_7777": false
+   "foreign_ids": false
   },
   {
    "mode": "enforce",
@@ -163008,11 +167266,9 @@
    "probe": "GET /api/projects/{project_id}/dashboard",
    "rule": "R20-5M",
    "target": "P2",
-   "status": 200,
+   "status": 403,
    "written": [],
-   "foreign_ids": false,
-   "money_keys": [],
-   "leaks_7777": false
+   "foreign_ids": false
   },
   {
    "mode": "enforce",
@@ -163022,11 +167278,9 @@
    "probe": "GET /api/projects/{project_id}/dashboard",
    "rule": "R20-5M",
    "target": "P2",
-   "status": 200,
+   "status": 403,
    "written": [],
-   "foreign_ids": false,
-   "money_keys": [],
-   "leaks_7777": false
+   "foreign_ids": false
   },
   {
    "mode": "enforce",
@@ -163070,11 +167324,9 @@
    "probe": "GET /api/projects/{project_id}/dashboard",
    "rule": "R20-5M",
    "target": "P2",
-   "status": 200,
+   "status": 403,
    "written": [],
-   "foreign_ids": false,
-   "money_keys": [],
-   "leaks_7777": false
+   "foreign_ids": false
   },
   {
    "mode": "enforce",
@@ -163084,11 +167336,9 @@
    "probe": "GET /api/projects/{project_id}/dashboard",
    "rule": "R20-5M",
    "target": "P2",
-   "status": 200,
+   "status": 403,
    "written": [],
-   "foreign_ids": false,
-   "money_keys": [],
-   "leaks_7777": false
+   "foreign_ids": false
   },
   {
    "mode": "enforce",
@@ -163098,11 +167348,9 @@
    "probe": "GET /api/projects/{project_id}/dashboard",
    "rule": "R20-5M",
    "target": "P2",
-   "status": 200,
+   "status": 403,
    "written": [],
-   "foreign_ids": false,
-   "money_keys": [],
-   "leaks_7777": false
+   "foreign_ids": false
   },
   {
    "mode": "enforce",
@@ -163116,6 +167364,7 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "metric_value",
     "overhead",
     "overhead_per_person_day",
     "payments"
@@ -163134,6 +167383,7 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "metric_value",
     "overhead",
     "overhead_per_person_day",
     "payments"
@@ -163180,6 +167430,7 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "metric_value",
     "overhead",
     "overhead_per_person_day",
     "payments"
@@ -163240,6 +167491,7 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "metric_value",
     "payments"
    ],
    "leaks_7777": false
@@ -163256,6 +167508,7 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "metric_value",
     "payments"
    ],
    "leaks_7777": false
@@ -163300,6 +167553,7 @@
    "written": [],
    "foreign_ids": false,
    "money_keys": [
+    "metric_value",
     "payments"
    ],
    "leaks_7777": false
@@ -176945,6 +181199,618 @@
    "tenant": "B",
    "role": "owner",
    "legacy_role": "Owner",
+   "probe": "PATCH /api/extra-works/{draft_id}/change",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "admin",
+   "legacy_role": "Admin",
+   "probe": "PATCH /api/extra-works/{draft_id}/change",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "requester",
+   "legacy_role": "SiteManager",
+   "probe": "PATCH /api/extra-works/{draft_id}/change",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "technician",
+   "legacy_role": "Technician",
+   "probe": "PATCH /api/extra-works/{draft_id}/change",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "accountant",
+   "legacy_role": "Accountant",
+   "probe": "PATCH /api/extra-works/{draft_id}/change",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "warehousekeeper",
+   "legacy_role": "Warehousekeeper",
+   "probe": "PATCH /api/extra-works/{draft_id}/change",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "driver",
+   "legacy_role": "Driver",
+   "probe": "PATCH /api/extra-works/{draft_id}/change",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "viewer",
+   "legacy_role": "Viewer",
+   "probe": "PATCH /api/extra-works/{draft_id}/change",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "owner",
+   "legacy_role": "Owner",
+   "probe": "GET /api/projects",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "admin",
+   "legacy_role": "Admin",
+   "probe": "GET /api/projects",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "requester",
+   "legacy_role": "SiteManager",
+   "probe": "GET /api/projects",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "technician",
+   "legacy_role": "Technician",
+   "probe": "GET /api/projects",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "accountant",
+   "legacy_role": "Accountant",
+   "probe": "GET /api/projects",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "warehousekeeper",
+   "legacy_role": "Warehousekeeper",
+   "probe": "GET /api/projects",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "driver",
+   "legacy_role": "Driver",
+   "probe": "GET /api/projects",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "viewer",
+   "legacy_role": "Viewer",
+   "probe": "GET /api/projects",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "owner",
+   "legacy_role": "Owner",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "admin",
+   "legacy_role": "Admin",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "requester",
+   "legacy_role": "SiteManager",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "technician",
+   "legacy_role": "Technician",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "accountant",
+   "legacy_role": "Accountant",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "warehousekeeper",
+   "legacy_role": "Warehousekeeper",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "driver",
+   "legacy_role": "Driver",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "viewer",
+   "legacy_role": "Viewer",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "owner",
+   "legacy_role": "Owner",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "admin",
+   "legacy_role": "Admin",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "requester",
+   "legacy_role": "SiteManager",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "technician",
+   "legacy_role": "Technician",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "accountant",
+   "legacy_role": "Accountant",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 200,
+   "written": [],
+   "foreign_ids": false,
+   "money_keys": [],
+   "leaks_7777": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "warehousekeeper",
+   "legacy_role": "Warehousekeeper",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "driver",
+   "legacy_role": "Driver",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "viewer",
+   "legacy_role": "Viewer",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "owner",
+   "legacy_role": "Owner",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "admin",
+   "legacy_role": "Admin",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "requester",
+   "legacy_role": "SiteManager",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "technician",
+   "legacy_role": "Technician",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "accountant",
+   "legacy_role": "Accountant",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "warehousekeeper",
+   "legacy_role": "Warehousekeeper",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "driver",
+   "legacy_role": "Driver",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "viewer",
+   "legacy_role": "Viewer",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P1",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "owner",
+   "legacy_role": "Owner",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "admin",
+   "legacy_role": "Admin",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "requester",
+   "legacy_role": "SiteManager",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "technician",
+   "legacy_role": "Technician",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "accountant",
+   "legacy_role": "Accountant",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "warehousekeeper",
+   "legacy_role": "Warehousekeeper",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "driver",
+   "legacy_role": "Driver",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "viewer",
+   "legacy_role": "Viewer",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "P2",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "owner",
+   "legacy_role": "Owner",
    "probe": "GET /api/projects/{project_id}/object-dashboard",
    "rule": "R20-2",
    "target": "P1",
@@ -177937,6 +182803,198 @@
    "rule": "R20-1",
    "target": null,
    "status": 403,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "owner",
+   "legacy_role": "Owner",
+   "probe": "PUT /api/alarms/{event_id}/ignore",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "admin",
+   "legacy_role": "Admin",
+   "probe": "PUT /api/alarms/{event_id}/ignore",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "requester",
+   "legacy_role": "SiteManager",
+   "probe": "PUT /api/alarms/{event_id}/ignore",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "technician",
+   "legacy_role": "Technician",
+   "probe": "PUT /api/alarms/{event_id}/ignore",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "accountant",
+   "legacy_role": "Accountant",
+   "probe": "PUT /api/alarms/{event_id}/ignore",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "warehousekeeper",
+   "legacy_role": "Warehousekeeper",
+   "probe": "PUT /api/alarms/{event_id}/ignore",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "driver",
+   "legacy_role": "Driver",
+   "probe": "PUT /api/alarms/{event_id}/ignore",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "viewer",
+   "legacy_role": "Viewer",
+   "probe": "PUT /api/alarms/{event_id}/ignore",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "owner",
+   "legacy_role": "Owner",
+   "probe": "PUT /api/alarms/{event_id}/reopen",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "admin",
+   "legacy_role": "Admin",
+   "probe": "PUT /api/alarms/{event_id}/reopen",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "requester",
+   "legacy_role": "SiteManager",
+   "probe": "PUT /api/alarms/{event_id}/reopen",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "technician",
+   "legacy_role": "Technician",
+   "probe": "PUT /api/alarms/{event_id}/reopen",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "accountant",
+   "legacy_role": "Accountant",
+   "probe": "PUT /api/alarms/{event_id}/reopen",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "warehousekeeper",
+   "legacy_role": "Warehousekeeper",
+   "probe": "PUT /api/alarms/{event_id}/reopen",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "driver",
+   "legacy_role": "Driver",
+   "probe": "PUT /api/alarms/{event_id}/reopen",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "viewer",
+   "legacy_role": "Viewer",
+   "probe": "PUT /api/alarms/{event_id}/reopen",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
    "written": [],
    "foreign_ids": false
   },
@@ -182571,6 +187629,126 @@
    "rule": "R20-5M",
    "target": "XA",
    "status": 404,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "admin",
+   "legacy_role": "Admin",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "XA",
+   "status": 404,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "accountant",
+   "legacy_role": "Accountant",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "XA",
+   "status": 404,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "requester",
+   "legacy_role": "SiteManager",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "XA",
+   "status": 404,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "technician",
+   "legacy_role": "Technician",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "XA",
+   "status": 404,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "viewer",
+   "legacy_role": "Viewer",
+   "probe": "GET /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "XA",
+   "status": 404,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "admin",
+   "legacy_role": "Admin",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "XA",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "accountant",
+   "legacy_role": "Accountant",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "XA",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "requester",
+   "legacy_role": "SiteManager",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "XA",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "technician",
+   "legacy_role": "Technician",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "XA",
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "viewer",
+   "legacy_role": "Viewer",
+   "probe": "PUT /api/projects/{project_id}",
+   "rule": "R20-5M",
+   "target": "XA",
+   "status": 422,
    "written": [],
    "foreign_ids": false
   },
@@ -182863,7 +188041,7 @@
    "status": 200,
    "legacy_role": "Admin",
    "user_id": "18e2072c-c072-5aa6-9d53-a81d983b56a4",
-   "expected_tenant": "1872f488-8eca-41c0-8707-ddfb60fc2691",
+   "expected_tenant": "30908856-386b-49b7-82dc-184bfc37bcd4",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 6,
    "events": [
@@ -182872,13 +188050,13 @@
      "result": "success",
      "retention_class": "R1",
      "source_flow": "FLOW-023",
-     "tenant_id": "1872f488-8eca-41c0-8707-ddfb60fc2691",
+     "tenant_id": "30908856-386b-49b7-82dc-184bfc37bcd4",
      "actor_id": "18e2072c-c072-5aa6-9d53-a81d983b56a4",
      "actor_type": "human",
      "entity_type": "price_modifiers_config",
      "entity_id": "pm01probe-A-pm-org",
      "scope_type": "company",
-     "scope_id": "1872f488-8eca-41c0-8707-ddfb60fc2691",
+     "scope_id": "30908856-386b-49b7-82dc-184bfc37bcd4",
      "structured_diff": {
       "before": {
        "modifiers": {},
@@ -182894,7 +188072,7 @@
      "tool_or_endpoint": "PUT /api/price-modifiers/org",
      "idempotency_key": "sec02f-off-admin-org",
      "sequence": 17,
-     "integrity_hash": "4d8a811af97705e1316e67e353794511623ab7660d0c34e65650d541b78df1de"
+     "integrity_hash": "bf523bed3ae79cb3cf1440e3d3b33df8910d7026216770a1d9afb7b732e63be8"
     }
    ]
   },
@@ -182905,7 +188083,7 @@
    "status": 200,
    "legacy_role": "Admin",
    "user_id": "18e2072c-c072-5aa6-9d53-a81d983b56a4",
-   "expected_tenant": "1872f488-8eca-41c0-8707-ddfb60fc2691",
+   "expected_tenant": "30908856-386b-49b7-82dc-184bfc37bcd4",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 7,
    "events": [
@@ -182914,7 +188092,7 @@
      "result": "success",
      "retention_class": "R1",
      "source_flow": "FLOW-023",
-     "tenant_id": "1872f488-8eca-41c0-8707-ddfb60fc2691",
+     "tenant_id": "30908856-386b-49b7-82dc-184bfc37bcd4",
      "actor_id": "18e2072c-c072-5aa6-9d53-a81d983b56a4",
      "actor_type": "human",
      "entity_type": "price_modifiers_config",
@@ -182939,7 +188117,7 @@
      "tool_or_endpoint": "PUT /api/price-modifiers/project/6bd62732-cb67-5522-8b76-c2efbe56ed29",
      "idempotency_key": "sec02f-off-admin-project",
      "sequence": 18,
-     "integrity_hash": "b167bc427df99228cb74c052e5859ab979b231fd30ca240a543194a505d760a3"
+     "integrity_hash": "3624283ffdc561bedfe3d4eeecf49385265084ba54d1cffc02a247ac04adcfba"
     }
    ]
   },
@@ -182950,7 +188128,7 @@
    "status": 403,
    "legacy_role": "Accountant",
    "user_id": "369712bd-f368-5d8d-bf43-0851f544db32",
-   "expected_tenant": "1872f488-8eca-41c0-8707-ddfb60fc2691",
+   "expected_tenant": "30908856-386b-49b7-82dc-184bfc37bcd4",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 8,
    "events": []
@@ -182962,7 +188140,7 @@
    "status": 200,
    "legacy_role": "Accountant",
    "user_id": "369712bd-f368-5d8d-bf43-0851f544db32",
-   "expected_tenant": "1872f488-8eca-41c0-8707-ddfb60fc2691",
+   "expected_tenant": "30908856-386b-49b7-82dc-184bfc37bcd4",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 9,
    "events": [
@@ -182971,7 +188149,7 @@
      "result": "success",
      "retention_class": "R1",
      "source_flow": "FLOW-023",
-     "tenant_id": "1872f488-8eca-41c0-8707-ddfb60fc2691",
+     "tenant_id": "30908856-386b-49b7-82dc-184bfc37bcd4",
      "actor_id": "369712bd-f368-5d8d-bf43-0851f544db32",
      "actor_type": "human",
      "entity_type": "price_modifiers_config",
@@ -182997,7 +188175,7 @@
      "tool_or_endpoint": "PUT /api/price-modifiers/project/6bd62732-cb67-5522-8b76-c2efbe56ed29",
      "idempotency_key": "sec02f-off-accountant-project",
      "sequence": 19,
-     "integrity_hash": "3881ebda17f6b657ee19ea9c93c6af1f2373353245cf62c1eea58fecced2535f"
+     "integrity_hash": "6d8e06682e06bd8017b273a3780951835ddef8bc17fae0f2fdf7515cd93c8e4c"
     }
    ]
   },
@@ -183008,7 +188186,7 @@
    "status": 403,
    "legacy_role": "Viewer",
    "user_id": "97e68a39-31af-5487-ab45-b21e80bceddc",
-   "expected_tenant": "1872f488-8eca-41c0-8707-ddfb60fc2691",
+   "expected_tenant": "30908856-386b-49b7-82dc-184bfc37bcd4",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 10,
    "events": []
@@ -183020,7 +188198,7 @@
    "status": 403,
    "legacy_role": "Viewer",
    "user_id": "97e68a39-31af-5487-ab45-b21e80bceddc",
-   "expected_tenant": "1872f488-8eca-41c0-8707-ddfb60fc2691",
+   "expected_tenant": "30908856-386b-49b7-82dc-184bfc37bcd4",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 11,
    "events": []
@@ -183032,7 +188210,7 @@
    "status": 200,
    "legacy_role": "Admin",
    "user_id": "18e2072c-c072-5aa6-9d53-a81d983b56a4",
-   "expected_tenant": "1872f488-8eca-41c0-8707-ddfb60fc2691",
+   "expected_tenant": "30908856-386b-49b7-82dc-184bfc37bcd4",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 12,
    "events": [
@@ -183041,13 +188219,13 @@
      "result": "success",
      "retention_class": "R1",
      "source_flow": "FLOW-023",
-     "tenant_id": "1872f488-8eca-41c0-8707-ddfb60fc2691",
+     "tenant_id": "30908856-386b-49b7-82dc-184bfc37bcd4",
      "actor_id": "18e2072c-c072-5aa6-9d53-a81d983b56a4",
      "actor_type": "human",
      "entity_type": "price_modifiers_config",
      "entity_id": "pm01probe-A-pm-org",
      "scope_type": "company",
-     "scope_id": "1872f488-8eca-41c0-8707-ddfb60fc2691",
+     "scope_id": "30908856-386b-49b7-82dc-184bfc37bcd4",
      "structured_diff": {
       "before": {
        "modifiers": {
@@ -183065,7 +188243,7 @@
      "tool_or_endpoint": "PUT /api/price-modifiers/org",
      "idempotency_key": "sec02f-shadow-admin-org",
      "sequence": 20,
-     "integrity_hash": "82ade6f9a043f8b8af5df32ed4330a32c9cd035a2f5a16df29a91888acc26d1f"
+     "integrity_hash": "26e563e552e1bd2b74d64da341b4a0f813c94d8a2574bf033f82634176e0965f"
     }
    ]
   },
@@ -183076,7 +188254,7 @@
    "status": 200,
    "legacy_role": "Admin",
    "user_id": "18e2072c-c072-5aa6-9d53-a81d983b56a4",
-   "expected_tenant": "1872f488-8eca-41c0-8707-ddfb60fc2691",
+   "expected_tenant": "30908856-386b-49b7-82dc-184bfc37bcd4",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 13,
    "events": [
@@ -183085,7 +188263,7 @@
      "result": "success",
      "retention_class": "R1",
      "source_flow": "FLOW-023",
-     "tenant_id": "1872f488-8eca-41c0-8707-ddfb60fc2691",
+     "tenant_id": "30908856-386b-49b7-82dc-184bfc37bcd4",
      "actor_id": "18e2072c-c072-5aa6-9d53-a81d983b56a4",
      "actor_type": "human",
      "entity_type": "price_modifiers_config",
@@ -183111,7 +188289,7 @@
      "tool_or_endpoint": "PUT /api/price-modifiers/project/6bd62732-cb67-5522-8b76-c2efbe56ed29",
      "idempotency_key": "sec02f-shadow-admin-project",
      "sequence": 21,
-     "integrity_hash": "607466606eab493f737d954fd57ac43bca0145d72e1a4513759580c3ae2b3b5d"
+     "integrity_hash": "102eff7da7abc56d30d3fbdfde606fd2d47ebdabadcde65b6f5d0938dc4b67d0"
     }
    ]
   },
@@ -183122,7 +188300,7 @@
    "status": 403,
    "legacy_role": "Accountant",
    "user_id": "369712bd-f368-5d8d-bf43-0851f544db32",
-   "expected_tenant": "1872f488-8eca-41c0-8707-ddfb60fc2691",
+   "expected_tenant": "30908856-386b-49b7-82dc-184bfc37bcd4",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 14,
    "events": []
@@ -183134,7 +188312,7 @@
    "status": 200,
    "legacy_role": "Accountant",
    "user_id": "369712bd-f368-5d8d-bf43-0851f544db32",
-   "expected_tenant": "1872f488-8eca-41c0-8707-ddfb60fc2691",
+   "expected_tenant": "30908856-386b-49b7-82dc-184bfc37bcd4",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 15,
    "events": [
@@ -183143,7 +188321,7 @@
      "result": "success",
      "retention_class": "R1",
      "source_flow": "FLOW-023",
-     "tenant_id": "1872f488-8eca-41c0-8707-ddfb60fc2691",
+     "tenant_id": "30908856-386b-49b7-82dc-184bfc37bcd4",
      "actor_id": "369712bd-f368-5d8d-bf43-0851f544db32",
      "actor_type": "human",
      "entity_type": "price_modifiers_config",
@@ -183169,7 +188347,7 @@
      "tool_or_endpoint": "PUT /api/price-modifiers/project/6bd62732-cb67-5522-8b76-c2efbe56ed29",
      "idempotency_key": "sec02f-shadow-accountant-project",
      "sequence": 22,
-     "integrity_hash": "796ed980b70db03faf2785bbe01ecf2e597ce96ffa296ffd83e1e2e2d938ed3c"
+     "integrity_hash": "ec3cbde1a6014c27753d8fab17aa69100a488022d6af203c7c5b78816efff584"
     }
    ]
   },
@@ -183180,7 +188358,7 @@
    "status": 403,
    "legacy_role": "Viewer",
    "user_id": "97e68a39-31af-5487-ab45-b21e80bceddc",
-   "expected_tenant": "1872f488-8eca-41c0-8707-ddfb60fc2691",
+   "expected_tenant": "30908856-386b-49b7-82dc-184bfc37bcd4",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 16,
    "events": []
@@ -183192,7 +188370,7 @@
    "status": 403,
    "legacy_role": "Viewer",
    "user_id": "97e68a39-31af-5487-ab45-b21e80bceddc",
-   "expected_tenant": "1872f488-8eca-41c0-8707-ddfb60fc2691",
+   "expected_tenant": "30908856-386b-49b7-82dc-184bfc37bcd4",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 17,
    "events": []
@@ -183204,7 +188382,7 @@
    "status": 200,
    "legacy_role": "Admin",
    "user_id": "18e2072c-c072-5aa6-9d53-a81d983b56a4",
-   "expected_tenant": "1872f488-8eca-41c0-8707-ddfb60fc2691",
+   "expected_tenant": "30908856-386b-49b7-82dc-184bfc37bcd4",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 18,
    "events": [
@@ -183213,13 +188391,13 @@
      "result": "success",
      "retention_class": "R1",
      "source_flow": "FLOW-023",
-     "tenant_id": "1872f488-8eca-41c0-8707-ddfb60fc2691",
+     "tenant_id": "30908856-386b-49b7-82dc-184bfc37bcd4",
      "actor_id": "18e2072c-c072-5aa6-9d53-a81d983b56a4",
      "actor_type": "human",
      "entity_type": "price_modifiers_config",
      "entity_id": "pm01probe-A-pm-org",
      "scope_type": "company",
-     "scope_id": "1872f488-8eca-41c0-8707-ddfb60fc2691",
+     "scope_id": "30908856-386b-49b7-82dc-184bfc37bcd4",
      "structured_diff": {
       "before": {
        "modifiers": {
@@ -183237,7 +188415,7 @@
      "tool_or_endpoint": "PUT /api/price-modifiers/org",
      "idempotency_key": "sec02f-enforce-admin-org",
      "sequence": 23,
-     "integrity_hash": "fed2061e8eeb1eb827140c1d7e067c3e8207ceea8112c8f34427e5d1a12c3feb"
+     "integrity_hash": "55275092237b655024c6403103388cc5076ea5543132e2481466dab1c9b7f459"
     }
    ]
   },
@@ -183248,7 +188426,7 @@
    "status": 200,
    "legacy_role": "Admin",
    "user_id": "18e2072c-c072-5aa6-9d53-a81d983b56a4",
-   "expected_tenant": "1872f488-8eca-41c0-8707-ddfb60fc2691",
+   "expected_tenant": "30908856-386b-49b7-82dc-184bfc37bcd4",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 19,
    "events": [
@@ -183257,7 +188435,7 @@
      "result": "success",
      "retention_class": "R1",
      "source_flow": "FLOW-023",
-     "tenant_id": "1872f488-8eca-41c0-8707-ddfb60fc2691",
+     "tenant_id": "30908856-386b-49b7-82dc-184bfc37bcd4",
      "actor_id": "18e2072c-c072-5aa6-9d53-a81d983b56a4",
      "actor_type": "human",
      "entity_type": "price_modifiers_config",
@@ -183283,7 +188461,7 @@
      "tool_or_endpoint": "PUT /api/price-modifiers/project/6bd62732-cb67-5522-8b76-c2efbe56ed29",
      "idempotency_key": "sec02f-enforce-admin-project",
      "sequence": 24,
-     "integrity_hash": "5e3f9758906f3c2afcb449635f5149741c43c5634cc404ea890009fe6497a55e"
+     "integrity_hash": "eca053c0fc90f028b3a2b5bad7206142c67bea72b0bc6f67dcfa1c8197567c1b"
     }
    ]
   },
@@ -183294,7 +188472,7 @@
    "status": 403,
    "legacy_role": "Accountant",
    "user_id": "369712bd-f368-5d8d-bf43-0851f544db32",
-   "expected_tenant": "1872f488-8eca-41c0-8707-ddfb60fc2691",
+   "expected_tenant": "30908856-386b-49b7-82dc-184bfc37bcd4",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 20,
    "events": []
@@ -183306,7 +188484,7 @@
    "status": 200,
    "legacy_role": "Accountant",
    "user_id": "369712bd-f368-5d8d-bf43-0851f544db32",
-   "expected_tenant": "1872f488-8eca-41c0-8707-ddfb60fc2691",
+   "expected_tenant": "30908856-386b-49b7-82dc-184bfc37bcd4",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 21,
    "events": [
@@ -183315,7 +188493,7 @@
      "result": "success",
      "retention_class": "R1",
      "source_flow": "FLOW-023",
-     "tenant_id": "1872f488-8eca-41c0-8707-ddfb60fc2691",
+     "tenant_id": "30908856-386b-49b7-82dc-184bfc37bcd4",
      "actor_id": "369712bd-f368-5d8d-bf43-0851f544db32",
      "actor_type": "human",
      "entity_type": "price_modifiers_config",
@@ -183341,7 +188519,7 @@
      "tool_or_endpoint": "PUT /api/price-modifiers/project/6bd62732-cb67-5522-8b76-c2efbe56ed29",
      "idempotency_key": "sec02f-enforce-accountant-project",
      "sequence": 26,
-     "integrity_hash": "1dd9d42b66208ccb5edd89488a8294eae289da0e48559a49e006f275c31c06aa"
+     "integrity_hash": "c129146a63a7a2e7840e5ede4467c69c8fb15f8d38c74e78815192228283ecb3"
     }
    ]
   },
@@ -183352,7 +188530,7 @@
    "status": 403,
    "legacy_role": "Viewer",
    "user_id": "97e68a39-31af-5487-ab45-b21e80bceddc",
-   "expected_tenant": "1872f488-8eca-41c0-8707-ddfb60fc2691",
+   "expected_tenant": "30908856-386b-49b7-82dc-184bfc37bcd4",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 22,
    "events": []
@@ -183364,7 +188542,7 @@
    "status": 403,
    "legacy_role": "Viewer",
    "user_id": "97e68a39-31af-5487-ab45-b21e80bceddc",
-   "expected_tenant": "1872f488-8eca-41c0-8707-ddfb60fc2691",
+   "expected_tenant": "30908856-386b-49b7-82dc-184bfc37bcd4",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 23,
    "events": []
@@ -184399,7 +189577,7 @@
    "events": [
     {
      "type": "budget",
-     "message": "P1: бюджет 900.0% изхарчен",
+     "message": "ST01 A — синтетичен обект: бюджет 124.0% изхарчен",
      "rule_name": "Бюджет над 80%",
      "severity": "critical",
      "context_keys": [
@@ -184412,11 +189590,11 @@
     }
    ],
    "money_text": [
-    "P1: бюджет 900.0% изхарчен",
+    "ST01 A — синтетичен обект: бюджет 124.0% изхарчен",
     "Бюджет над 80%"
    ],
-   "leaks_900": true,
-   "leaks_124": false
+   "leaks_900": false,
+   "leaks_124": true
   },
   {
    "mode": "shadow",
@@ -184427,7 +189605,7 @@
    "events": [
     {
      "type": "budget",
-     "message": "P1: бюджет 900.0% изхарчен",
+     "message": "ST01 A — синтетичен обект: бюджет 124.0% изхарчен",
      "rule_name": "Бюджет над 80%",
      "severity": "critical",
      "context_keys": [
@@ -184440,11 +189618,11 @@
     }
    ],
    "money_text": [
-    "P1: бюджет 900.0% изхарчен",
+    "ST01 A — синтетичен обект: бюджет 124.0% изхарчен",
     "Бюджет над 80%"
    ],
-   "leaks_900": true,
-   "leaks_124": false
+   "leaks_900": false,
+   "leaks_124": true
   },
   {
    "mode": "shadow",
@@ -184455,7 +189633,7 @@
    "events": [
     {
      "type": "budget",
-     "message": "P1: бюджет 900.0% изхарчен",
+     "message": "ST01 A — синтетичен обект: бюджет 124.0% изхарчен",
      "rule_name": "Бюджет над 80%",
      "severity": "critical",
      "context_keys": [
@@ -184468,11 +189646,11 @@
     }
    ],
    "money_text": [
-    "P1: бюджет 900.0% изхарчен",
+    "ST01 A — синтетичен обект: бюджет 124.0% изхарчен",
     "Бюджет над 80%"
    ],
-   "leaks_900": true,
-   "leaks_124": false
+   "leaks_900": false,
+   "leaks_124": true
   },
   {
    "mode": "shadow",
@@ -184643,7 +189821,7 @@
    "events": [
     {
      "type": "budget",
-     "message": "P1: бюджет 900.0% изхарчен",
+     "message": "ST01 A — синтетичен обект: бюджет 124.0% изхарчен",
      "rule_name": "Бюджет над 80%",
      "severity": "critical",
      "context_keys": [
@@ -184656,11 +189834,11 @@
     }
    ],
    "money_text": [
-    "P1: бюджет 900.0% изхарчен",
+    "ST01 A — синтетичен обект: бюджет 124.0% изхарчен",
     "Бюджет над 80%"
    ],
-   "leaks_900": true,
-   "leaks_124": false
+   "leaks_900": false,
+   "leaks_124": true
   },
   {
    "mode": "enforce",
@@ -184671,7 +189849,7 @@
    "events": [
     {
      "type": "budget",
-     "message": "P1: бюджет 900.0% изхарчен",
+     "message": "ST01 A — синтетичен обект: бюджет 124.0% изхарчен",
      "rule_name": "Бюджет над 80%",
      "severity": "critical",
      "context_keys": [
@@ -184684,11 +189862,11 @@
     }
    ],
    "money_text": [
-    "P1: бюджет 900.0% изхарчен",
+    "ST01 A — синтетичен обект: бюджет 124.0% изхарчен",
     "Бюджет над 80%"
    ],
-   "leaks_900": true,
-   "leaks_124": false
+   "leaks_900": false,
+   "leaks_124": true
   },
   {
    "mode": "enforce",
@@ -184699,7 +189877,7 @@
    "events": [
     {
      "type": "budget",
-     "message": "P1: бюджет 900.0% изхарчен",
+     "message": "ST01 A — синтетичен обект: бюджет 124.0% изхарчен",
      "rule_name": "Бюджет над 80%",
      "severity": "critical",
      "context_keys": [
@@ -184712,11 +189890,11 @@
     }
    ],
    "money_text": [
-    "P1: бюджет 900.0% изхарчен",
+    "ST01 A — синтетичен обект: бюджет 124.0% изхарчен",
     "Бюджет над 80%"
    ],
-   "leaks_900": true,
-   "leaks_124": false
+   "leaks_900": false,
+   "leaks_124": true
   },
   {
    "mode": "enforce",
@@ -184755,9 +189933,11 @@
    "legacy_role": "SiteManager",
    "count_status": 200,
    "count": {
-    "critical": 0,
-    "warning": 0,
     "info": 0,
+    "warning": 0,
+    "problem": 0,
+    "critical": 0,
+    "blocking": 0,
     "total": 0
    },
    "critical_list": [],
@@ -184790,9 +189970,11 @@
    "legacy_role": "Technician",
    "count_status": 200,
    "count": {
-    "critical": 0,
-    "warning": 0,
     "info": 0,
+    "warning": 0,
+    "problem": 0,
+    "critical": 0,
+    "blocking": 0,
     "total": 0
    },
    "critical_list": [],
@@ -184823,9 +190005,11 @@
    "legacy_role": "Viewer",
    "count_status": 200,
    "count": {
-    "critical": 0,
-    "warning": 0,
     "info": 0,
+    "warning": 0,
+    "problem": 0,
+    "critical": 0,
+    "blocking": 0,
     "total": 0
    },
    "critical_list": [],
@@ -184856,16 +190040,18 @@
    "legacy_role": "Accountant",
    "count_status": 200,
    "count": {
-    "critical": 1,
-    "warning": 0,
     "info": 0,
+    "warning": 0,
+    "problem": 0,
+    "critical": 1,
+    "blocking": 0,
     "total": 1
    },
    "critical_list": [
     [
      "budget",
      "critical",
-     "P1: бюджет 900.0% изхарчен"
+     "ST01 A — синтетичен обект: бюджет 124.0% изхарчен"
     ]
    ],
    "dashboard_by_severity": {
@@ -184906,9 +190092,11 @@
    "legacy_role": "SiteManager",
    "count_status": 200,
    "count": {
-    "critical": 1,
-    "warning": 0,
     "info": 0,
+    "warning": 0,
+    "problem": 0,
+    "critical": 1,
+    "blocking": 0,
     "total": 1
    },
    "critical_list": [
@@ -184953,9 +190141,11 @@
    "legacy_role": "Technician",
    "count_status": 200,
    "count": {
-    "critical": 1,
-    "warning": 0,
     "info": 0,
+    "warning": 0,
+    "problem": 0,
+    "critical": 1,
+    "blocking": 0,
     "total": 1
    },
    "critical_list": [
@@ -184995,9 +190185,11 @@
    "legacy_role": "Viewer",
    "count_status": 200,
    "count": {
-    "critical": 1,
-    "warning": 0,
     "info": 0,
+    "warning": 0,
+    "problem": 0,
+    "critical": 1,
+    "blocking": 0,
     "total": 1
    },
    "critical_list": [
@@ -185037,16 +190229,18 @@
    "legacy_role": "Accountant",
    "count_status": 200,
    "count": {
-    "critical": 1,
-    "warning": 0,
     "info": 0,
+    "warning": 0,
+    "problem": 0,
+    "critical": 1,
+    "blocking": 0,
     "total": 1
    },
    "critical_list": [
     [
      "budget",
      "critical",
-     "P1: бюджет 900.0% изхарчен"
+     "ST01 A — синтетичен обект: бюджет 124.0% изхарчен"
     ]
    ],
    "dashboard_by_severity": {
@@ -185087,9 +190281,11 @@
    "legacy_role": "SiteManager",
    "count_status": 200,
    "count": {
-    "critical": 0,
-    "warning": 0,
     "info": 0,
+    "warning": 0,
+    "problem": 0,
+    "critical": 0,
+    "blocking": 0,
     "total": 0
    },
    "critical_list": [],
@@ -185122,9 +190318,11 @@
    "legacy_role": "Technician",
    "count_status": 200,
    "count": {
-    "critical": 0,
-    "warning": 0,
     "info": 0,
+    "warning": 0,
+    "problem": 0,
+    "critical": 0,
+    "blocking": 0,
     "total": 0
    },
    "critical_list": [],
@@ -185155,9 +190353,11 @@
    "legacy_role": "Viewer",
    "count_status": 200,
    "count": {
-    "critical": 0,
-    "warning": 0,
     "info": 0,
+    "warning": 0,
+    "problem": 0,
+    "critical": 0,
+    "blocking": 0,
     "total": 0
    },
    "critical_list": [],
@@ -185188,16 +190388,18 @@
    "legacy_role": "Accountant",
    "count_status": 200,
    "count": {
-    "critical": 1,
-    "warning": 0,
     "info": 0,
+    "warning": 0,
+    "problem": 0,
+    "critical": 1,
+    "blocking": 0,
     "total": 1
    },
    "critical_list": [
     [
      "budget",
      "critical",
-     "P1: бюджет 900.0% изхарчен"
+     "ST01 A — синтетичен обект: бюджет 124.0% изхарчен"
     ]
    ],
    "dashboard_by_severity": {
@@ -185238,9 +190440,11 @@
    "legacy_role": "SiteManager",
    "count_status": 200,
    "count": {
-    "critical": 1,
-    "warning": 0,
     "info": 0,
+    "warning": 0,
+    "problem": 0,
+    "critical": 1,
+    "blocking": 0,
     "total": 1
    },
    "critical_list": [
@@ -185285,9 +190489,11 @@
    "legacy_role": "Technician",
    "count_status": 200,
    "count": {
-    "critical": 1,
-    "warning": 0,
     "info": 0,
+    "warning": 0,
+    "problem": 0,
+    "critical": 1,
+    "blocking": 0,
     "total": 1
    },
    "critical_list": [
@@ -185327,9 +190533,11 @@
    "legacy_role": "Viewer",
    "count_status": 200,
    "count": {
-    "critical": 1,
-    "warning": 0,
     "info": 0,
+    "warning": 0,
+    "problem": 0,
+    "critical": 1,
+    "blocking": 0,
     "total": 1
    },
    "critical_list": [
@@ -185369,16 +190577,18 @@
    "legacy_role": "Accountant",
    "count_status": 200,
    "count": {
-    "critical": 1,
-    "warning": 0,
     "info": 0,
+    "warning": 0,
+    "problem": 0,
+    "critical": 1,
+    "blocking": 0,
     "total": 1
    },
    "critical_list": [
     [
      "budget",
      "critical",
-     "P1: бюджет 900.0% изхарчен"
+     "ST01 A — синтетичен обект: бюджет 124.0% изхарчен"
     ]
    ],
    "dashboard_by_severity": {
@@ -185419,9 +190629,11 @@
    "legacy_role": "SiteManager",
    "count_status": 200,
    "count": {
-    "critical": 0,
-    "warning": 0,
     "info": 0,
+    "warning": 0,
+    "problem": 0,
+    "critical": 0,
+    "blocking": 0,
     "total": 0
    },
    "critical_list": [],
@@ -185454,9 +190666,11 @@
    "legacy_role": "Technician",
    "count_status": 200,
    "count": {
-    "critical": 0,
-    "warning": 0,
     "info": 0,
+    "warning": 0,
+    "problem": 0,
+    "critical": 0,
+    "blocking": 0,
     "total": 0
    },
    "critical_list": [],
@@ -185487,9 +190701,11 @@
    "legacy_role": "Viewer",
    "count_status": 200,
    "count": {
-    "critical": 0,
-    "warning": 0,
     "info": 0,
+    "warning": 0,
+    "problem": 0,
+    "critical": 0,
+    "blocking": 0,
     "total": 0
    },
    "critical_list": [],
@@ -185520,16 +190736,18 @@
    "legacy_role": "Accountant",
    "count_status": 200,
    "count": {
-    "critical": 1,
-    "warning": 0,
     "info": 0,
+    "warning": 0,
+    "problem": 0,
+    "critical": 1,
+    "blocking": 0,
     "total": 1
    },
    "critical_list": [
     [
      "budget",
      "critical",
-     "P1: бюджет 900.0% изхарчен"
+     "ST01 A — синтетичен обект: бюджет 124.0% изхарчен"
     ]
    ],
    "dashboard_by_severity": {
@@ -185570,9 +190788,11 @@
    "legacy_role": "SiteManager",
    "count_status": 200,
    "count": {
-    "critical": 1,
-    "warning": 0,
     "info": 0,
+    "warning": 0,
+    "problem": 0,
+    "critical": 1,
+    "blocking": 0,
     "total": 1
    },
    "critical_list": [
@@ -185617,9 +190837,11 @@
    "legacy_role": "Technician",
    "count_status": 200,
    "count": {
-    "critical": 1,
-    "warning": 0,
     "info": 0,
+    "warning": 0,
+    "problem": 0,
+    "critical": 1,
+    "blocking": 0,
     "total": 1
    },
    "critical_list": [
@@ -185659,9 +190881,11 @@
    "legacy_role": "Viewer",
    "count_status": 200,
    "count": {
-    "critical": 1,
-    "warning": 0,
     "info": 0,
+    "warning": 0,
+    "problem": 0,
+    "critical": 1,
+    "blocking": 0,
     "total": 1
    },
    "critical_list": [
@@ -185701,16 +190925,18 @@
    "legacy_role": "Accountant",
    "count_status": 200,
    "count": {
-    "critical": 1,
-    "warning": 0,
     "info": 0,
+    "warning": 0,
+    "problem": 0,
+    "critical": 1,
+    "blocking": 0,
     "total": 1
    },
    "critical_list": [
     [
      "budget",
      "critical",
-     "P1: бюджет 900.0% изхарчен"
+     "ST01 A — синтетичен обект: бюджет 124.0% изхарчен"
     ]
    ],
    "dashboard_by_severity": {
