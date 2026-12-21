@@ -232,13 +232,11 @@ def _old_route(w):
     return w.db.material_requests.find_one({"id": r.json()["request_id"]})
 
 
-@bug(11)
 def test_old_technician_request_route_gets_number_and_wait(w):
     old = _old_route(w)
     assert old.get("request_number") and old["status"] == "wait", old
 
 
-@bug(11)
 def test_request_numbers_stay_unique_after_the_old_route(w):
     first = w.new_request()
     _old_route(w)

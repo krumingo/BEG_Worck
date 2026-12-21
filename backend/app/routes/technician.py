@@ -1321,27 +1321,26 @@ async def quick_smr(data: QuickSMR, user: dict = Depends(get_current_user)):
 # RC90 WP-03: DEPRECATED — the new homes are WP-05 (заявки, ``/material-requests``) and WP-07
 # (бонове / разходи). Kept working until those land; removed only then (MASTER_PLAN_90 WP-03).
 @router.post("/technician/material-request", status_code=201, deprecated=True)
-async def material_request(data: MaterialRequestSubmit, user: dict = Depends(get_current_user)):
+async def material_request(data: MaterialRequestSubmit, request: Request, user: dict = Depends(get_current_user)):
+    """BOT2-11 (Р181): the old phone route writes through the ONE request service (WP-05) — a
+    number and status „чака" at once, the same rights, never a draft without a number. The old
+    client sends no Idempotency-Key, so one is made for it (each send is its own request)."""
+    from app.routes.procurement import get_next_request_number
+    from app.services.deliveries import common as wp05, requests as wp05_rq
     tenant = _tenant(user)
-    org_id = user["org_id"]
-    now = datetime.now(timezone.utc).isoformat()
+    body = {"project_id": data.project_id, "source_channel": "phone",
+            "needed_when": "today" if data.urgent else None,
+            "notes": "Спешна заявка от терена" if data.urgent else None,
+            "lines": [{"material_name": i.item_name, "qty_requested": i.qty, "unit": i.unit, "notes": i.notes or ""}
+                      for i in data.items]}
+    await wp05_rq.precheck_create(tenant, user, body)
+    op = wp05.KeyedOp(tenant, user, "material_request.create",
+                      request.headers.get("Idempotency-Key") or str(uuid.uuid4()))
 
-    lines = [{"material_name": i.item_name, "qty_requested": i.qty, "unit": i.unit, "notes": i.notes or ""} for i in data.items]
-    req = {
-        "id": str(uuid.uuid4()),
-        "org_id": org_id,
-        "project_id": data.project_id,
-        "requested_by": user["id"],
-        "requested_at": now,
-        "status": "submitted" if data.urgent else "draft",
-        "is_urgent": data.urgent,
-        "lines": lines,
-        "notes": "Заявка от терена" if data.urgent else "",
-        "created_at": now,
-        "updated_at": now,
-    }
-    await tenant.material_requests.insert_one(req)
-    return {"request_id": req["id"]}
+    async def write():
+        return await wp05_rq.create_request(tenant, user, body, op, await get_next_request_number(user["org_id"]))
+    req = await op.run({"body": body}, write)
+    return {"request_id": req["id"], "request_number": req["request_number"], "status": req["status"]}
 
 
 # ── Photo Invoice ──────────────────────────────────────────────────

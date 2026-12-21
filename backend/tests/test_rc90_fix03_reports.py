@@ -242,3 +242,23 @@ def test_09_blank_side_activity_type_is_refused_and_a_real_one_is_kept(monkeypat
         r = await day_report(c, W0, [e(P, 2, side_activity=True, side_activity_type=" помощ  на друг екип ")])
         assert r.status_code == 201 and r.json()["lines"][0]["side_activity_type"] == "помощ на друг екип", r.text
     run(monkeypatch, backend, scenario)
+
+
+# ═══════════════════════════════════════════════ BOT2-11 — старата заявка от телефона
+def test_b2_11_old_request_route_has_the_rights_of_the_new_one_and_is_repeatable(monkeypatch, backend):
+    async def scenario(c, op):
+        from app.services.deliveries import requests as rq  # noqa: F401
+        body = {"project_id": P, "urgent": True, "items": [{"item_name": "пирони", "qty": 2, "unit": "кг"}]}
+
+        async def send(who="tech", project=P, **hdr):
+            return await c.post("/api/technician/material-request", headers=dict(headers(who), **hdr),
+                                json=dict(body, project_id=project))
+        assert (await send(project=P2)).status_code == 403              # not in the team of P2
+        assert await op.material_requests.count_documents({}) == 0
+        key = {"Idempotency-Key": "bot2-11-key"}
+        a, again, other = await send(**key), await send(**key), await send()
+        assert a.status_code == 201 and a.json() == again.json(), a.text
+        assert a.json()["status"] == "wait" and a.json()["request_number"] != other.json()["request_number"]
+        docs = await op.material_requests.find({}, {"_id": 0}).to_list(None)
+        assert len(docs) == 2 and {d["flow"] for d in docs} == {"wp05"} and docs[0]["source_channel"] == "phone"
+    run(monkeypatch, backend, scenario)
