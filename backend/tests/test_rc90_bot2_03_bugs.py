@@ -132,7 +132,6 @@ def test_line_given_back_after_a_failed_departure_can_be_carried_by_another(w):
 
 
 # ═══════════════ BOT2-06 — a trip taken yesterday is missing from today's day
-@bug(6)
 def test_trip_taken_the_evening_before_counts_on_the_day_it_is_driven(w):
     req = w.approved()
     tid = _ok(w.take(req))["trip"]["id"]

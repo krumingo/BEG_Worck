@@ -418,6 +418,7 @@ async def depart(tenant, user, trip_id: str, data: Dict[str, Any], op: KeyedOp,
                 stops.append({"project_id": tln["project_id"], "unloaded_at": None,
                               "unloaded_by": None, "accepted_at": None, "accepted_by": None})
         upd = {"lines": tlines, "stops": stops, "departed_at": now,
+               "work_date": _today(),          # the day it is driven, not taken (BOT2-06)
                "departed_without_invoice": bool(without_invoice),
                "status": TRIP_ON_ROAD if stops else TRIP_DONE}
         if not stops:
@@ -501,7 +502,8 @@ async def unload(tenant, user, trip_id: str, project_id: str, op: KeyedOp) -> Di
     upd: Dict[str, Any] = {"lines": tlines, "stops": stops}
     if all(s.get("unloaded_at") for s in stops):
         minutes = _minutes_between(trip["departed_at"], now)
-        upd.update(status=TRIP_DONE, ended_at=now, minutes=minutes,
+        # a trip over midnight belongs to the day it ends: that day can still be closed
+        upd.update(status=TRIP_DONE, ended_at=now, minutes=minutes, work_date=_today(),
                    allocation=driver_day.split_equally(minutes,
                                                        [s["project_id"] for s in stops]))
     trip = await save_trip(tenant, trip, upd)

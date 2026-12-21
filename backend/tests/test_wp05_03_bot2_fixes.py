@@ -3,10 +3,12 @@ RC90 WP-05 — the repairs of the BOT-2 findings (docs/qa/rc90/BOT-2.md), beyond
 bot's own scenarios (test_rc90_bot2_03_bugs.py). FastAPI TestClient on mongomock
 (tests/rc90_bot2_support.py): real transactions and parallel writes are NOT proven here.
 """
+from datetime import datetime, timedelta, timezone
+
 import pytest
 
 from tests.rc90_bot2_support import (
-    GLUE, ITEM_OTHER, ORG, OTHER, P1, SUP, TILE, World, code,
+    GLUE, ITEM_OTHER, ORG, OTHER, P1, SUP, TILE, World, code, today,
 )
 
 
@@ -238,3 +240,16 @@ def test_a_take_that_can_not_be_saved_takes_nothing(w, monkeypatch):
     assert _ok(w.take(b))["trip"]["id"] == tid
     assert _ok(w.take(b))["taken"] == 0                       # a second tap
     assert code(w.take(b, "drv2")) == "LINE_TAKEN"
+
+
+# ═══════════════ BOT2-06 — the day of a trip is the day it is driven (Р188(5))
+def test_a_trip_over_midnight_belongs_to_the_day_it_ends(w):
+    req = w.approved()
+    tid = w.to_the_road(req)
+    assert w.db.deliveries.find_one({"id": tid})["work_date"] == today()
+    w.db.deliveries.update_one({"id": tid}, {"$set": {
+        "work_date": "2026-12-01",
+        "departed_at": (datetime.now(timezone.utc) - timedelta(hours=3)).isoformat()}})
+    assert _ok(w.unload(tid))["trip"]["work_date"] == today()
+    w.presence("drv", P1)
+    assert _ok(w.post("drv", "/deliveries/day-close"))["report"]["total_hours"] == 3
