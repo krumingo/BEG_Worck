@@ -121,10 +121,9 @@ def test_06_fixed_expenses_roles_and_total(monkeypatch, backend, mode):
     run(monkeypatch, backend, mode, scenario, extra_routers=_routers())
 
 
-@pytest.mark.xfail(strict=True, reason="BOT3-03")
 @pytest.mark.parametrize("bad", ["abc", None])
 def test_07_fixed_expenses_text_or_null_amount_is_4xx_never_500(monkeypatch, backend, mode, bad):
-    """PUT /fixed-expenses със сума „abc“ или null → TypeError в `sum(...)` (500)."""
+    """PUT /fixed-expenses със сума „abc“ или null → 4xx (BOT3-03, поправено в rc90/fix-04)."""
     async def scenario(c, op):
         payload = {"month": "2026-12", "categories": [{"name": "Наем", "amount": bad}]}
         try:

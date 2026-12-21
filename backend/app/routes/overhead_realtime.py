@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from typing import Optional, List
 from datetime import datetime, timezone
 from pydantic import BaseModel
+import math
 import uuid
 
 from app.db import db
@@ -13,6 +14,7 @@ from app.deps.modules import require_m4
 from app.services.overhead_realtime import compute_realtime_overhead
 from app.tenancy.data_access import TenantData
 from app.permissions.money_write import require_money_write, require_finance_read
+from app.services.money_amount import is_number
 from app.services import leave_vocabulary                    # RC90 WP-04: one leave/sick dictionary
 
 
@@ -293,19 +295,38 @@ async def get_fixed_expenses(
     return doc or {"month": m, "categories": [], "total": 0}
 
 
+def _fixed_expenses_total(categories: list) -> float:
+    """The month's total of valid rows, else 422 naming the row — before any write
+    (BOT3-03: text / missing amount used to be a 500; CLAUDE.md §14)."""
+    total = 0.0
+    for n, row in enumerate(categories, 1):
+        row = row if isinstance(row, dict) else {}
+        name = str(row.get("name") or row.get("category") or "ред %d" % n)
+        amount = row.get("amount")
+        if amount is None:
+            problem = "Въведете сума за „%s“"
+        elif not is_number(amount) or not math.isfinite(amount):
+            problem = "Сумата за „%s“ трябва да е число"
+        else:
+            total += amount
+            continue
+        raise HTTPException(status_code=422, detail=problem % name)
+    return round(total, 2)
+
+
 @router.put("/fixed-expenses")
 async def update_fixed_expenses(data: FixedExpensesUpdate, user: dict = Depends(get_current_user)):
     tenant = _tenant(user)
     if user["role"] not in ["Admin", "Owner", "Accountant"]:
         raise HTTPException(status_code=403, detail="Insufficient permissions")
 
-    total = sum(c.get("amount", 0) for c in data.categories)
+    total = _fixed_expenses_total(data.categories)
     now = datetime.now(timezone.utc).isoformat()
 
     await tenant.fixed_expenses.update_one(
         {"org_id": user["org_id"], "month": data.month},
         {"$set": {
-            "categories": data.categories, "total": round(total, 2),
+            "categories": data.categories, "total": total,
             "updated_at": now, "updated_by": user["id"],
         }, "$setOnInsert": {
             "id": str(uuid.uuid4()), "org_id": user["org_id"], "month": data.month, "created_at": now,
