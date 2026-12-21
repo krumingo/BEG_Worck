@@ -8,12 +8,20 @@ RC90 fix-04c / Р205 (допълва Р118; FLOW-006): няколко плаща
 import pytest
 
 from tests.rc90_bot3_support import (  # noqa: F401  (fixtures)
-    BANK_A, CARD_A, CASH_A, ORG_A, PRJ1, approve, backend, create_run, draft, hdr, mark_paid, mode, row, run,
-    set_limit, submit,
+    BANK_A, CARD_A, CASH_A, ORG_A, PRJ1, approve, backend, create_run, draft, hdr, mark_paid, mode, row,
+    run as _run, set_limit, submit,
 )
 
 EVENT = "finance.payment.day_total_warning"
 NAME = "w1 Тест"                                  # така се казва w1 в данните на теста
+
+
+def run(monkeypatch, backend, mode, scenario, **kw):
+    """Касата е пълна: тук се гледа само денят (каса на минус, Р206 — test_wp04_10)."""
+    async def full(c, op):
+        await op.financial_accounts.update_one({"id": CASH_A}, {"$set": {"opening_balance": 100000}})
+        return await scenario(c, op)
+    return _run(monkeypatch, backend, mode, full, **kw)
 
 
 async def advance(c, amount=600, key=None, user_id="w1", expect=201, **kw):
@@ -258,6 +266,8 @@ def test_12_tranches_subcontractors_expenses_and_supplier_invoices_carry_it_too(
                              json={"package_id": "pkg", "amount": 600, "account_id": CASH_A})
             assert r.status_code == 201, r.text
             the(r.json(), 2, 1200.0)
+        # записът на подизпълнителя го четат и роли без достъп до касата: без копие в него
+        assert await op.subcontractor_payments.count_documents({"payment_warnings": {"$exists": True}}) == 0
         r = await c.post("/api/subcontractor-packages/pkg/advances", headers=hdr("owner-a"),
                          json={"amount": 100, "reason": "материали", "account_id": CASH_A})
         the(r.json(), 3, 1300.0)

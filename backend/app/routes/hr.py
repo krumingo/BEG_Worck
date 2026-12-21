@@ -421,7 +421,8 @@ async def create_advance(
     if waiting:
         return JSONResponse(status_code=202, content=waiting)
     if mw.replay_id:
-        return await tenant.advances.find_one({"id": mw.replay_id}, {"_id": 0})
+        given = await tenant.advances.find_one({"id": mw.replay_id}, {"_id": 0})
+        return given and {**given, **await payment_core.replayed_warnings(ctx, given.get("payment_id"))}
 
     if gate.must_ask:                       # ONE pending approval and nothing else (202)
         async with mw:
@@ -481,7 +482,6 @@ async def create_advance(
             advance["master_person_id"] = master_person["master_person_id"]
         if gate.approval_id:
             advance["payment_approval_id"] = gate.approval_id
-        advance.update(payment_core.warnings_of(ctx))       # Р205: a replay answers the same
         async with mw.insert_once():
             await tenant.advances.insert_one(mw.unique(advance))
 
@@ -497,7 +497,8 @@ async def create_advance(
                 "payment_id": payment_id, "status": "Open"}}))
         mw.result_id = advance["id"]
 
-    return {k: v for k, v in advance.items() if k != "_id"}
+    return {**{k: v for k, v in advance.items() if k != "_id"},
+            **payment_core.warnings_of(ctx)}                # Р205, Р206
 
 
 ADVANCE_DEDUCTION_ACTION = "hr.advance.apply_deduction"   # FIX-ADV-02: key namespace
@@ -1540,7 +1541,7 @@ async def _write_tranche_payment(mw, ctx, tenant, user, doc, tranche, idx, accou
                                 "contract_payment_id": payment_id, "tranche_index": idx},
                          key, doc.get("site_id"), approval_id)
     result = await tenant.contract_payments.find_one({"id": payment_id}, {"_id": 0})
-    result.update(payment_core.warnings_of(ctx))            # Р205: in the answer only
+    result.update(payment_core.warnings_of(ctx))            # Р205, Р206: in the answer only
     mw.result_payload = result
     return result
 

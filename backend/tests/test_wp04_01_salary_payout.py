@@ -154,7 +154,7 @@ def test_03_paid_through_payment_core_one_outflow_per_worker(monkeypatch, backen
         for p in pays:
             assert p["direction"] == "Outflow" and p["account_id"] == "acc-a-cash"
             assert p["pay_run_id"] == run_id and p["method"] == "Cash"
-            ev = await op.audit_events.count_documents({"entity_id": p["id"]})
+            ev = await op.audit_events.count_documents({"entity_id": p["id"], "action": "finance.payment.recorded"})
             assert ev == 1, (p["id"], ev)
         slips = await op.payment_slips.find({"pay_run_id": run_id}, {"_id": 0}).to_list(10)
         assert slips and all(s.get("paid_account_id") == "acc-a-cash" for s in slips)
