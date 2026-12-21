@@ -328,6 +328,12 @@ async def update_project(project_id: str, data: ProjectUpdate, request: Request,
         # as PATCH /projects/{id}/client-link, before any write. Unchanged values pass.
         await check_money_write(request, user, "project.client_link.update",
                                 module="M5", resource_type="project")
+    if "default_site_manager_id" in update and (
+            (update["default_site_manager_id"] or None) != (project.get("default_site_manager_id") or None)):
+        # BOT5-05 (FLOW-048 §2, FLOW-002): the leader of a project is appointed / changed /
+        # removed only by Owner/Admin — the same rule as POST /projects/{id}/team. The field
+        # also opens the field reports of the project. An unchanged value passes.
+        require_team_role_assignable(user, "SiteManager")
     if "status" in update and update["status"] not in PROJECT_STATUSES:
         raise HTTPException(status_code=400, detail="Invalid status")
     

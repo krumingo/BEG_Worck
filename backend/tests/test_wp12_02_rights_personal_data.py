@@ -54,3 +54,30 @@ def test_03_the_answer_of_an_edit_carries_no_money_for_a_site_manager(monkeypatc
         # формата му е без бюджета: записът не го трие
         assert (await op.projects.find_one({"id": PRJ}))["budget_planned"] == 123456.78
     run(monkeypatch, sc)
+
+
+# ───────────────────────────────────────────────────────── BOT5-05
+@pytest.mark.parametrize("mode", ("off", "enforce"))
+@pytest.mark.parametrize("value", ("tech-a", "site-a", ""))
+def test_04_site_manager_does_not_change_the_leader(monkeypatch, value, mode):
+    async def sc(c, op):
+        await op.projects.update_one({"id": PRJ}, {"$set": {"default_site_manager_id": "admin-a"}})
+        r = await c.put("/api/projects/%s" % PRJ, headers=hdr("site-a"),
+                        json={"default_site_manager_id": value, "notes": "x"})
+        refused(r, 403)
+        assert r.json()["detail"]["error_code"] == "TEAM_LEADER_APPOINT_OWNER_ONLY"
+        doc = await op.projects.find_one({"id": PRJ})
+        assert doc["default_site_manager_id"] == "admin-a" and doc.get("notes") != "x"
+    run(monkeypatch, sc, mode=mode)
+
+
+def test_05_unchanged_leader_passes_and_the_owner_changes_it(monkeypatch):
+    async def sc(c, op):
+        await op.projects.update_one({"id": PRJ}, {"$set": {"default_site_manager_id": "site-a"}})
+        url = "/api/projects/%s" % PRJ
+        ok(await c.put(url, headers=hdr("site-a"),        # формата праща и непроменените полета
+                       json={"default_site_manager_id": "site-a", "notes": "нова бележка"}))
+        for who in ("owner-a", "admin-a"):
+            p = ok(await c.put(url, headers=hdr(who), json={"default_site_manager_id": "tech-a"}))
+            assert p["default_site_manager_id"] == "tech-a"
+    run(monkeypatch, sc)
