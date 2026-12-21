@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { buildRequest, canCreateRequest, myProjects, NEEDED_WHEN, requestsApi, UNITS } from "@/lib/portal/deliveries";
 import { BigButton, LoadState, Notice, PortalScreen } from "../delivery/ui";
 import { useLoad, useSend } from "../delivery/hooks";
+import RequestPhotos from "./RequestPhotos";
 
 const MAX_CHIPS = 8;
 let rowSeq = 0;
@@ -57,6 +58,7 @@ export default function NewRequestScreen() {
           <p className="font-mono text-2xl font-bold text-foreground" data-testid="sent-number">{sent.request_number}</p>
           <p className="text-sm text-emerald-300">{t(`wp05.status.${sent.status}`, sent.status)}</p>
         </div>
+        <div className="mb-4"><RequestPhotos requestId={sent.id} /></div>
         <BigButton onClick={() => navigate("/portal/requests")} data-testid="to-my-requests">{t("wp06.my.title")}</BigButton>
         <BigButton tone="plain" className="mt-3" icon={Plus} data-testid="one-more"
           onClick={() => { setSent(null); setLines([blank()]); }}>{t("wp06.my.new")}</BigButton>

@@ -8,6 +8,7 @@ import { createIdempotencyHolder, idempotencyHeaders, apiErrorText } from "@/lib
 import { formatDate, formatCurrency } from "@/lib/i18nUtils";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { ITEMS_URL } from "@/lib/portal/deliveries";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -33,7 +34,7 @@ const REQ_STATUS_KEYS = ["draft", "submitted", "wait", "approved", "in_progress"
 const REQ_COLORS = { draft: "bg-gray-500/20 text-gray-400", submitted: "bg-blue-500/20 text-blue-400", wait: "bg-blue-500/20 text-blue-400", approved: "bg-violet-500/20 text-violet-400", in_progress: "bg-amber-500/20 text-amber-400", part: "bg-orange-500/20 text-orange-400", done: "bg-emerald-500/20 text-emerald-400", rejected: "bg-red-500/20 text-red-400", partially_fulfilled: "bg-amber-500/20 text-amber-400", fulfilled: "bg-emerald-500/20 text-emerald-400", cancelled: "bg-red-500/20 text-red-400" };
 const decisionKeys = createIdempotencyHolder();
 // RC90 (BOT2-01): the articles of the nomenclature, for the choice at approval
-const searchItems = (q) => API.get("/items", { params: { q } }).then((r) => r.data);
+const searchItems = (q) => API.get(ITEMS_URL, { params: { q } }).then((r) => r.data);
 const INV_STATUS = { uploaded: "Качена", reviewed: "Прегледана", posted_to_warehouse: "В склада" };
 const INV_COLORS = { uploaded: "bg-blue-500/20 text-blue-400", reviewed: "bg-amber-500/20 text-amber-400", posted_to_warehouse: "bg-emerald-500/20 text-emerald-400" };
 

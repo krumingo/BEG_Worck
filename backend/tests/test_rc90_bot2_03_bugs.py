@@ -42,8 +42,10 @@ def test_approve_dialog_lets_the_boss_pick_the_item_from_a_list():
     dialog = src[src.index('data-testid="req-decide-dialog"'):]
     dialog = dialog[:dialog.index("</Dialog>")]
     typed_by_hand = re.search(r"<Input[^>]*placeholder=\{t\(\"wp05\.decide\.item_id\"\)", dialog)
-    loads_a_catalogue = re.search(r"API\.get\([\"`]/(items|master-data|warehouse/[^\"`]*items)",
-                                  src)
+    # fix-06: the address is one constant for both screens (GET /items is the old register)
+    shared = (FRONTEND / "lib" / "portal" / "deliveries.js").read_text(encoding="utf-8")
+    loads_a_catalogue = (re.search(r"API\.get\(ITEMS_URL", src)
+                         and 'ITEMS_URL = "/material-requests/items"' in shared)
     assert loads_a_catalogue and not typed_by_hand
 
 

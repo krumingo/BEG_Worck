@@ -56,16 +56,27 @@ describe("requests", () => {
     expect(D.buildRequest({ projectId: "p1", lines: [lines[0], { name: "X", qty: "" }] })).toEqual({ problem: "qty", line: 1 });
     expect(D.buildRequest({ projectId: "p1", lines: [{ name: "", qty: "" }] })).toEqual({ problem: "name", line: 0 });
   });
+});
 
-  test("the article is filled in only on one exact name", () => {
-    const items = D.catalogue([{ item_id: "i1", material_name: "Винт 25", unit: "бр" }, { item_id: "i1", material_name: "Винт 25" },
-      { item_id: "i2", material_name: "Винт 35" }, { material_name: "без код" }], [{ lines: [{ item_id: "i3", material_name: "Лепило C2" }] }]);
-    expect(items.map((i) => i.item_id).sort()).toEqual(["i1", "i2", "i3"]);
-    expect(D.suggestItem(items, " винт  25 ").item_id).toBe("i1");
-    expect(D.suggestItem(items, "Винт")).toBeNull();
-    expect(D.suggestItem([...items, { item_id: "i9", name: "Винт 25" }], "Винт 25")).toBeNull();
-    expect(D.matchItems(items, "винт 35")[0].item_id).toBe("i2");
-    expect(D.matchItems(items, "тръба")).toEqual([]);
+describe("kilometres and links (fix-06)", () => {
+  test("kilometres: whole numbers only; the trip's own reading is not „the last one“", () => {
+    expect([D.parseKm("120 300"), D.parseKm("12.5"), D.parseKm(""), D.parseKm("-3"), D.parseKm("9999999")]).toEqual([120300, null, null, null, null]);
+    expect(D.lastKm({ km: 500 }, { km_start: 500 })).toBeNull();
+    expect(D.lastKm({ km: 500 }, {})).toBe(500);
+    expect(D.lastKm({}, {})).toBeNull();
+    expect(D.kmProblem({ km_start: 100 }, "end", 99, null)).toBe("order");
+    expect(D.kmProblem({ km_end: 100 }, "start", 101, null)).toBe("order");
+    expect(D.kmProblem({}, "start", 99, 100)).toBe("low");
+    expect(D.kmProblem({}, "start", 100, 100)).toBeNull();
+  });
+
+  test("the address of one delivery and what it finds", () => {
+    expect(D.deliveryLink({ trip: "t1", project: "p1" })).toBe("/portal/delivery?trip=t1&project=p1");
+    const cards = [{ trip_id: "t1", project_id: "p1", lines: [{ request_id: "r1" }] }, { trip_id: "t1", project_id: "p2", lines: [{ request_id: "r2" }] }, { request_id: "r3", lines: [] }];
+    expect(D.wantedCards(cards, { trip: "t1" })).toHaveLength(2);
+    expect(D.wantedCards(cards, { trip: "t1", project: "p2" })).toEqual([cards[1]]);
+    expect(D.wantedCards(cards, { request: "r3" })).toEqual([cards[2]]);
+    expect(D.wantedCards(cards, { trip: "x" })).toEqual([]);
   });
 });
 

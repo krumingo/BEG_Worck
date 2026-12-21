@@ -32,13 +32,16 @@ jest.mock("react-i18next", () => {
 });
 
 let mockUser = null;
+let mockPhotos = [];
+let mockListed = [];
 jest.mock("@/contexts/AuthContext", () => ({ __esModule: true, useAuth: () => ({ user: mockUser }) }));
 jest.mock("@/lib/api", () => ({ __esModule: true, default: { get: jest.fn(), post: jest.fn() } }));
 // The shared uploader (WP-10) has its own tests: here a press on it "uploads" one photo.
 jest.mock("@/components/media", () => ({
   __esModule: true,
   getMedia: () => new Promise(() => {}),
-  MediaThumb: () => null,
+  listMedia: (params) => { mockListed.push(params); return Promise.resolve(mockPhotos); },
+  MediaThumb: ({ item }) => <i data-testid={`thumb-${item && item.id}`} />,
   MediaUploader: ({ onUploaded, testId, label, contextType, contextId }) => (
     <button type="button" data-testid={testId} data-context={`${contextType}:${contextId}`} onClick={() => onUploaded([{ id: "photo-1", file_id: "photo-1" }])}>{label}</button>
   ),
@@ -66,13 +69,15 @@ beforeEach(() => {
   mockParams = {};
   mockSearch = "";
   localStorage.clear();
+  mockPhotos = [];
+  mockListed = [];
   routes = { "/projects": [{ id: "p1", name: "Обект А" }, { id: "p2", name: "Обект Б", address_text: "ул. Пробна 1" }] };
   API.get.mockReset();
   API.post.mockReset();
-  API.get.mockImplementation((url) => {
+  API.get.mockImplementation((url, cfg) => {
     const v = routes[url];
     if (v === undefined) return Promise.reject({ response: { status: 404, data: { detail: "x" } } });
-    return Promise.resolve({ data: clone(typeof v === "function" ? v() : v) });
+    return Promise.resolve({ data: clone(typeof v === "function" ? v((cfg && cfg.params) || {}) : v) });
   });
 });
 const refuse = (status, detail) => API.post.mockRejectedValueOnce({ response: { status, data: { detail } } });
@@ -171,6 +176,25 @@ test("one request: the lines, the rest that waits for the owner and the history"
   await waitFor(() => expect(screen.getByTestId("request-history")).toHaveTextContent("Одобрена от Собственик Проба"));
 });
 
+test("the photos of a request go through the shared uploader; the driver only looks at the request (BOT6-07)", async () => {
+  mockParams = { requestId: "r1" };
+  routes["/material-requests/r1"] = { id: "r1", request_number: "MR-1", project_id: "p1", status: "wait", summary: {}, lines: [{ id: "l1", material_name: "Лепило", unit: "чувал", qty_requested: 5, stage: "arrived" }] };
+  routes["/material-requests"] = [];
+  routes["/material-requests/r1/history"] = { history: [] };
+  mockPhotos = [{ id: "ph1", mime_type: "image/jpeg" }];
+  await open(<RequestScreen />, TECH, "request-photo-list");
+  expect(mockListed[0]).toEqual({ context_type: "materialRequest", context_id: "r1" });
+  expect(screen.getByTestId("request-photo")).toHaveAttribute("data-context", "materialRequest:r1");
+  await tap("request-photo");
+  expect(mockListed).toHaveLength(2);                                               // read again after the upload
+  await tap("go-accept");
+  expect(mockNavigate).toHaveBeenCalledWith("/portal/delivery?request=r1", expect.anything());
+  cleanup();
+  mockPhotos = [];
+  await open(<RequestScreen />, DRIVER, "request-lines");
+  expect(screen.queryByTestId("request-photos")).toBeNull();
+});
+
 // ── the office ────────────────────────────────────────────────────────────────────────
 describe("Заявки в офиса (Р186, Р188)", () => {
   const waiting = { id: "r1", request_number: "MR-1", project_id: "p1", project_name: "Обект А", status: "wait", needed_when: "today", summary: {},
@@ -181,7 +205,8 @@ describe("Заявки в офиса (Р186, Р188)", () => {
       "/warehouses": [{ id: "w1", name: "Основен склад" }, { id: "w2", name: "Втори" }],
       "/users": [{ id: "d1", role: "Driver", first_name: "Шофьор", last_name: "Проба" }, { id: "t1", role: "Technician", first_name: "Не" }],
       "/counterparties": { items: [{ id: "s1", name: "Доставчик Проба" }] },
-      "/warehouse-stock": [{ item_id: "i1", material_name: "Винт 25", unit: "бр" }, { item_id: "i2", material_name: "Лепило C2", unit: "чувал" }] });
+      "/material-requests/items": ({ q }) => ({ more: false, items: [{ id: "i1", name: "Винт 25", unit: "бр" }, { id: "i2", name: "Лепило C2", unit: "чувал" }]
+        .filter((i) => i.name.toLowerCase().includes(q.toLowerCase())).map((i) => ({ ...i, exact: i.name === q })) }) });
   };
 
   test("чакат, by object → approve from the warehouse with a driver; the free text gets an article", async () => {
@@ -191,7 +216,10 @@ describe("Заявки в офиса (Р186, Р188)", () => {
     expect(screen.getByTestId("arrived-p1")).toHaveTextContent("0 от 2");
     await tap("request-r1");
     await screen.findByTestId("decide");
-    expect(screen.getByTestId("item-l1")).toHaveAttribute("data-item", "i1");       // one exact name → filled in
+    await waitFor(() => expect(screen.getByTestId("item-l1")).toHaveAttribute("data-item", "i1"));   // one exact name → filled in
+    expect(API.get).toHaveBeenCalledWith("/material-requests/items", { params: { q: "Винт 25" } });
+    expect(screen.queryByTestId("item-code-l2")).toBeNull();                        // no internal code is ever typed
+    await screen.findByTestId("item-option-l2-i2");
     expect(screen.getByTestId("approve")).toBeDisabled();                           // "Лепило" is not exact → a person chooses
     await tap("item-option-l2-i2");
     fireEvent.change(screen.getByTestId("decide-warehouse"), { target: { value: "w1" } });
@@ -228,12 +256,14 @@ describe("Заявки в офиса (Р186, Р188)", () => {
     expect(posted().body).toEqual({ reason: "няма нужда" });
     cleanup();
     await open(<RequestsPage />, OWNER, "decide");
+    await screen.findByTestId("item-option-l2-i2");
     await tap("item-option-l2-i2");
     fireEvent.change(screen.getByTestId("decide-warehouse"), { target: { value: "w1" } });
     refuse(422, { error_code: "ITEM_ID_REQUIRED", line_ids: ["l2"] });
     await tap("approve");
     expect(screen.getByTestId("decide-error")).toBeInTheDocument();
-    expect(screen.getByTestId("item-pick-l2")).toBeInTheDocument();
+    expect(screen.getByTestId("item-l2")).toHaveClass("border-red-500/60");
+    expect(screen.getByTestId("item-l1")).not.toHaveClass("border-red-500/60");
   });
 
   test("a rest: next trip / other supplier / dropped; damaged: claim or scrap; an untaken line goes to a driver", async () => {
@@ -260,6 +290,19 @@ describe("Заявки в офиса (Р186, Р188)", () => {
     fireEvent.change(screen.getByTestId("driver-l2"), { target: { value: "d1" } });
     await tap("assign-l2");
     expect([posted().url, posted().body]).toEqual(["/material-requests/r1/lines/l2/assign", { driver_id: "d1" }]);
+  });
+
+  test("„Смени“ drops the article: nothing is approved with the old one", async () => {
+    office(waiting);
+    mockSearch = "id=r1";
+    await open(<RequestsPage />, OWNER, "decide");
+    await screen.findByTestId("item-option-l2-i2");
+    await tap("item-option-l2-i2");
+    fireEvent.change(screen.getByTestId("decide-warehouse"), { target: { value: "w1" } });
+    expect(screen.getByTestId("approve")).toBeEnabled();
+    await tap("item-change-l2");
+    expect(screen.getByTestId("item-l2")).toHaveAttribute("data-item", "");
+    expect(screen.getByTestId("approve")).toBeDisabled();
   });
 
   test("the site manager reads it without the decisions and without the owner's lists", async () => {
@@ -422,6 +465,83 @@ describe("Шофьор: Моят курс (Р187, Р188)", () => {
   });
 });
 
+describe("Километри на курса — по желание (WP-11, Р193)", () => {
+  const cars = { items: [{ id: "c1", plate: "ТЕСТ 1", name: "Бус", km: 1000 }, { id: "c2", plate: "ТЕСТ 2", name: "Камион", km: 500 }] };
+  const loaded = (o) => trip({ lines: [tl({ line_id: "l1", material_name: "Гипсокартон", qty_loaded: 10, load_status: "ok" })], ...o });
+  const type = async (id, v) => { await act(async () => { fireEvent.change(screen.getByTestId(id), { target: { value: v } }); }); };
+  const leave = async (id) => { await act(async () => { fireEvent.blur(screen.getByTestId(id)); }); };
+  beforeEach(() => { Object.assign(routes, { "/deliveries/pool": [], "/assets/vehicles": cars, "/assets/vehicles/my": { items: [cars.items[0]] } }); });
+
+  test("my car is chosen; the number is saved on its own call; the trip leaves without waiting for it", async () => {
+    routes["/deliveries/my"] = my(loaded());
+    await open(<DriverTripScreen />, DRIVER, "km-start");
+    expect(screen.getByTestId("km-start-car")).toHaveValue("c1");
+    expect(screen.getByTestId("depart")).toBeEnabled();                              // empty kilometres hold nothing
+    await type("km-start-input", "1 050");
+    API.post.mockResolvedValueOnce({ data: { id: "c1", km: 1050 } });
+    await leave("km-start-input");
+    expect([posted().url, posted().body]).toEqual(["/assets/vehicles/c1/km", { km: 1050, trip_id: "tr1", moment: "start" }]);
+    expect(screen.getByTestId("km-start-value")).toHaveTextContent("050 км");
+    expect(screen.queryByTestId("km-start-low")).toBeNull();
+    expect(API.post).toHaveBeenCalledTimes(1);
+  });
+
+  test("less than the last reading: a clear warning, it is kept, the trip still leaves", async () => {
+    routes["/deliveries/my"] = my(loaded());
+    await open(<DriverTripScreen />, DRIVER, "km-start");
+    await type("km-start-input", "900");
+    expect(screen.getByTestId("km-start-low")).toHaveTextContent("По-малко са от последните");
+    expect(screen.getByTestId("km-start-low")).toHaveTextContent("Курсът продължава");
+    API.post.mockResolvedValueOnce({ data: {} });
+    await tap("km-start-save");
+    expect(posted().body.km).toBe(900);
+    expect(screen.getByTestId("km-start-low")).toHaveTextContent("Записани са");
+    API.post.mockResolvedValueOnce({ data: { trip: loaded({ status: "on_road" }) } });
+    await tap("depart");
+    expect(posted().url).toBe("/deliveries/tr1/depart");
+  });
+
+  test("the server refuses the kilometres or there is no list of cars → the trip goes on", async () => {
+    routes["/deliveries/my"] = my(loaded());
+    await open(<DriverTripScreen />, DRIVER, "km-start");
+    await type("km-start-input", "1100");
+    refuse(409, "Курсът е с друга кола");
+    await tap("km-start-save");
+    expect(screen.getByTestId("km-start-error")).toHaveTextContent("Курсът е с друга кола Километрите не са записани. Курсът продължава.");
+    expect(screen.getByTestId("depart")).toBeEnabled();
+    cleanup();
+    delete routes["/assets/vehicles"]; delete routes["/assets/vehicles/my"];
+    await open(<DriverTripScreen />, DRIVER, "depart");
+    expect(screen.queryByTestId("km-start")).toBeNull();
+    expect(screen.getByTestId("depart")).toBeEnabled();
+  });
+
+  test("the end: under the last unloading and, when it was skipped, under „Моят курс“; less than the start is not sent", async () => {
+    const road = loaded({ status: "on_road", departed_at: "2026-12-21T07:00:00Z", vehicle_unit_id: "c1", km_start: 1050, stops: [{ project_id: "p1" }] });
+    const done = { ...road, status: "done", work_date: today, ended_at: "2026-12-21T08:00:00Z", minutes: 60, allocation: [{ project_id: "p1", minutes: 60 }] };
+    routes["/deliveries/my"] = my(road);
+    await open(<DriverTripScreen />, DRIVER, "trip-on-road");
+    expect(screen.getByTestId("km-start-value")).toBeInTheDocument();
+    expect(screen.queryByTestId("km-end")).toBeNull();
+    routes["/deliveries/my"] = my(null, [done]);
+    API.post.mockResolvedValueOnce({ data: { trip: done } });
+    await tap("unload-p1");
+    const calls = API.post.mock.calls.length;
+    await type("km-end-input", "1040");
+    expect(screen.getByTestId("km-end-order")).toHaveTextContent("при тръгване");
+    await leave("km-end-input");
+    expect(API.post).toHaveBeenCalledTimes(calls);
+    cleanup();
+    await open(<DriverTripScreen />, DRIVER, "no-trip");
+    await screen.findByTestId("km-end");
+    expect(screen.queryByTestId("km-end-car")).toBeNull();                           // the car of the trip is known
+    await type("km-end-input", "1100");
+    API.post.mockResolvedValueOnce({ data: {} });
+    await tap("km-end-save");
+    expect(posted().body).toEqual({ km: 1100, trip_id: "tr1", moment: "end" });
+  });
+});
+
 describe("🏁 Приключвам за днес (Р188(5), Р189, WP-03)", () => {
   const done = trip({ status: "done", work_date: today, minutes: 120, departed_at: `${today}T07:00:00Z`, ended_at: `${today}T09:00:00Z`, allocation: [{ project_id: "p1", minutes: 60 }, { project_id: "p2", minutes: 60 }] });
   beforeEach(() => { routes["/deliveries/my"] = my(null, [done]); routes["/deliveries/pool"] = []; });
@@ -499,6 +619,32 @@ describe("Приемане (Р180, Р186)", () => {
     expect(posted().url).toBe("/deliveries/tr1/stops/p1/accept");
     expect(posted().body).toEqual({ lines: [{ request_id: "r1", line_id: "l1", qty: 8 }, { request_id: "r1", line_id: "l2", qty: 0 }] });
     expect(screen.getByTestId("accepted-note")).toHaveTextContent("Разликата чака решение");
+  });
+
+  test("a notice opens its own delivery; an old notice says it no longer waits", async () => {
+    const other = { ...card, project_id: "p2", lines: [tl({ line_id: "l9", request_id: "r9", project_id: "p2", material_name: "Лепило", stage: "arrived", qty_loaded: 1, dispatch_movement_id: "m9" })] };
+    routes["/deliveries/to-accept"] = [card, other];
+    mockSearch = "trip=tr1&project=p2";
+    await open(<DeliveriesScreen />, TECH, "accept-sheet");
+    expect(screen.getByTestId("count-l9")).toBeInTheDocument();
+    expect(screen.queryByTestId("count-l1")).toBeNull();
+    routes["/deliveries/to-accept"] = [card];                                        // accepted → does not open again
+    await tap("has-l9");
+    API.post.mockResolvedValueOnce({ data: {} });
+    await tap("accept-btn");
+    expect(screen.queryByTestId("accept-sheet")).toBeNull();
+    expect(screen.getByTestId("accepted-note")).toBeInTheDocument();
+    cleanup();
+    await open(<DeliveriesScreen />, TECH, "delivery-gone");
+    expect(screen.getByTestId("delivery-gone")).toHaveTextContent("вече не чака приемане");
+    cleanup();
+    routes["/deliveries/to-accept"] = [card, other];                                 // only the trip: two objects → the person picks
+    mockSearch = "trip=tr1";
+    await open(<DeliveriesScreen />, TECH, "accept-tr1-p2");
+    expect(screen.queryByTestId("accept-sheet")).toBeNull();
+    cleanup();
+    mockSearch = "request=r9";
+    await open(<DeliveriesScreen />, TECH, "count-l9");
   });
 
   test("field_warehouse_rights false: said before the press; the owner may still accept", async () => {
