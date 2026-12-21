@@ -229,7 +229,6 @@ def test_23_manager_of_another_object_cannot_add_or_change(monkeypatch):
     run(monkeypatch, sc)
 
 
-@pytest.mark.xfail(strict=True, reason="BOT4-31")
 @pytest.mark.parametrize("qty", [-3, 0])
 def test_24_negative_or_zero_quantity_of_extra_work_is_refused(monkeypatch, qty):
     async def sc(c, op):

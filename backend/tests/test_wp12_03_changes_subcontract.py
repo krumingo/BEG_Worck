@@ -160,3 +160,18 @@ def test_08_the_net_is_paid_and_the_retention_only_after_its_due_date(monkeypatc
         r = await _pay(c, a, 1)
         assert r.status_code == 409 and code_of(r) == "PAYMENT_EXCEEDS_CERTIFIED"
     run(monkeypatch, sc, backend="real")
+
+
+# ───────────────────────────────────────────────────────── BOT4-31
+@pytest.mark.parametrize("qty", (0, -1, "abc", None))
+def test_09_edit_and_batch_refuse_a_bad_quantity_and_write_nothing(monkeypatch, qty):
+    async def sc(c, op):
+        d = ok(await extra(c), 201)
+        if isinstance(qty, int):
+            refused(await c.put("/api/extra-works/%s" % d["id"], headers=hdr("owner-a"),
+                                json={"qty": qty}), 422)
+        refused(await c.post("/api/extra-works/batch-save", headers=hdr("owner-a"), json={
+            "project_id": PRJ, "lines": [{"title": "А", "qty": 1}, {"title": "Б", "qty": qty}]}), 422)
+        rows = await op.extra_work_drafts.find({}).to_list(None)
+        assert [r["qty"] for r in rows] == [2]
+    run(monkeypatch, sc)

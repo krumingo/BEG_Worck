@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from typing import Optional, List
 from datetime import datetime, timezone
 from pydantic import BaseModel, Field
+import math
 import uuid
 
 from app.db import db
@@ -183,6 +184,18 @@ def _require_extra_write(user: dict) -> None:
         raise HTTPException(status_code=403, detail="Insufficient permissions")
 
 
+def _extra_qty(value) -> float:
+    """BOT4-31 (FLOW-007): the quantity of an extra work is a finite number > 0 — dropped work
+    is „отпаднало“, not a minus. A plain text answer: the forms show it as it is."""
+    try:
+        qty = float(value) if not isinstance(value, bool) else 0.0
+    except (TypeError, ValueError):
+        qty = 0.0
+    if not (math.isfinite(qty) and qty > 0):
+        raise HTTPException(status_code=422, detail="Количеството трябва да е число, по-голямо от 0")
+    return qty
+
+
 async def _require_own_project(user: dict, project_id: str) -> None:
     """BOT4-30 (FLOW-002): a SiteManager writes changes only on the projects they manage;
     the company roles (Owner/Admin/Accountant) are checked by their own role list."""
@@ -197,6 +210,7 @@ async def create_extra_work(data: ExtraWorkCreate, user: dict = Depends(require_
         raise HTTPException(status_code=403, detail="Insufficient permissions")
     
     await _require_own_project(user, data.project_id)
+    qty = _extra_qty(data.qty)
     from app.services.project_guards import check_project_writable
     await check_project_writable(data.project_id, user["org_id"], "допълнителни работи")
 
@@ -219,7 +233,7 @@ async def create_extra_work(data: ExtraWorkCreate, user: dict = Depends(require_
         "normalized_activity_type": None,
         "normalized_activity_subtype": None,
         "unit": data.unit,
-        "qty": data.qty,
+        "qty": qty,
         "ai_provider_used": None,
         "ai_material_price_per_unit": None,
         "ai_labor_price_per_unit": None,
@@ -287,6 +301,8 @@ async def update_extra_work(draft_id: str, data: ExtraWorkUpdate, user: dict = D
         raise HTTPException(status_code=400, detail="Can only edit draft items")
     
     update = {k: v for k, v in data.model_dump().items() if v is not None}
+    if "qty" in update:
+        update["qty"] = _extra_qty(update["qty"])
     update["updated_at"] = datetime.now(timezone.utc).isoformat()
     await tenant.extra_work_drafts.update_one({"id": draft_id}, {"$set": update})
     return await tenant.extra_work_drafts.find_one({"id": draft_id}, {"_id": 0})
@@ -645,12 +661,13 @@ async def batch_save_drafts(data: dict, user: dict = Depends(require_m2)):
     lines = data.get("lines", [])
     if not lines:
         raise HTTPException(status_code=400, detail="No lines to save")
+    quantities = [_extra_qty(line.get("qty", 1)) for line in lines]      # before any write
     
     now = datetime.now(timezone.utc).isoformat()
     batch_id = str(uuid.uuid4())
     saved = []
     
-    for line in lines:
+    for line, qty in zip(lines, quantities):
         draft = {
             "id": str(uuid.uuid4()),
             "org_id": user["org_id"],
@@ -665,7 +682,7 @@ async def batch_save_drafts(data: dict, user: dict = Depends(require_m2)):
             "normalized_activity_type": line.get("activity_type"),
             "normalized_activity_subtype": line.get("activity_subtype"),
             "unit": line.get("unit", "m2"),
-            "qty": float(line.get("qty", 1)),
+            "qty": qty,
             "ai_provider_used": line.get("provider"),
             "ai_material_price_per_unit": line.get("material_price"),
             "ai_labor_price_per_unit": line.get("labor_price"),
