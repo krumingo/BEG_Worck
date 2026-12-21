@@ -508,7 +508,7 @@ async def update_line(actor: dict, line: dict, changes: Dict[str, Any], reason: 
     if "hours" in upd:
         upd["hours"] = round(float(upd["hours"]), 2)
     if not day_checked and await check_person_day(
-            tenant, org_id, line["worker_id"], line.get("worker_name") or "", line["date"],
+            tenant, org_id, line.get("worker_id"), line.get("worker_name") or "", line.get("date"),
             upd.get("hours", line.get("hours")), over_8_confirmed, ignore_ids=[line["id"]]):
         upd.update({"over_8_confirmed": True, "over_8_confirmed_at": _now()})
     if "smr_type" in upd and norm_activity(upd["smr_type"]) != norm_activity(line.get("smr_type")):
