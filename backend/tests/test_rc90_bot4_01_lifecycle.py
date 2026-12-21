@@ -192,7 +192,6 @@ def test_11_close_blocks_on_accepted_act_whose_invoice_was_cancelled(monkeypatch
 
 
 @real
-@pytest.mark.xfail(strict=True, reason="BOT4-05")
 def test_12_close_blocks_on_submitted_receipt_for_the_object(monkeypatch):
     """P-10: незатворен разход — бон за обекта, който чака одобрение (WP-07). Обектът е в
     разпределението на реда (както го пише порталът), не в заглавието на бона."""

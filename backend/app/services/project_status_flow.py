@@ -253,6 +253,14 @@ async def financial_close_check(tenant, project: Dict[str, Any]) -> Dict[str, An
                                               {"_id": 0, "id": 1, "amount": 1}).to_list(2000)
     add("expense_pending", "Разходи, които чакат одобрение",
         [{"id": p["id"], "v": p.get("amount")} for p in pend], "v")
+    # BOT4-05: a receipt (WP-07) sent to the office, or returned for correction, is an expense
+    # nobody has closed. The object is on the line's allocation, not on the receipt.
+    receipts = await tenant.ocr_invoice_intake.find(
+        {"flow": "receipt", "status": {"$in": ["submitted", "returned"]},
+         "lines.allocations": {"$elemMatch": {"type": "project", "ref_id": {"$in": pids}}}},
+        {"_id": 0, "id": 1, "receipt_no": 1}).to_list(2000)
+    add("receipt_pending", "Бонове за обекта, които чакат одобрение или корекция",
+        [{"id": r["id"], "number": r.get("receipt_no")} for r in receipts])
     today = lifecycle.now_iso()[:10]
     ret_rows = [{"id": a["id"], "number": a.get("act_number"), "v": a.get("retention_amount"),
                  "due": a.get("retention_due_date")}
