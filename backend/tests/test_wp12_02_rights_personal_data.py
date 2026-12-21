@@ -106,3 +106,22 @@ def test_07_the_technician_and_the_office_keep_the_contact(monkeypatch, role):
             assert p["site_contact_phone"] == PHONE_SITE and p["owner_id"] == "bot4-person"
             assert "contact_hidden" not in p
     run(monkeypatch, sc)
+
+
+# ───────────────────────────────────────────────────────── BOT4-12 (членството)
+@pytest.mark.parametrize("role", ("Technician", "Worker", "Driver"))
+def test_08_field_detail_of_a_foreign_object_is_refused(monkeypatch, role):
+    async def sc(c, op):
+        url = "/api/technician/site/%s/detail" % PRJ
+        ok(await c.get(url, headers=hdr(ROLES[role])))
+        await op.project_team.update_many({"user_id": ROLES[role]}, {"$set": {"active": False}})
+        refused(await c.get(url, headers=hdr(ROLES[role])), 403)
+    run(monkeypatch, sc)
+
+
+def test_09_the_technician_on_site_keeps_the_phones_in_the_field_detail(monkeypatch):
+    async def sc(c, op):
+        d = ok(await c.get("/api/technician/site/%s/detail" % PRJ, headers=hdr("tech-a")))
+        assert d["contact_owner"]["phone"] == PHONE and d["contact_hidden"] is False
+        assert d["contact_responsible"]["phone"] == PHONE_SITE
+    run(monkeypatch, sc)

@@ -70,7 +70,6 @@ def test_04_office_technician_and_manager_see_contact_and_call_link(monkeypatch,
 
 
 # ─────────────────────────────────────────── другите екрани със същите данни
-@pytest.mark.xfail(strict=True, reason="BOT4-12")
 @pytest.mark.parametrize("role", NO_CONTACT)
 def test_05_field_site_detail_hides_the_contacts(monkeypatch, role):
     """„Детайл на обекта“ на теренния портал: /technician/site/{id}/detail."""
