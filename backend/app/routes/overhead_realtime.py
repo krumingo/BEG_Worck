@@ -307,6 +307,8 @@ def _fixed_expenses_total(categories: list) -> float:
             problem = "Въведете сума за „%s“"
         elif not is_number(amount) or not math.isfinite(amount):
             problem = "Сумата за „%s“ трябва да е число"
+        elif amount < 0:                               # BOT3-04: an expense is not negative
+            problem = "Сумата за „%s“ не може да е отрицателна"
         else:
             total += amount
             continue

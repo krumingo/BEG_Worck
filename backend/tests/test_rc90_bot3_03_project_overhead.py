@@ -135,7 +135,6 @@ def test_07_fixed_expenses_text_or_null_amount_is_4xx_never_500(monkeypatch, bac
     run(monkeypatch, backend, mode, scenario, extra_routers=_routers())
 
 
-@pytest.mark.xfail(strict=True, reason="BOT3-04")
 def test_07b_fixed_expenses_negative_amount_refused(monkeypatch, backend, mode):
     async def scenario(c, op):
         payload = {"month": "2026-12", "categories": [{"name": "Наем", "amount": -50}]}
