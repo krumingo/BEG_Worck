@@ -42,7 +42,7 @@ export function AttentionCardsView({ data, t }) {
                 <li key={`${x.user_id}:${x.date}`}>
                   <Link to={x.link} className="flex justify-between gap-3 px-3 py-2 text-sm hover:bg-muted/40">
                     <span>{x.name}</span>
-                    <span className="text-muted-foreground">{formatDate(x.date)} · {t(`wp13.attention.state.${x.state}`)}</span>
+                    <span className="text-muted-foreground">{formatDate(x.date)} · {t(`wp13.attention.state.${x.state}`)}{x.rest_day ? ` · ${t("wp13.attention.restDay")}` : ""}</span>
                   </Link>
                 </li>
               ))}

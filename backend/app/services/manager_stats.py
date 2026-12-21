@@ -10,7 +10,8 @@ Accountant), the attention cards carry counts only.
 FLOW-015 cards: неотчетени дни / чакащи / неприети доставки / инструменти без място.
 
 Who must report (Р96, Р183): the field roles (``constants.FIELD_ROLES``) — for themselves or by
-their technician; a person on leave / sick / absent and a non-working day are not „неотчетени“.
+their technician; a person on leave / sick / absent and a non-working day are not „неотчетени“,
+unless on the day of rest the person was present (FLOW-014 „присъствие без отчет“).
 A line counts as a report when it is Submitted or Approved (Р61(3): „Закъснял — чака офиса“ is
 not a report yet — it has its own count). Read only; no new collection.
 """
@@ -30,6 +31,7 @@ MAX_UNREPORTED_DAYS = 31
 OPEN_PROJECT_STATUSES = ("Active", "Paused", "Draft")
 OFFICE_ROLES = ("Owner", "Admin", "Accountant")
 _REPORTED = ("SUBMITTED", "APPROVED")
+PRESENT = ("Present", "Late")           # attendance statuses „беше на работа“ (routes/attendance.py)
 
 
 def today() -> date:
@@ -52,6 +54,13 @@ async def _day_kinds(tenant, start: date, end: date) -> Dict[tuple, str]:
         if code:
             out[(c.get("worker_id"), (c.get("date") or "")[:10])] = kind[code]
     return out
+
+
+async def _present(tenant, start: date, end: date) -> set:
+    """{(worker, day)} with a presence (FLOW-013; a voided entry is never returned)."""
+    return {(e.get("user_id"), (e.get("date") or "")[:10]) async for e in tenant.attendance_entries.find(
+        {"date": {"$gte": start.isoformat(), "$lte": end.isoformat()},
+         "status": {"$in": list(PRESENT)}}, {"_id": 0, "user_id": 1, "date": 1})}
 
 
 async def _reports(org_id: str, start: date, end: date) -> Dict[tuple, Dict[str, Any]]:
@@ -85,6 +94,7 @@ async def people_stats(tenant, org_id: str, day: Optional[date] = None) -> Dict[
     people = await _field_people(tenant)
     kinds = await _day_kinds(tenant, day, day)
     reports = await _reports(org_id, day, day)
+    present = await _present(tenant, day, day)
     groups: Dict[str, List[dict]] = {k: [] for k in
                                      ("reported", "not_reported", "vacation", "sick", "absence", "rest")}
     iso = day.isoformat()
@@ -94,8 +104,10 @@ async def people_stats(tenant, org_id: str, day: Optional[date] = None) -> Dict[
         row = {"id": p["id"], "name": p["name"], "role": p["role"], "hours": _r(rep["hours"]) if rep else 0}
         if rep and rep["statuses"] & set(_REPORTED):
             groups["reported"].append(row)
-        elif kind in ("vacation", "sick", "absence", "rest"):
+        elif kind in ("vacation", "sick", "absence"):
             groups[kind].append(row)
+        elif (kind == "rest" or not cal.is_workday(day)) and (p["id"], iso) not in present:
+            groups["rest"].append(row)
         else:
             groups["not_reported"].append(row)
     return {"date": iso, "workday": cal.is_workday(day), "people": len(people),
@@ -104,7 +116,8 @@ async def people_stats(tenant, org_id: str, day: Optional[date] = None) -> Dict[
 
 async def unreported_days(tenant, org_id: str, *, days: int = UNREPORTED_DAYS,
                           user_ids: Optional[set] = None) -> List[Dict[str, Any]]:
-    """Person × working day of the last ``days`` days (today excluded) with no sent report."""
+    """Person × day of the last ``days`` days (today excluded) with no sent report: every working
+    day, and a day of rest on which the person was present (FLOW-014 „присъствие без отчет“)."""
     days = max(1, min(int(days), MAX_UNREPORTED_DAYS))
     end = today() - timedelta(days=1)
     start = end - timedelta(days=days - 1)
@@ -113,13 +126,17 @@ async def unreported_days(tenant, org_id: str, *, days: int = UNREPORTED_DAYS,
         return []
     kinds = await _day_kinds(tenant, start, end)
     reports = await _reports(org_id, start, end)
+    present = await _present(tenant, start, end)
     out = []
     d = end
     while d >= start:
         iso = d.isoformat()
-        for p in people if cal.is_workday(d) else []:
-            if (p["since"] and p["since"] > iso) or \
-                    kinds.get((p["id"], iso)) in ("vacation", "sick", "absence", "rest"):
+        for p in people:
+            kind = kinds.get((p["id"], iso))
+            if (p["since"] and p["since"] > iso) or kind in ("vacation", "sick", "absence"):
+                continue
+            rest = kind == "rest" or not cal.is_workday(d)
+            if rest and (p["id"], iso) not in present:
                 continue
             st = (reports.get((p["id"], iso)) or {}).get("statuses") or set()
             if st & set(_REPORTED):
@@ -127,7 +144,7 @@ async def unreported_days(tenant, org_id: str, *, days: int = UNREPORTED_DAYS,
             state = ("late_pending" if "LATEPENDING" in st else "returned" if "REJECTED" in st
                      else "draft" if st else "none")
             out.append({"user_id": p["id"], "name": p["name"], "role": p["role"], "date": iso,
-                        "state": state, "link": "/all-reports?worker_id=%s" % p["id"]})
+                        "state": state, "rest_day": rest, "link": "/all-reports?worker_id=%s" % p["id"]})
         d -= timedelta(days=1)
     return out
 

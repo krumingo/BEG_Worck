@@ -214,7 +214,7 @@ export function ObjectDashboardView({ data, onOpen, onOpenActivity, t }) {
               {t("wp13.fig.labor_reported")}: {money(f.labor_reported.amount)}</button>
           </div>
           <p data-testid="to-completion">
-            {data.to_completion.amount == null ? t("wp13.cash.noBudget")
+            {data.to_completion.amount == null ? t(data.to_completion.missing === "no_contract" ? "wp13.cash.noContract" : "wp13.cash.noBudget")
               : <button type="button" className="hover:underline" onClick={() => onOpen("budget")}>
                 {t("wp13.cash.toCompletion")}: <b className="text-foreground">{money(data.to_completion.amount, { vat: "excl" })}</b></button>}
           </p>
