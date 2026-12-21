@@ -328,12 +328,12 @@ def test_11_route_gate_follows_the_flag(monkeypatch, flag):
     assert _gate_status(w, "Warehousekeeper") != 403
 
 
-def test_11b_driver_sends_but_does_not_accept_technician_accepts_and_sends(monkeypatch):
-    """Р186 (WP-01b): the technician accepts on his object and may bring the material himself."""
+def test_11b_driver_sends_but_does_not_accept_technician_accepts_and_brings_himself(monkeypatch):
     from app.permissions.catalog import role_actions
     monkeypatch.setenv("RC90_FIELD_WAREHOUSE_RIGHTS", "1")
     d, t = role_actions("driver"), role_actions("LEGACY_TECHNICIAN")
     assert "warehouse.dispatch_to_project" in d and "warehouse.accept_delivery" not in d
+    # WP-01b (Р186: „кой докарва — шофьор или техникът сам“): on his own projects only (11c)
     assert "warehouse.accept_delivery" in t and "warehouse.dispatch_to_project" in t
     for w in ("worker", "LEGACY_VIEWER"):
         assert not {a for a in role_actions(w) if a.startswith("warehouse.")}, w
@@ -357,14 +357,13 @@ def test_11c_technician_accepts_only_on_his_own_project(monkeypatch):
             w.run(check(other))
 
 
-@pytest.mark.xfail(strict=True, reason="BOT5-08")
 def test_11d_the_frontend_mirror_knows_the_field_warehouse_rights():
     """The screen shows an action only when the mirror says the role holds it; with the flag on
     the driver's «Натоварено — тръгвам» and the technician's «Приеми» must be in the mirror."""
     import json
     from tests.rc90_bot5_frontend import SRC
     wh = json.loads((SRC / "lib" / "warehouseCanonicalAccess.json").read_text(encoding="utf-8"))
-    acts = wh["role_actions"]
+    acts = wh["field_warehouse_grants"]["role_actions"]          # WP-01b: used only while the server says the flag is on
     assert "warehouse.dispatch_to_project" in acts.get("driver", []), "driver dispatch is not in the mirror"
     assert "warehouse.accept_delivery" in acts.get("LEGACY_TECHNICIAN", []), "technician accept is not in the mirror"
 

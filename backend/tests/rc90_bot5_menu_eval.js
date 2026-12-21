@@ -140,7 +140,7 @@ for (const role of ROLES) {
   }
   const tabs = roleTabsFor(role, getTabsForRole(role)).filter(navAllowed)
     .map((t) => ({ to: t.to, labelKey: t.labelKey }));
-  const profile = PROFILE_MENU.filter((i) => i.to && (i.to !== "/my-payslips" || ["Admin", "Owner", "SiteManager", "Accountant"].includes(role)))
+  const profile = PROFILE_MENU.filter((i) => i.to && navAllowed(i))
     .map((i) => ({ to: i.to, labelKey: i.labelKey }));
   out.roles[role] = {
     desktop, mobile_tabs: tabs, profile_menu: profile,

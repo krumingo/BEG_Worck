@@ -45,9 +45,7 @@ def all_frontend_text():
 
 
 # ═══════════════════════════════════════════════ FLOW-032 Master Data — «Права»
-@pytest.mark.parametrize("role", ["Worker",
-                                  pytest.param("Technician", marks=pytest.mark.xfail(strict=True, reason="BOT5-11")),
-                                  pytest.param("Driver", marks=pytest.mark.xfail(strict=True, reason="BOT5-11"))])
+@pytest.mark.parametrize("role", ["Worker", "Technician", "Driver"])   # BOT5-11: fix-01
 def test_032_the_field_roles_may_propose_a_new_record(world, role):
     """FLOW-032 Права: «теренен потребител: предлага нов запис/алиас»."""
     r = world.post(role, "/api/master-data/pending", json={

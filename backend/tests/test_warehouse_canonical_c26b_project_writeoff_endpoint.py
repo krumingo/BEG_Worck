@@ -144,7 +144,7 @@ async def test_enforce_resolves_the_tenant_context(monkeypatch):
 
 def test_catalog_keeps_the_w0_and_c19_invariants():
     """The dedicated action — not a wider write_command."""
-    assert role_actions("LEGACY_TECHNICIAN") == {"asset_intake.submit"}
+    assert not {a for a in role_actions("LEGACY_TECHNICIAN") if a.startswith("warehouse.")}
     assert role_actions("LEGACY_VIEWER") == set()
     assert "warehouse.write_command" not in role_actions("accountant")
     assert PROJECT_WRITEOFF_ACTION in role_actions("accountant")

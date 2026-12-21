@@ -142,6 +142,9 @@ function CommandForm({ onResult, allowedActions }) {
     ACTIONS.WRITE_OFF,
   ]).has(action), [action]);
 
+  // RC90 BOT2-10 (Р128): a receipt on the site is a quantity; the price comes from the invoice.
+  const takesPrice = !outbound && action !== ACTIONS.RECEIVE_FROM_SUPPLIER_TO_PROJECT;
+
   const submit = useCallback(async () => {
     setBusy(true);
     setErr("");
@@ -154,7 +157,7 @@ function CommandForm({ onResult, allowedActions }) {
         currency: "BGN",
         item_is_pending_mapping: itemPending,
       };
-      if (!outbound && unitValue) payload.unit_value = unitValue.toString();
+      if (takesPrice && unitValue) payload.unit_value = unitValue.toString();
       if (sourceId) payload.source = {
         location_type: sourceType, location_id: sourceId, state: STATES.FREE,
       };
@@ -198,7 +201,7 @@ function CommandForm({ onResult, allowedActions }) {
     }
   }, [action, itemId, unit, quantity, unitValue, sourceType, sourceId,
       destType, destId, projectId, smrId, dispatchMovementId, acceptedQuantity,
-      requestedQuantity, reason, notes, itemPending, outbound, isDispatch,
+      requestedQuantity, reason, notes, itemPending, takesPrice, isDispatch,
       isTransfer, targetType, targetState, acceptState, needsAcceptance,
       inTransit, isConsume, onResult]);
 
@@ -227,7 +230,7 @@ function CommandForm({ onResult, allowedActions }) {
                value={quantity} onChange={e => setQuantity(e.target.value)} />
       </Field>
 
-      {!outbound && (
+      {takesPrice && (
         <Field label="Единична стойност (при вход)"
                hint="При изход цената е server-FIFO; клиентът не я подава.">
           <input type="number" step="0.0001" inputMode="decimal"

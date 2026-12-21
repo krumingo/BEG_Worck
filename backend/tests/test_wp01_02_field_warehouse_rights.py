@@ -37,6 +37,10 @@ DISPATCH = "warehouse.dispatch_to_project"
 ACCEPT = "warehouse.accept_delivery"
 RECEIVE_TP = "warehouse.receive_from_supplier_to_project"
 
+# The flag-off sets. RC90 fix-01: + propose (FLOW-032 "Права") and report a problem (Р190).
+DRIVER_BASE = {"master_data.pending.propose", "field_problem.create"}
+TECHNICIAN_BASE = DRIVER_BASE | {"asset_intake.submit"}
+
 # WP01_REQUIRED_GRANTS of rc90/wp-05 (legacy role → actions), by hand.
 WP05_REQUIRED = {
     "Driver": {DISPATCH},
@@ -55,8 +59,8 @@ def test_flag_off_keeps_the_catalog_exact(monkeypatch, value):
         monkeypatch.delenv(FIELD_WAREHOUSE_FLAG, raising=False)
     else:
         monkeypatch.setenv(FIELD_WAREHOUSE_FLAG, value)
-    assert role_actions("LEGACY_TECHNICIAN") == {"asset_intake.submit"}   # W0-02 invariant
-    assert role_actions("driver") == set()
+    assert role_actions("LEGACY_TECHNICIAN") == TECHNICIAN_BASE            # W0-02 invariant + fix-01
+    assert role_actions("driver") == DRIVER_BASE
     assert role_actions("site_manager") == CANONICAL_ROLES["site_manager"]["actions"]
     assert RECEIVE_TP not in role_actions("site_manager")
     assert not catalog.field_warehouse_rights_on()
@@ -65,11 +69,11 @@ def test_flag_off_keeps_the_catalog_exact(monkeypatch, value):
 @pytest.mark.parametrize("value", ["1", "true", "ON", " yes "])
 def test_flag_on_gives_the_field_delivery_rights(monkeypatch, value):
     monkeypatch.setenv(FIELD_WAREHOUSE_FLAG, value)
-    assert role_actions("driver") == {WRITE, DISPATCH}
+    assert role_actions("driver") == DRIVER_BASE | {WRITE, DISPATCH}
     assert ACCEPT not in role_actions("driver")                          # the driver never accepts
     assert RECEIVE_TP not in role_actions("driver")                      # nor receives on the site
-    assert role_actions("LEGACY_TECHNICIAN") == {"asset_intake.submit", WRITE, ACCEPT,
-                                                 RECEIVE_TP, DISPATCH}
+    assert role_actions("LEGACY_TECHNICIAN") == TECHNICIAN_BASE | {WRITE, ACCEPT,
+                                                                    RECEIVE_TP, DISPATCH}
     assert role_actions("site_manager") == CANONICAL_ROLES["site_manager"]["actions"] | {RECEIVE_TP}
 
 
@@ -97,8 +101,8 @@ def test_flag_on_changes_no_other_role_and_never_mutates_the_catalog(monkeypatch
     role_actions("driver").add("x.y")                     # a caller mutating the result
     after = {r: set(v["actions"]) for r, v in {**CANONICAL_ROLES, **LEGACY_ROLES}.items()}
     assert after == before
-    assert catalog.PERMISSION_MATRIX["LEGACY_TECHNICIAN"] == frozenset({"asset_intake.submit"})
-    assert catalog.PERMISSION_MATRIX["driver"] == frozenset()
+    assert catalog.PERMISSION_MATRIX["LEGACY_TECHNICIAN"] == frozenset(TECHNICIAN_BASE)
+    assert catalog.PERMISSION_MATRIX["driver"] == frozenset(DRIVER_BASE)
 
 
 def test_the_grants_are_warehouse_actions_of_the_catalog_and_hold_no_money():

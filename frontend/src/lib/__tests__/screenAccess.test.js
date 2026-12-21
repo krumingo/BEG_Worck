@@ -71,8 +71,15 @@ describe("menu entries (canSeeNavPath)", () => {
     for (const r of ROLES) {
       expect(nav("/my-day", r)).toBe(true);
       expect(nav("/tech", r)).toBe(true);
-      expect(nav("/", r)).toBe(true);
     }
+  });
+  test("RC90 BOT5-09: the entries a route guard sends back to /tech are not shown", () => {
+    for (const p of ["/", "/settings"]) {
+      expect(ROLES.filter((r) => nav(p, r)).sort()).toEqual(["Accountant", "Admin", "Owner", "SiteManager"]);
+    }
+  });
+  test("RC90 BOT5-10: the payslips entry = the roles the server answers (fix-04b)", () => {
+    expect(ROLES.filter((r) => nav("/my-payslips", r)).sort()).toEqual([...FINANCE_ROLES].sort());
   });
 });
 

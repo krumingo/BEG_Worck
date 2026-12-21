@@ -61,6 +61,8 @@ OWNER = {"id": "u-owner", "role": "Owner"}
 OFFICE = {"id": "u-office", "role": "office"}
 WAREHOUSE = {"id": "u-wh", "role": "Warehousekeeper"}
 DRIVER = {"id": "u-driver", "role": "Driver"}
+TECHNICIAN = {"id": "u-tech", "role": "Technician"}
+VIEWER = {"id": "u-viewer", "role": "Viewer"}          # holds no Master Data action at all
 ROLELESS = {"id": "u-none"}
 
 PROPOSE_BODY = {"entity_type": ORG, "raw_value": "Баумит ЕООД", "source_channel": "ocr"}
@@ -232,7 +234,7 @@ def test_a_role_without_the_action_is_refused_on_every_endpoint(monkeypatch, arm
     """Armed in ENFORCE, so a refusal that reached the machinery would explode."""
     monkeypatch.setenv(ENV_MODE, "enforce")
     monkeypatch.setenv(ENV_PERMISSION_MODE, "off")
-    client = _client(DRIVER)
+    client = _client(VIEWER)
 
     for name in ENDPOINTS:
         response = _call(client, name)
@@ -249,11 +251,12 @@ def test_a_session_without_a_role_is_refused(monkeypatch, armed):
     assert armed == []
 
 
-def test_a_field_role_may_propose_but_may_not_approve_or_reject(monkeypatch, armed):
+@pytest.mark.parametrize("who", [WAREHOUSE, DRIVER, TECHNICIAN])     # RC90 fix-01 (BOT5-11)
+def test_a_field_role_may_propose_but_may_not_approve_or_reject(monkeypatch, armed, who):
     """FLOW-032 §Права: the field proposes, the office decides."""
     monkeypatch.setenv(ENV_MODE, "enforce")
     monkeypatch.setenv(ENV_PERMISSION_MODE, "off")
-    client = _client(WAREHOUSE)
+    client = _client(who)
 
     for name in ("approve", "reject", "queue"):
         assert _call(client, name).status_code == 403, name
@@ -353,7 +356,7 @@ def test_the_actions_are_in_the_canonical_catalog():
 
     assert routes.ACTION_APPROVE in CANONICAL_ROLES["office"]["actions"]
     assert routes.ACTION_APPROVE not in CANONICAL_ROLES["warehouse"]["actions"]
-    assert CANONICAL_ROLES["driver"]["actions"] == set()
+    assert CANONICAL_ROLES["driver"]["actions"] == {routes.ACTION_PROPOSE, "field_problem.create"}
 
 
 # ===========================================================================

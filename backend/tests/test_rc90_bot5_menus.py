@@ -108,9 +108,7 @@ def test_03_every_menu_entry_has_a_route_and_a_known_guard(role):
         assert F.page_file(comp) is not None, (role, it, comp)
 
 
-@pytest.mark.parametrize("role", [r if r in ("Owner", "Admin", "SiteManager", "Accountant") else
-                                  pytest.param(r, marks=pytest.mark.xfail(strict=True, reason="BOT5-09"))
-                                  for r in ROLES])
+@pytest.mark.parametrize("role", ROLES)
 def test_03b_no_menu_entry_bounces_the_role_away(role, request):
     """A link in the menu must not be bounced to /tech by the route guard (the screen shows
     what the role can open — Р98 / FIX-PERM-02)."""
@@ -155,6 +153,8 @@ UI_GUARDED = [
     ("SiteManager", "/worker-calendar", ("/overhead/realtime",)),   # WorkerCalendarPage: seesMoney
     ("SiteManager", "/data/warehouses", ("/warehouse/value",)),     # WarehousesPage: canReadFinance
     ("SiteManager", "/settings", ("/ai-config/hourly-rates", "/finance/invoice-settings")),   # canReadFinanceSettings
+    ("SiteManager", "/data/counterparties", ("/counterparties/duplicates", "/counterparties/merge-preview",
+                                             "/counterparties/x1/merge-history")),   # canWriteClients (WP-15)
     ("SiteManager", "/users", ("/users/",)),                        # UsersPage: isAdmin («Права»)
     ("SiteManager", "/material-matching", ("/material-matching/office-inbox",)),   # OFFICE_ROLES
     ("Technician", "/material-matching", ("/material-matching/office-inbox",)),    # OFFICE_ROLES
@@ -168,9 +168,7 @@ def _ui_guarded(role, page, call):
                for r, p, prefs in UI_GUARDED for pref in prefs)
 
 
-@pytest.mark.parametrize("role", [r if r != "SiteManager" else
-                                  pytest.param(r, marks=pytest.mark.xfail(strict=True, reason="BOT5-10"))
-                                  for r in ROLES])
+@pytest.mark.parametrize("role", ROLES)
 def test_04b_no_page_of_the_menu_calls_what_the_server_refuses(world, role, request):
     """A 403/401 on a call of a page the role's menu shows = a menu entry the server refuses (the
     343×403 «Заскладяване» finding of the 8-role UI bots, FIX-PERM-02). Calls behind a role

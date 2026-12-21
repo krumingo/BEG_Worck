@@ -194,7 +194,6 @@ def test_driver_cannot_dispatch_stock_outside_an_approved_request(w):
 
 
 # ═══════════════ BOT2-10 — a technician can put a price on a site receipt (Р128)
-@bug(10)
 def test_site_receipt_by_a_technician_carries_no_price(w):
     r = w.post("tech", "/warehouse/canonical/movements", {
         "action": "receive_from_supplier_to_project", "item_id": GLUE, "unit": "чувал",
