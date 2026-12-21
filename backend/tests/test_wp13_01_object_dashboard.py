@@ -619,7 +619,7 @@ def test_17_labor_over_the_budget_or_only_an_explanation(monkeypatch, backend, b
 
 def test_18_tranche_without_a_date_is_owed(monkeypatch, backend):
     """Р97 „Траншът сам по себе си е задължение“: no date (missing / null / empty) → in
-    „Предстои“; a future date stays out until Krum decides; a cancelled contract owes nothing."""
+    „Предстои“; a future date stays out (Р204, test_21); a cancelled contract owes nothing."""
     async def scenario(c, op):
         await op.contract_payments.insert_many([
             {"id": "cp-1", "org_id": ORG_A, "site_id": PRJ, "worker_name": "Бригада Тест", "status": "active",
@@ -681,3 +681,108 @@ def test_20_no_forecast_says_why(monkeypatch, backend):
         await op.offers.update_one({"id": "of-1"}, {"$set": {"status": "Draft"}})
         assert ((await why())["amount"], (await why())["missing"]) == (None, "no_contract")
     run(monkeypatch, backend, "enforce", scenario)
+
+
+# ═══════════════════════════════════════════════════════════════════ fix-13b: Р204
+CONTRACT_KEYS = ("other_paid", "other_unpaid", "tranches_future")
+
+
+async def crew(op, cid, tranches, status="active", project=PRJ, org=ORG_A):
+    await op.contract_payments.insert_one({
+        "id": cid, "org_id": org, "site_id": project, "worker_name": "Бригада Тест", "status": status,
+        "total_amount": sum(t["amount"] for t in tranches), "tranches": tranches})
+
+
+def _amounts(d):
+    return {k: v["amount"] for k, v in d["figures"].items()}
+
+
+def test_21_a_future_tranche_is_on_its_own_row(monkeypatch, backend, mode):
+    """Р204. Yesterday 10 + today 20 + no date 40 + not a date 80 = 150 owed; tomorrow 5 and
+    later 300 = 305 future, in no sum. Every tranche once; the rows make the agreed total."""
+    async def scenario(c, op):
+        from app.services.manager_stats import today
+        def day(n):
+            return (today() + timedelta(days=n)).isoformat()
+        await crew(op, "cp-1", [
+            {"amount": 10.0, "status": "pending", "due_date": day(-1)},
+            {"amount": 20.0, "status": "pending", "due_date": day(0)},
+            {"amount": 5.0, "status": "pending", "due_date": day(1)},
+            {"amount": 40.0, "status": "pending", "due_date": None},
+            {"amount": 80.0, "status": "pending", "due_date": "скоро"},
+            {"amount": 300.0, "status": "pending", "due_date": day(90)},
+            {"amount": 7.0, "status": "paid", "paid_date": day(-3), "due_date": day(30)}])
+        await crew(op, "cp-other", [{"amount": 999.0, "status": "pending", "due_date": day(5)}], org=ORG_B)
+        d = await ok(c, f"/api/projects/{PRJ}/object-dashboard")
+        f = _amounts(d)
+        assert (f["other_unpaid"], f["tranches_future"], f["other_paid"]) == (150, 305, 7)
+        assert (f["to_pay"], f["available"], f["left_after_all"]) == (150, -7, -157)   # 305 is nowhere
+        assert sum(f[k] for k in CONTRACT_KEYS) == 462                                  # the agreed total
+        ids = {k: sorted(x["id"] for x in (await records(c, k))["records"]) for k in CONTRACT_KEYS}
+        assert ids == {"other_paid": ["cp-1:6"], "other_unpaid": ["cp-1:0", "cp-1:1", "cp-1:3", "cp-1:4"],
+                       "tranches_future": ["cp-1:2", "cp-1:5"]}
+        # and in no other figure: neither the invoices nor any sum carries a future tranche
+        for key in d["figures"]:
+            if key != "tranches_future":
+                got = [x["id"] for x in (await records(c, key))["records"]]
+                assert not {"cp-1:2", "cp-1:5"} & set(got), key
+                assert len([i for i in got if str(i).startswith("cp-1")]) == len({i for i in got if str(i).startswith("cp-1")})
+        # the same reading in „Всички обекти“
+        o = await ok(c, "/api/org/objects-cash")
+        mine = next(p for p in o["projects"] if p["id"] == PRJ)
+        assert (mine["to_pay"], mine["tranches_future"], mine["left_after_all"]) == (150, 305, -157)
+        assert (o["totals"]["to_pay"], o["totals"]["tranches_future"]) == (150, 305)
+    run(monkeypatch, backend, mode, scenario)
+
+
+def test_22_a_future_tranche_becomes_owed_on_its_due_day(monkeypatch, backend):
+    """The same record: future the day before, owed on the day (inclusive) and after it."""
+    async def scenario(c, op):
+        from app.services import manager_stats
+        await crew(op, "cp-1", [{"amount": 50.0, "status": "pending", "due_date": "2027-01-15"}])
+        for now, want in (((2027, 1, 14), (0, 50)), ((2027, 1, 15), (50, 0)), ((2027, 1, 16), (50, 0))):
+            monkeypatch.setattr(manager_stats, "today", lambda now=now: date(*now))
+            f = _amounts(await ok(c, f"/api/projects/{PRJ}/object-dashboard"))
+            assert (f["other_unpaid"], f["tranches_future"]) == want, now
+            assert f["to_pay"] == want[0]
+    run(monkeypatch, backend, "enforce", scenario)
+
+
+def test_23_partly_paid_cancelled_and_reversed(monkeypatch, backend):
+    """A partly paid tranche: what the ledger holds is paid, only the rest is owed / future. A
+    reversed payment holds nothing. A cancelled / rejected / reversed tranche is in no row."""
+    async def scenario(c, op):
+        def pay(i, amount, idx, **kw):
+            return {"id": i, "org_id": ORG_A, "direction": "Outflow", "amount": amount, "account_id": CASH_A,
+                    "date": "2026-12-02", "category": "Договорно плащане", "project_id": PRJ,
+                    "contract_payment_id": "cp-1", "tranche_index": idx, **kw}
+        await crew(op, "cp-1", [
+            {"amount": 100.0, "status": "pending", "due_date": "2026-12-01"},
+            {"amount": 200.0, "status": "pending", "due_date": "2099-01-01"},
+            {"amount": 30.0, "status": "pending", "due_date": "2026-12-01"},
+            {"amount": 60.0, "status": "paid", "paid_date": "2026-12-02"}])
+        await crew(op, "cp-2", [{"amount": 1000.0 + n, "status": st, "due_date": due}
+                                for n, st in enumerate(("cancelled", "rejected", "reversed"))
+                                for due in ("2026-12-01", "2099-01-01", None)])
+        await crew(op, "cp-3", [{"amount": 900.0, "status": "pending", "due_date": "2099-01-01"},
+                                {"amount": 900.0, "status": "pending"}], status="cancelled")
+        await op.finance_payments.insert_many([
+            pay("p-1", 40.0, 0), pay("p-2", 50.0, 1), pay("p-3", 30.0, 2, status="reversed"), pay("p-4", 60.0, 3)])
+        f = _amounts(await ok(c, f"/api/projects/{PRJ}/object-dashboard"))
+        assert (f["other_paid"], f["other_unpaid"], f["tranches_future"]) == (40 + 50 + 60, 60 + 30, 150)
+        assert sum(f[k] for k in CONTRACT_KEYS) == 390                                  # the total of cp-1
+        o = await ok(c, "/api/org/objects-cash")            # the paid parts agree with the cash
+        assert "contract" not in {x["kind"] for x in o["cash"]["outside"]}
+    run(monkeypatch, backend, "enforce", scenario)
+
+
+def test_24_the_future_row_is_only_for_who_sees_the_money(monkeypatch, backend, mode):
+    async def scenario(c, op):
+        await crew(op, "cp-1", [{"amount": 50.0, "status": "pending", "due_date": "2099-01-01"}])
+        for who in FINANCE:
+            assert (await records(c, "tranches_future", who=who))["amount"] == 50
+        for who in NOT_FINANCE:
+            for url in (f"/api/projects/{PRJ}/object-dashboard",
+                        f"/api/projects/{PRJ}/object-dashboard/records?figure=tranches_future"):
+                assert (await c.get(url, headers=hdr(who))).status_code == 403, (who, url)
+    run(monkeypatch, backend, mode, scenario)

@@ -8,6 +8,7 @@ Canon
     (б) получено − платен труд − платени материали (− други) = НАЛИЧНИ;
     (в) налични − изработен неплатен труд − доставени неплатени материали (− други
         задължения) = ОСТАВА след плащане на всичко.
+  Р204: a crew tranche due later is on its own row („бъдещи вноски по договор“), in no sum.
   Under it: invoices to the client, labor (summary + per СМР), materials.
 * Р105 — three numbers for three questions; „налични“ over all objects is compared with the
   cash and the bank (``objects_cash``).
@@ -34,7 +35,7 @@ stored, no migration.
 from __future__ import annotations
 
 from collections import defaultdict
-from datetime import datetime, timezone
+from datetime import date as date_type, datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 from app.services.advance_offset import active as active_offsets
@@ -463,6 +464,59 @@ async def _materials(tenant, org_id: str, pid: str) -> Dict[str, Any]:
 
 
 # ═══════════════════════════════════════════════════════════════════ „други“
+#: a tranche (or a whole contract) that is no obligation any more
+_DEAD = frozenset({"cancelled", "canceled", "rejected", "reversed", "voided"})
+
+
+def _due_day(value: Any) -> Optional[str]:
+    """The due day as YYYY-MM-DD; no date or not a date → ``None``."""
+    try:
+        return date_type.fromisoformat(str(value or "")[:10]).isoformat()
+    except ValueError:
+        return None
+
+
+async def _tranches(tenant, org_id: str, pid: str) -> Dict[str, List[dict]]:
+    """The tranches of the crew contracts of one object, each amount in exactly ONE list (Р204):
+
+    * ``paid``   — a paid tranche, and the part of an open one the ledger already holds
+      (``finance_payments`` by contract + tranche index — FLOW-006 is the only payment truth);
+    * ``owed``   — the rest of an open tranche whose due day has come (that day included) or
+      which has no date (Р97: the tranche itself is the obligation);
+    * ``future`` — the rest of an open tranche due later: shown apart, in no sum.
+
+    A cancelled / rejected / reversed one is in no list. A tranche whose PAYMENT was reversed
+    is „pending“ again (Р104) → it is owed again."""
+    from app.services.manager_stats import today as local_today
+    today = local_today().isoformat()
+    out: Dict[str, List[dict]] = {"paid": [], "owed": [], "future": []}
+    contracts = await tenant.contract_payments.find({"org_id": org_id, "site_id": pid}, {"_id": 0}).to_list(None)
+    in_ledger: Dict[Tuple[str, Any], float] = defaultdict(float)
+    if contracts:
+        async for p in tenant.finance_payments.find(
+                active_payments({"org_id": org_id, "direction": "Outflow",
+                                 "contract_payment_id": {"$in": [c["id"] for c in contracts]}}), {"_id": 0}):
+            in_ledger[(p["contract_payment_id"], p.get("tranche_index"))] += _f(p.get("amount"))
+    for c in contracts:
+        for i, tr in enumerate(c.get("tranches") or []):
+            def rec(amount, day, **kw):
+                return record("contract_tranche", "%s:%d" % (c["id"], i),
+                              "%s, вноска %d" % (c.get("worker_name") or "Договор", i + 1), amount,
+                              "/contract-payments", date=day, group="contract", contract_id=c["id"], **kw)
+            if tr.get("status") == "paid":
+                out["paid"].append(rec(tr.get("amount"), tr.get("paid_date")))
+                continue
+            part = in_ledger.get((c["id"], i), 0.0)
+            if part > EPS:
+                out["paid"].append(rec(part, None, partial=True))
+            if tr.get("status") in _DEAD or c.get("status") in _DEAD:
+                continue
+            due = _due_day(tr.get("due_date"))
+            out["future" if due and due > today else "owed"].append(
+                rec(max(0.0, _f(tr.get("amount")) - part), due, partial=True if part > EPS else None))
+    return out
+
+
 async def _other(tenant, org_id: str, pid: str, mat: Dict[str, Any]) -> Dict[str, Any]:
     """Подизпълнители, договори с бригади, „Други“ — paid and owed."""
     from app.services.project_pnl import _other_paid_on_supplier_invoices
@@ -489,19 +543,11 @@ async def _other(tenant, org_id: str, pid: str, mat: Dict[str, Any]) -> Dict[str
         owed.append(record("subcontractor_package", p.get("id"),
                            "Дължимо по %s %s" % (p.get("package_no") or "", p.get("title") or ""),
                            p.get("payable_total"), ops, group="subcontractor"))
-    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    async for c in tenant.contract_payments.find({"org_id": org_id, "site_id": pid}, {"_id": 0}):
-        for i, tr in enumerate(c.get("tranches") or []):
-            name = "%s, вноска %d" % (c.get("worker_name") or "Договор", i + 1)
-            if tr.get("status") == "paid":
-                paid.append(record("contract_tranche", "%s:%d" % (c["id"], i), name, tr.get("amount"),
-                                   "/contract-payments", date=tr.get("paid_date"), group="contract"))
-                attrib[("contract", c["id"])] -= _f(tr.get("amount"))
-            # Р97: the tranche itself is the obligation → without a date it is owed now (it was
-            # never counted). A FUTURE date is still not owed — how it shows waits for Krum.
-            elif (tr.get("due_date") or today)[:10] <= today and c.get("status") != "cancelled":
-                owed.append(record("contract_tranche", "%s:%d" % (c["id"], i), name, tr.get("amount"),
-                                   "/contract-payments", date=tr.get("due_date"), group="contract"))
+    tranches = await _tranches(tenant, org_id, pid)
+    paid += tranches["paid"]
+    owed += tranches["owed"]
+    for r in tranches["paid"]:
+        attrib[("contract", r["contract_id"])] -= r["amount"]
     others = await tenant.finance_payments.find(
         active_payments({"org_id": org_id, "project_id": pid, "direction": "Outflow", "category": "Други"}),
         {"_id": 0}).to_list(None)
@@ -517,7 +563,9 @@ async def _other(tenant, org_id: str, pid: str, mat: Dict[str, Any]) -> Dict[str
     if not await project_has_subcontract_packages(tenant, org_id, pid):
         paid += [{**r, "group": "subcontractor_invoice"} for r in mat["sub_paid"]]
         owed += [{**r, "group": "subcontractor_invoice"} for r in mat["sub_unpaid"]]
-    figs = {"other_paid": figure(paid), "other_unpaid": figure(owed)}
+    # Р204: the future tranches stand on their own row — no formula above takes them
+    figs = {"other_paid": figure(paid), "other_unpaid": figure(owed),
+            "tranches_future": figure(tranches["future"])}
     advance_out = figure([record("subcontractor_package", p.get("id"),
                                  "Неприспаднат аванс по %s" % (p.get("package_no") or ""),
                                  max(0.0, _f(p.get("advance_total")) - _f(p.get("advance_deducted_total"))), ops)
@@ -778,14 +826,15 @@ async def objects_cash(tenant, org_id: str, *, with_records: Optional[str] = Non
         a = {k: v["amount"] for k, v in data["figs"].items()}
         for k, v in data["attrib"].items():
             attrib[k] += v
-        if not any(abs(a[k]) >= EPS for k in ("contract", "client_paid", "available", "to_pay")) \
+        if not any(abs(a[k]) >= EPS for k in ("contract", "client_paid", "available", "to_pay", "tranches_future")) \
                 and p.get("status") not in ("Active", "Paused"):
             continue
         rows.append({"id": p["id"], "name": p.get("name"), "code": p.get("code"),
                      "status": p.get("status"), "financially_closed": p.get("status") == FIN_CLOSED,
                      "parent_project_id": p.get("parent_project_id"),
                      "available": a["available"], "to_pay": a["to_pay"],
-                     "left_after_all": a["left_after_all"], "is_negative": data["negative"],
+                     "left_after_all": a["left_after_all"],
+                     "tranches_future": a["tranches_future"], "is_negative": data["negative"],
                      "reasons": data["reasons"], "link": "/projects/%s" % p["id"]})
     ledger, info, accounts = await _ledger(tenant, org_id)
     outside: Dict[str, List[dict]] = defaultdict(list)
@@ -796,7 +845,7 @@ async def objects_cash(tenant, org_id: str, *, with_records: Optional[str] = Non
         meta = info.get(key) or {"label": key[1], "link": None, "date": None}
         outside[key[0]].append(record(key[0], key[1], meta["label"], diff, meta["link"], date=meta["date"],
                                       in_cash=_r(ledger.get(key, 0.0)), in_objects=_r(attrib.get(key, 0.0))))
-    total = {k: round(sum(r[k] for r in rows), 2) for k in ("available", "to_pay", "left_after_all")}
+    total = {k: round(sum(r[k] for r in rows), 2) for k in ("available", "to_pay", "left_after_all", "tranches_future")}
     balance = round(sum(a["current_balance"] for a in accounts), 2)
     negative = sorted((r for r in rows if r["is_negative"]), key=lambda r: r["left_after_all"])
     out = {"projects": rows, "totals": total, "negative": negative,

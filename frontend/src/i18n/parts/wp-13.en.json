@@ -11,6 +11,7 @@
     "budgetFromOffer": "The budget comes from the accepted offer — the project has no activity budget of its own.",
     "closed": "The project is financially closed. The numbers stay for reference.",
     "cash": {
+      "futureNote": "Not due yet — not in \"To be paid\".",
       "title": "Cash flow",
       "hint": "Incl. VAT. Click a number to see its records.",
       "split": "advance {{advance}} · on invoices {{invoices}}",
@@ -72,6 +73,7 @@
       "object": "Project",
       "available": "Available",
       "to_pay": "To pay",
+      "future": "+ future tranches {{amount}}",
       "left_after_all": "Left",
       "total": "All projects",
       "cash": "Cash + bank by the ledger",
@@ -170,6 +172,7 @@
       "receipts_without_price": "Received materials without a price",
       "other_paid": "Other paid",
       "other_unpaid": "Other debts",
+      "tranches_future": "Future contract tranches",
       "available": "Available",
       "to_pay": "To be paid",
       "left_after_all": "Left after paying everything",
