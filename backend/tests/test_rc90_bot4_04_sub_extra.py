@@ -69,7 +69,6 @@ def test_03_only_finance_confirms(monkeypatch, role):
     run(monkeypatch, sc)
 
 
-@pytest.mark.xfail(strict=True, reason="BOT4-22")
 @pytest.mark.parametrize("role", FIELD)
 def test_04_field_roles_cannot_create_acts_packages_or_subcontractors(monkeypatch, role):
     async def sc(c, op):

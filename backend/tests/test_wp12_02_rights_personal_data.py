@@ -149,3 +149,40 @@ def test_11_the_office_and_the_technician_read_the_client(monkeypatch, role):
         assert [r["id"] for r in rows] == ["bot4-person"]
         ok(await c.get("/api/companies", headers=hdr(ROLES[role])))
     run(monkeypatch, sc)
+
+
+# ───────────────────────────────────────────────────────── BOT4-22 (всички входове)
+SUB_WRITES = (
+    ("POST", "/api/subcontractors", {"name": "Бригада X"}),
+    ("POST", "/api/subcontractor-packages",
+     {"project_id": PRJ, "subcontractor_id": "bot4-sub", "title": "X"}),
+    ("POST", "/api/subcontractor-packages/bot4-pkg/confirm", None),
+    ("POST", "/api/subcontractor-packages/bot4-pkg/close", None),
+    ("POST", "/api/subcontractor-packages/bot4-pkg/lines",
+     {"lines": [{"activity_name": "X", "assigned_qty": 1}]}),
+    ("POST", "/api/subcontractor-packages/bot4-pkg/lines-from-offer/bot4-offer-1", None),
+    ("DELETE", "/api/subcontractor-package-lines/bot4-pl", None),
+    ("POST", "/api/subcontractor-acts",
+     {"package_id": "bot4-pkg", "lines": [{"package_line_id": "bot4-pl",
+                                           "current_certified_qty": 1}]}))
+
+
+@pytest.mark.parametrize("role", ("Technician",) + NO_CONTACT)
+def test_12_every_subcontractor_write_is_closed_for_the_field_roles(monkeypatch, role):
+    async def sc(c, op):
+        for method, path, body in SUB_WRITES:
+            refused(await c.request(method, path, headers=hdr(ROLES[role]), json=body), 403)
+        assert (await op.subcontractor_packages.find_one({"id": "bot4-pkg"}))["status"] == "confirmed"
+        assert await op.subcontractor_package_lines.count_documents({"id": "bot4-pl"}) == 1
+    run(monkeypatch, sc)
+
+
+def test_13_a_site_manager_works_only_on_the_own_project(monkeypatch):
+    async def sc(c, op):
+        method, path, body = SUB_WRITES[-1]
+        ok(await c.request(method, path, headers=hdr("site-a"), json=body), 201)
+        await op.project_team.update_many({"user_id": "site-a"}, {"$set": {"active": False}})
+        for method, path, body in SUB_WRITES[1:]:
+            refused(await c.request(method, path, headers=hdr("site-a"), json=body), 403)
+        assert await op.subcontractor_acts.count_documents({}) == 1
+    run(monkeypatch, sc)

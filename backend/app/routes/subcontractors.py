@@ -18,7 +18,7 @@ import uuid
 
 from app.db import db
 from app.tenancy.data_access import TenantData
-from app.deps.auth import get_current_user
+from app.deps.auth import can_manage_project, get_current_user
 from app.deps.modules import require_m2
 from app.utils.audit import log_audit
 from app.permissions.money_write import require_money_write, require_finance_read, strip_money_for_non_finance
@@ -136,9 +136,25 @@ class PackageCreate(BaseModel):
 
 PKG_STATUSES = ["draft", "confirmed", "in_progress", "partially_certified", "completed", "closed"]
 
+# BOT4-22 (FLOW-021, FLOW-002): who prepares subcontractors, packages, their lines and acts —
+# the office, and the SiteManager of THAT project. Confirming an act and paying keep their own
+# finance check (SEC-01-C02). Deny by default for every other role.
+SUB_WRITE_ROLES = ("Owner", "Admin", "Accountant", "SiteManager")
+
+
+async def _require_sub_write(user: dict, project_id: Optional[str] = None) -> None:
+    role = user.get("role")
+    if role not in SUB_WRITE_ROLES or (
+            role == "SiteManager" and project_id is not None
+            and not await can_manage_project(user, project_id)):
+        raise HTTPException(status_code=403, detail={
+            "error_code": "SUBCONTRACT_WRITE_FORBIDDEN",
+            "message": "Подизпълнител, пакет и акт се правят от офиса или от ръководителя на обекта"})
+
 
 @router.post("/subcontractors", status_code=201)
 async def create_subcontractor(data: SubcontractorCreate, user: dict = Depends(require_m2)):
+    await _require_sub_write(user)                       # BOT4-22
     tenant = _tenant(user)
     now = datetime.now(timezone.utc).isoformat()
     sub = {
@@ -181,11 +197,13 @@ async def _get_next_pkg_no(org_id):
 
 @router.post("/subcontractor-packages", status_code=201)
 async def create_package(data: PackageCreate, user: dict = Depends(require_m2)):
+    await _require_sub_write(user)                       # BOT4-22
     tenant = _tenant(user)
     org_id = user["org_id"]
     project = await tenant.projects.find_one({"id": data.project_id, "org_id": org_id})
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
+    await _require_sub_write(user, data.project_id)
     sub = await tenant.subcontractors.find_one({"id": data.subcontractor_id, "org_id": org_id})
     if not sub:
         raise HTTPException(status_code=404, detail="Subcontractor not found")
@@ -239,10 +257,12 @@ async def get_package(pkg_id: str, request: Request = None, user: dict = Depends
 
 @router.post("/subcontractor-packages/{pkg_id}/confirm")
 async def confirm_package(pkg_id: str, user: dict = Depends(require_m2)):
+    await _require_sub_write(user)                       # BOT4-22
     tenant = _tenant(user)
     pkg = await tenant.subcontractor_packages.find_one({"id": pkg_id, "org_id": user["org_id"]})
     if not pkg:
         raise HTTPException(status_code=404, detail="Package not found")
+    await _require_sub_write(user, pkg["project_id"])
     if pkg["status"] != "draft":
         raise HTTPException(status_code=400, detail="Only draft packages can be confirmed")
     lines = await tenant.subcontractor_package_lines.count_documents({"package_id": pkg_id})
@@ -266,10 +286,12 @@ async def confirm_package(pkg_id: str, user: dict = Depends(require_m2)):
 
 @router.post("/subcontractor-packages/{pkg_id}/close")
 async def close_package(pkg_id: str, user: dict = Depends(require_m2)):
+    await _require_sub_write(user)                       # BOT4-22
     tenant = _tenant(user)
     pkg = await tenant.subcontractor_packages.find_one({"id": pkg_id, "org_id": user["org_id"]})
     if not pkg:
         raise HTTPException(status_code=404, detail="Package not found")
+    await _require_sub_write(user, pkg["project_id"])
     if pkg["status"] in ["draft", "closed"]:
         raise HTTPException(status_code=400, detail=f"Cannot close package in {pkg['status']} status")
     now = datetime.now(timezone.utc).isoformat()
@@ -308,11 +330,13 @@ async def _get_assigned_qty(org_id: str, offer_line_id: str, exclude_pkg_id: str
 
 @router.post("/subcontractor-packages/{pkg_id}/lines", status_code=201)
 async def add_package_lines(pkg_id: str, data: dict, user: dict = Depends(require_m2)):
+    await _require_sub_write(user)                       # BOT4-22
     tenant = _tenant(user)
     org_id = user["org_id"]
     pkg = await tenant.subcontractor_packages.find_one({"id": pkg_id, "org_id": org_id})
     if not pkg:
         raise HTTPException(status_code=404, detail="Package not found")
+    await _require_sub_write(user, pkg["project_id"])
     if pkg["status"] != "draft":
         raise HTTPException(status_code=400, detail="Can only add lines to draft packages")
 
@@ -389,9 +413,12 @@ async def add_package_lines(pkg_id: str, data: dict, user: dict = Depends(requir
 @router.post("/subcontractor-packages/{pkg_id}/lines-from-offer/{offer_id}", status_code=201)
 async def add_lines_from_offer(pkg_id: str, offer_id: str, user: dict = Depends(require_m2)):
     """Populate package lines from offer lines with availability check"""
+    await _require_sub_write(user)                       # BOT4-22
     tenant = _tenant(user)
     org_id = user["org_id"]
     pkg = await tenant.subcontractor_packages.find_one({"id": pkg_id, "org_id": org_id})
+    if pkg:
+        await _require_sub_write(user, pkg["project_id"])
     if not pkg or pkg["status"] != "draft":
         raise HTTPException(status_code=400, detail="Package must be draft")
 
@@ -432,10 +459,12 @@ async def add_lines_from_offer(pkg_id: str, offer_id: str, user: dict = Depends(
 
 @router.delete("/subcontractor-package-lines/{line_id}")
 async def remove_package_line(line_id: str, user: dict = Depends(require_m2)):
+    await _require_sub_write(user)                       # BOT4-22
     tenant = _tenant(user)
     line = await tenant.subcontractor_package_lines.find_one({"id": line_id, "org_id": user["org_id"]})
     if not line:
         raise HTTPException(status_code=404, detail="Line not found")
+    await _require_sub_write(user, line["project_id"])
     pkg = await tenant.subcontractor_packages.find_one({"id": line["package_id"]})
     if not pkg or pkg["status"] != "draft":
         raise HTTPException(status_code=400, detail="Can only remove lines from draft packages")
@@ -459,12 +488,14 @@ async def _get_next_act_no(org_id):
 
 @router.post("/subcontractor-acts", status_code=201)
 async def create_subcontractor_act(data: dict, user: dict = Depends(require_m2)):
+    await _require_sub_write(user)                       # BOT4-22
     tenant = _tenant(user)
     org_id = user["org_id"]
     pkg_id = data.get("package_id")
     pkg = await tenant.subcontractor_packages.find_one({"id": pkg_id, "org_id": org_id})
     if not pkg:
         raise HTTPException(status_code=404, detail="Package not found")
+    await _require_sub_write(user, pkg["project_id"])
     if pkg["status"] == "draft":
         raise HTTPException(status_code=400, detail="Package must be confirmed before creating acts")
 
