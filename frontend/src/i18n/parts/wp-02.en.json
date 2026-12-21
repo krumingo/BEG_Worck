@@ -53,7 +53,8 @@
       "requests": "Requests",
       "delivery": "Deliveries",
       "receipts": "Purchases",
-      "accountable": "Accountable"
+      "accountable": "Accountable",
+      "receiptChecks": "Check purchases"
     },
     "home": {
       "today": "Reported today",
@@ -207,12 +208,16 @@
       "text": "This screen is not in the program yet. Go back and call your manager."
     },
     "err": {
-      "network": "No connection. The report was not sent — try again.",
+      "network": "No connection — try again.",
       "generic": "That did not work. Try again.",
       "forbidden": "This screen is not for your role."
     },
     "myDay": {
       "report": "Report for the day"
+    },
+    "custody": {
+      "decline": "Refuse the tool?",
+      "confirm": "Refuse"
     }
   }
 }

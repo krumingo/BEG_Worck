@@ -58,7 +58,7 @@ test("the four former „Идва скоро“ buttons open portal addresses an
   expect(quickLink("waste", "p1")).toBe("/portal/requests/new?kind=waste&project_id=p1");
   expect(quickLink("problem")).toBe("/portal/problem");
   const dash = src("pages", "TechnicianDashboard.js");
-  expect(dash).not.toMatch(/Идва скоро|my-money|Моите пари/);
+  expect(dash).not.toMatch(/Идва скоро|my-money|Моите пари|photo-invoice/);
   for (const k of Object.keys(QUICK_LINKS)) expect(dash).toContain(`quickLink("${k}"`);
 });
 

@@ -97,6 +97,7 @@ const WP06_HOME_ROLES = [];
 // === RC90 WP-08 PORTAL BEGIN ===
 const WP08_TILES = [
   { to: "/portal/receipts", icon: Receipt, labelKey: "wp02.tile.receipts", roles: ["worker", "technician", "driver"] },
+  { to: "/portal/receipts/checks", icon: ClipboardCheck, labelKey: "wp02.tile.receiptChecks", roles: ["technician"] },
   // the person's OWN accountable account — the one exception of Р182 (Р194)
   { to: "/portal/money", icon: Wallet, labelKey: "wp02.tile.accountable", roles: ["worker", "technician", "driver", "manager"] },
 ];
