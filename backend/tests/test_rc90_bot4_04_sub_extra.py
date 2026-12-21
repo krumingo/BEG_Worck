@@ -106,7 +106,6 @@ def test_07_line_of_another_package_is_refused(monkeypatch):
     run(monkeypatch, sc)
 
 
-@pytest.mark.xfail(strict=True, reason="BOT4-25")
 def test_08_two_drafts_cannot_overwrite_each_others_certified_quantity(monkeypatch):
     """Две чернови по 60 м² от 100: втората не минава, или сборът остава верен."""
     async def sc(c, op):

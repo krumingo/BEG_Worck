@@ -68,3 +68,68 @@ def test_04_an_act_has_lines_and_all_of_them_are_of_its_package(monkeypatch, lin
                              json={"package_id": "bot4-pkg", "lines": lines}), 404, 422)
         assert await op.subcontractor_acts.count_documents({}) == 0
     run(monkeypatch, sc)
+
+
+# ───────────────────────────────────────────────────────── BOT4-25
+async def sub_act(c, *lines, who="acct-a", pkg="bot4-pkg", **kw):
+    return ok(await c.post("/api/subcontractor-acts", headers=hdr(who), json={
+        "package_id": pkg, "lines": [{"package_line_id": pl, "current_certified_qty": q}
+                                     for pl, q in lines], **kw}), 201)
+
+
+async def sub_confirm(c, act, who="owner-a"):
+    return await c.post("/api/subcontractor-acts/%s/confirm" % act["id"], headers=hdr(who))
+
+
+async def _second_line(op):
+    line = await op.subcontractor_package_lines.find_one({"id": "bot4-pl"})
+    line.pop("_id")
+    await op.subcontractor_package_lines.insert_one({**line, "id": "bot4-pl-b", "sort_order": 1})
+
+
+async def _line(op, lid):
+    return await op.subcontractor_package_lines.find_one({"id": lid}, {"_id": 0})
+
+
+def test_05_two_drafts_that_fit_add_up_and_the_act_shows_the_real_progress(monkeypatch):
+    """Втората чернова е направена преди първата да се потвърди: 60 + 40 = 100."""
+    async def sc(c, op):
+        a, b = await sub_act(c, ("bot4-pl", 60)), await sub_act(c, ("bot4-pl", 40))
+        ok(await sub_confirm(c, a))
+        done = ok(await sub_confirm(c, b))
+        assert (done["lines"][0]["previously_certified_qty"], done["lines"][0]["total_certified_qty"],
+                done["lines"][0]["remaining_qty"]) == (60, 100, 0)
+        pl = await _line(op, "bot4-pl")
+        assert (pl["certified_qty"], pl["certified_total"], pl["remaining_qty"]) == (100, 500, 0)
+        p = await op.subcontractor_packages.find_one({"id": "bot4-pkg"})
+        assert (p["certified_total"], p["payable_total"], p["status"]) == (500, 500, "completed")
+    run(monkeypatch, sc)
+
+
+def test_06_a_refused_act_moves_no_line_and_stays_a_draft(monkeypatch):
+    async def sc(c, op):
+        await _second_line(op)
+        a = await sub_act(c, ("bot4-pl-b", 50), ("bot4-pl", 60))
+        b = await sub_act(c, ("bot4-pl", 60))
+        ok(await sub_confirm(c, b))
+        r = await sub_confirm(c, a)
+        assert r.status_code == 409 and code_of(r) == "ACT_EXCEEDS_REMAINING", r.text[:200]
+        first = await _line(op, "bot4-pl-b")
+        assert (first["certified_qty"], first["remaining_qty"], first["certified_total"]) == (0, 100, 0)
+        assert (await op.subcontractor_acts.find_one({"id": a["id"]}))["status"] == "draft"
+        assert (await op.subcontractor_packages.find_one({"id": "bot4-pkg"}))["certified_total"] == 300
+    run(monkeypatch, sc)
+
+
+def test_07_an_interrupted_confirm_is_finished_by_the_next_one(monkeypatch):
+    """Редовете са записани, а актът е останал чернова: повторението не ги брои пак."""
+    async def sc(c, op):
+        a = await sub_act(c, ("bot4-pl", 30), ("bot4-pl", 10), retention_percent=10)
+        ok(await sub_confirm(c, a))
+        await op.subcontractor_acts.update_one({"id": a["id"]}, {"$set": {"status": "draft"}})
+        done = ok(await sub_confirm(c, a))
+        assert [ln["total_certified_qty"] for ln in done["lines"]] == [30, 40]
+        assert (await _line(op, "bot4-pl"))["certified_qty"] == 40
+        p = await op.subcontractor_packages.find_one({"id": "bot4-pkg"})
+        assert (p["certified_total"], p["retention_held_total"], p["payable_total"]) == (200, 20, 180)
+    run(monkeypatch, sc)
