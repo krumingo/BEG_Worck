@@ -257,7 +257,6 @@ def test_12_only_finance_writes_offers_and_field_roles_see_no_prices(monkeypatch
     run(monkeypatch, sc)
 
 
-@pytest.mark.xfail(strict=True, reason="BOT4-19")
 @pytest.mark.parametrize("vat,line", [
     (20, {"qty": -5}), (20, {"material_unit_cost": -4}), (20, {"labor_unit_cost": -6}),
     (150, {}), (-20, {})], ids=["qty<0", "material<0", "labor<0", "vat>100", "vat<0"])

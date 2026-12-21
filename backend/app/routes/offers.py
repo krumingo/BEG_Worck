@@ -1424,6 +1424,19 @@ async def import_offer_preview(file: UploadFile = File(...), user: dict = Depend
     }
 
 
+def _import_number(value, field: str, high: Optional[float] = None) -> float:
+    """BOT4-19: the same bounds as ``OfferLineInput`` for the untyped import body (422)."""
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        number = -1.0
+    if not (0 <= number < float("inf")) or (high is not None and number > high):
+        raise HTTPException(status_code=422, detail={
+            "error_code": "OFFER_NUMBER_INVALID", "field": field,
+            "message": "Количество и цена са числа ≥ 0, ДДС е между 0 и 100 %"})
+    return number
+
+
 @router.post("/offers/import-confirm", status_code=201)
 @strip_money_for_non_finance   # OFF-02 FG-350 (R20): a write answers like the read
 async def import_offer_confirm(data: dict,
@@ -1447,16 +1460,16 @@ async def import_offer_confirm(data: dict,
     offer_type = data.get("offer_type", "main")
     title = data.get("title", f"Импортирана оферта ({datetime.now().strftime('%d.%m.%Y')})")
     currency = data.get("currency") or "EUR"  # FIX-SEC-06: offers are EUR (models.offers default)
-    vat_percent = float(data.get("vat_percent", 20))
+    vat_percent = _import_number(data.get("vat_percent", 20), "vat_percent", 100)
     
     now = datetime.now(timezone.utc).isoformat()
     offer_no = await get_next_offer_no(_tenant(user))
     
     lines = []
     for i, il in enumerate(import_lines):
-        qty = float(il.get("qty", 1))
-        mu = float(il.get("material_price", 0))
-        lu = float(il.get("labor_price", 0))
+        qty = _import_number(il.get("qty", 1), "qty")
+        mu = _import_number(il.get("material_price", 0), "material_price")
+        lu = _import_number(il.get("labor_price", 0), "labor_price")
         l = {
             "id": str(uuid.uuid4()),
             "activity_code": None,

@@ -5,7 +5,7 @@ Uses hybrid AI service (LLM + rule-based fallback).
 from fastapi import APIRouter, Depends, HTTPException
 from typing import Optional, List
 from datetime import datetime, timezone
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 import uuid
 
 from app.db import db
@@ -69,7 +69,7 @@ class CreateOfferFromDrafts(BaseModel):
     draft_ids: List[str]
     title: Optional[str] = None
     currency: str = "EUR"
-    vat_percent: float = 20.0
+    vat_percent: float = Field(20.0, ge=0, le=100, allow_inf_nan=False)   # BOT4-19
 
 
 class AIProposalRequest(BaseModel):

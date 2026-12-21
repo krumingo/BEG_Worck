@@ -10,14 +10,16 @@ OFFER_STATUSES = ["Draft", "Sent", "Accepted", "Rejected", "NeedsRevision", "Arc
                   "Superseded", "Cancelled"]
 OFFER_UNITS = ["m2", "m", "pcs", "hours", "lot", "kg", "l"]
 
+# BOT4-19 (FLOW-003): a quantity / price is a finite number >= 0 and the VAT is 0–100 %.
+# A 0 stays allowed (a line without a price yet); dropped work is a status, not a minus.
 class OfferLineInput(BaseModel):
     activity_code: Optional[str] = None
     activity_name: str
     unit: str = "pcs"
-    qty: float = 1
-    material_unit_cost: float = 0
-    labor_unit_cost: float = 0
-    labor_hours_per_unit: Optional[float] = None
+    qty: float = Field(1, ge=0, allow_inf_nan=False)
+    material_unit_cost: float = Field(0, ge=0, allow_inf_nan=False)
+    labor_unit_cost: float = Field(0, ge=0, allow_inf_nan=False)
+    labor_hours_per_unit: Optional[float] = Field(None, ge=0, allow_inf_nan=False)
     note: Optional[str] = None
     sort_order: int = 0
     # Activity type/subtype for budget tracking
@@ -28,14 +30,14 @@ class OfferCreate(BaseModel):
     project_id: str
     title: str
     currency: str = "EUR"
-    vat_percent: float = 20.0
+    vat_percent: float = Field(20.0, ge=0, le=100, allow_inf_nan=False)
     notes: str = ""
     lines: List[OfferLineInput] = []
 
 class OfferUpdate(BaseModel):
     title: Optional[str] = None
     currency: Optional[str] = None
-    vat_percent: Optional[float] = None
+    vat_percent: Optional[float] = Field(None, ge=0, le=100, allow_inf_nan=False)
     notes: Optional[str] = None
 
 class OfferLinesUpdate(BaseModel):
