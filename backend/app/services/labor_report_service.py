@@ -520,9 +520,11 @@ async def void_lines(actor: dict, lines: List[dict], reason: str) -> List[str]:
 
 # ═══════════════════════════════════════════════════════════════════ four-eyes
 def self_approval_ids(report: dict) -> set:
-    """Everyone who may NOT approve this line: its worker, authors and correctors (#75)."""
+    """Everyone who may NOT approve this line: its worker, authors and correctors (#75), and
+    who moved it to another object (О3 „ново одобрение" — by another person, BOT1-02)."""
     ids = {report.get(k) for k in ("worker_id", "employee_id", "submitted_by", "created_by",
-                                   "last_edited_by", "corrected_by")}
+                                   "last_edited_by", "corrected_by", "moved_by")}
+    ids |= {h.get("by") for h in report.get("move_history") or []}
     ids |= set(report.get("correctors") or [])
     return {i for i in ids if i}
 
@@ -1287,12 +1289,13 @@ async def move_line(actor: dict, line_id: str, new_project_id: str, reason: str,
     upd = {"project_id": new_project_id, "smr_type": activity,
            "labor_key": labor_key(line["worker_id"], line["date"], new_project_id, activity),
            "moved_from_project_id": line.get("project_id"), "moved_by": actor["id"], "moved_at": now,
-           "move_reason": reason, "updated_at": now}
+           "move_reason": reason, "updated_at": now, "last_edited_by": actor["id"], "last_edited_at": now}
     if was in ("APPROVED", "SUBMITTED"):
         upd.update({"status": "Submitted", "approval_status": "SUBMITTED", "approved_by": None, "approved_at": None,
                     "payroll_ready": False, "sessions_created": 0})
     await tenant.employee_daily_reports.update_one({"id": line_id, "org_id": org_id},
-                                                   {"$inc": {"version": 1}, "$set": upd, "$push": {"move_history": hist}})
+                                                   {"$inc": {"version": 1}, "$set": upd, "$push": {"move_history": hist},
+                                                    "$addToSet": {"correctors": actor["id"]}})
     if auto:
         plan = LinePlan(entry={"worker_id": line["worker_id"]}, auto_presence=auto)
         for ap in await write_auto_presence(actor, [plan], new_project_id, line["date"], now):

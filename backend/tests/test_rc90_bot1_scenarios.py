@@ -601,7 +601,6 @@ def test_s6_moving_an_approved_line_resets_the_approval(monkeypatch, backend):
     run(monkeypatch, backend, scenario)
 
 
-@pytest.mark.xfail(strict=True, reason="BOT1-02 FLOW-013 Р100/О3: променилият (преместилият) реда го одобрява сам — move_line не го вписва в correctors")
 def test_s6_the_one_who_moved_the_line_cannot_approve_it_again(monkeypatch, backend):
     """Р100 четири очи + О3 „ново одобрение“: променилият реда (прехвърлил го на друг обект) не
     го одобрява сам — както авторът и поправящият (``correctors``)."""
