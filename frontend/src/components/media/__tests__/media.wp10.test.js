@@ -78,6 +78,27 @@ describe("MediaUploader", () => {
     expect(screen.getByText(/архивирана/)).toBeTruthy();
   });
 
+  it("BOT6-07: takes another upload path (receipt, offline queue) with the same checks", async () => {
+    const upload = jest.fn()
+      .mockResolvedValueOnce({ id: "rc-1", status: "draft" })
+      .mockResolvedValueOnce({ queued: true, localId: "l-1" });
+    const onUploaded = jest.fn();
+    render(<MediaUploader contextType="project" contextId="p1" upload={upload} onUploaded={onUploaded} multiple />);
+    const svg = new File(["<svg/>"], "x.svg", { type: "image/svg+xml" });
+    await act(async () => {
+      fireEvent.change(screen.getByTestId("media-uploader-input"), { target: { files: [jpeg("bon.jpg"), jpeg("wall.jpg"), svg] } });
+    });
+    await waitFor(() => expect(onUploaded).toHaveBeenCalled());
+    expect(API.post).not.toHaveBeenCalled();
+    expect(upload).toHaveBeenCalledTimes(2);                  // the wrong type never leaves the phone
+    expect(upload.mock.calls[0][1]).toEqual({ contextType: "project", contextId: "p1", category: undefined, tags: undefined });
+    expect(onUploaded.mock.calls[0][0]).toEqual([{ id: "rc-1", status: "draft" }, { queued: true, localId: "l-1" }]);
+    expect(screen.getByTestId("media-uploader-row-ok")).toBeTruthy();
+    expect(screen.getByTestId("media-uploader-row-queued")).toBeTruthy();
+    expect(screen.queryByTestId("media-thumb-file")).toBeNull();
+    expect(MEDIA_UPLOADER_PROPS.upload).toBeTruthy();
+  });
+
   it("accepts a PDF only in file mode", () => {
     const pdf = new File(["%PDF-1.4"], "f.pdf", { type: "application/pdf" });
     expect(fileProblem(pdf, { accept: "photo" })).toBeTruthy();

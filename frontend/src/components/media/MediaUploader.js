@@ -3,7 +3,7 @@
 // the server keeps one file per SHA-256 (the same photo again → the same file_id, shown as
 // „Вече е качена“) and links it to the record. Props are documented in MEDIA_UPLOADER_PROPS.
 import { useRef, useState } from "react";
-import { Camera, Paperclip, Loader2, Check, Copy, AlertTriangle } from "lucide-react";
+import { Camera, Paperclip, Loader2, Check, Copy, AlertTriangle, Smartphone } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { errorCode, errorText, fileProblem, FILE_TYPES, MAX_SIZE_MB, PHOTO_TYPES, uploadFile } from "./mediaApi";
@@ -22,6 +22,7 @@ export const MEDIA_UPLOADER_PROPS = Object.freeze({
   compact: "малък бутон (true) или голям квадрат за телефон (false)",
   disabled: "изключен бутон",
   showList: "показва качените под бутона (по подразбиране true)",
+  upload: "(file, {contextType, contextId, category, tags}) => Promise — друг път за качване (бон: /receipts/photo; снимка от обекта: опашката без връзка). Без него: /media/upload. Отговор {queued: true} = записано на телефона",
   onUploaded: "(results) => … — масив от отговорите на сървъра {id, file_id, url, duplicate, …}",
   onError: "(message, file) => …",
   testId: "data-testid на бутона (по подразбиране media-uploader)",
@@ -30,12 +31,12 @@ export const MEDIA_UPLOADER_PROPS = Object.freeze({
 export default function MediaUploader({
   contextType, contextId, category, tags, accept = "photo", multiple = false, capture,
   maxSizeMb = MAX_SIZE_MB, label, compact = true, disabled = false, showList = true,
-  onUploaded, onError, className = "", testId = "media-uploader",
+  upload = uploadFile, onUploaded, onError, className = "", testId = "media-uploader",
 }) {
   const { t } = useTranslation();
   const input = useRef(null);
   const [busy, setBusy] = useState(false);
-  const [rows, setRows] = useState([]);           // {name, state: ok|dup|error, message, result}
+  const [rows, setRows] = useState([]);           // {name, state: ok|dup|queued|error, message, result}
   const types = accept === "file" ? FILE_TYPES : PHOTO_TYPES;
   const useCamera = capture === undefined ? accept === "photo" : capture;
   const text = label || (accept === "file" ? t("wp10.upload.file", "Прикачи файл") : t("wp10.upload.photo", "Снимка"));
@@ -56,10 +57,14 @@ export default function MediaUploader({
         continue;
       }
       try {
-        const result = await uploadFile(file, { contextType, contextId, category, tags });
+        const result = await upload(file, { contextType, contextId, category, tags });
         done.push(result);
-        shown.push({ name: file.name, state: result.duplicate ? "dup" : "ok", result,
-          message: result.duplicate ? t("wp10.upload.duplicate", "Вече е качена — използвана е същата") : "" });
+        if (result.queued) {
+          shown.push({ name: file.name, state: "queued", message: t("wp10.upload.queued", "Записана на телефона — ще се качи при връзка") });
+        } else {
+          shown.push({ name: file.name, state: result.duplicate ? "dup" : "ok", result,
+            message: result.duplicate ? t("wp10.upload.duplicate", "Вече е качена — използвана е същата") : "" });
+        }
       } catch (err) {
         const message = errorCode(err) === "MEDIA_DUPLICATE_ARCHIVED"
           ? t("wp10.upload.archivedDuplicate", "Същата снимка е архивирана — Собственикът може да я върне")
@@ -87,9 +92,10 @@ export default function MediaUploader({
         <ul className="space-y-1" data-testid={`${testId}-list`}>
           {rows.map((r, i) => (
             <li key={`${r.name}-${i}`} className="flex items-center gap-2 text-xs" data-testid={`${testId}-row-${r.state}`}>
-              {r.result ? <MediaThumb item={{ ...r.result, mime_type: r.result.mime_type }} className="h-10 w-10" /> : null}
+              {r.result && r.result.url ? <MediaThumb item={{ ...r.result, mime_type: r.result.mime_type }} className="h-10 w-10" /> : null}
               {r.state === "ok" && <Check className="h-4 w-4 text-emerald-500" />}
               {r.state === "dup" && <Copy className="h-4 w-4 text-amber-500" />}
+              {r.state === "queued" && <Smartphone className="h-4 w-4 text-amber-500" />}
               {r.state === "error" && <AlertTriangle className="h-4 w-4 text-red-500" />}
               <span className="truncate">{r.name}</span>
               {r.message && <span className={r.state === "error" ? "text-red-500" : "text-muted-foreground"} role={r.state === "error" ? "alert" : undefined}>{r.message}</span>}

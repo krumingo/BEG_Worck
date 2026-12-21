@@ -63,6 +63,12 @@ RELATION_TYPES: Dict[str, Dict[str, object]] = {
     "supplierInvoice": {"label": "Фактура от доставчик", "money": True},
 }
 MONEY_RELATIONS = frozenset(k for k, v in RELATION_TYPES.items() if v["money"])
+# BOT6-03 (Р200 В8, R20): a photo of a receipt / an invoice shows its sum, whatever ELSE the
+# file is linked to. Such a file is known by its category, by the context the old receipt
+# upload writes, by a money relation, or by a money record that holds its ``media_id``.
+MONEY_CATEGORIES = frozenset({"receipt"})
+MONEY_CONTEXTS = frozenset({"ocr_invoice"})
+MONEY_HOLDERS = ("ocr_invoice_intake", "pending_expenses", "scan_docs")
 # A file linked to anything beyond these is "in use" (Р83): only the Owner archives it.
 FREE_RELATIONS = frozenset({"project", "site", "profile", "message"})
 

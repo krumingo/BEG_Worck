@@ -27,6 +27,7 @@
       "file": "Attach file",
       "photo": "Photo",
       "duplicate": "Already uploaded — the same file is used",
+      "queued": "Saved on the phone — uploads when online",
       "archivedDuplicate": "The same photo is archived — the Owner can restore it",
       "failed": "The file was not uploaded"
     },
