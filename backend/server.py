@@ -714,6 +714,18 @@ async def startup():
     # === RC90 WP-15 STARTUP END ===
 
     # === RC90 WP-16 STARTUP BEGIN ===
+    from app.services.alarm_engine import ensure_alarm_indexes_for_installation, run_alarm_jobs
+    await ensure_alarm_indexes_for_installation(db, _oh01_registry.system_db)
+
+    async def alarm_loop():
+        await asyncio.sleep(120)          # let the start finish first
+        while True:
+            try:
+                logger.info("Alarm jobs completed: %s", await run_alarm_jobs())
+            except Exception as e:        # noqa: BLE001 — the next round tries again
+                logger.error("ALARM RC90 WP-16: alarm jobs failed: %s", type(e).__name__)
+            await asyncio.sleep(900)      # 15 minutes
+    asyncio.create_task(alarm_loop())
     # === RC90 WP-16 STARTUP END ===
 
     # Start background reminder scheduler

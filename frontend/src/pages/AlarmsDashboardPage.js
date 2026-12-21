@@ -1,205 +1,162 @@
 /**
- * AlarmsDashboardPage — Centralized alarm dashboard.
- * Route: /alarms
+ * AlarmsDashboardPage — /alarms. FLOW-026: five levels, „видяна“ is not „решена“, „игнорирай“ only
+ * with a reason. `?alarm=<id>` (from a notification) shows that one first, whatever the filter.
+ * RC90 WP-16; the server gives each person only the alarms he may see.
  */
-import { useState, useEffect, useCallback } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import { Bell, Loader2, RefreshCcw, SlidersHorizontal } from "lucide-react";
 import API from "@/lib/api";
 import { useAuth } from "@/contexts/AuthContext";
 import { canReadFinance } from "@/lib/financeAccess";
-import { Card, CardContent } from "@/components/ui/card";
+import { LEVEL_LOOK, LEVELS, refusal, RULE_ROLES } from "@/lib/alarms";
+import AlarmCard from "@/components/alarms/AlarmCard";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import {
-  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
-} from "@/components/ui/select";
-import {
-  Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
-} from "@/components/ui/table";
-import {
-  Bell, AlertTriangle, AlertCircle, Info, Loader2, Check, Eye, RefreshCcw,
-} from "lucide-react";
-import { toast } from "sonner";
 
-const SEV_CFG = {
-  critical: { icon: AlertCircle, color: "text-red-400", bg: "bg-red-500/10 border-red-500/30", label: "Critical" },
-  warning: { icon: AlertTriangle, color: "text-amber-400", bg: "bg-amber-500/10 border-amber-500/30", label: "Warning" },
-  info: { icon: Info, color: "text-blue-400", bg: "bg-blue-500/10 border-blue-500/30", label: "Info" },
-};
+const STATUSES = ["open", "active", "acknowledged", "resolved", "ignored", ""];
+const PAGE = 50;
 
 export default function AlarmsDashboardPage() {
   const { t } = useTranslation();
   const { user } = useAuth();
+  const navigate = useNavigate();
+  const [params, setParams] = useSearchParams();
+  const wanted = params.get("alarm");
   // SEC-02-G (SEC71-05; R20): evaluating every rule is finance-only on the backend
   const canEvaluate = canReadFinance(user?.role);
   const [items, setItems] = useState([]);
-  const [counts, setCounts] = useState({ critical: 0, warning: 0, info: 0, total: 0 });
+  const [total, setTotal] = useState(0);
+  const [counts, setCounts] = useState({});
+  const [one, setOne] = useState(null);
+  const [missing, setMissing] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [fSeverity, setFSeverity] = useState("");
-  const [fStatus, setFStatus] = useState("active");
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+  const [severity, setSeverity] = useState("");
+  const [status, setStatus] = useState("open");
+  const [size, setSize] = useState(PAGE);
   const [evaluating, setEvaluating] = useState(false);
+  const turn = useRef(0);
 
   const load = useCallback(async () => {
+    turn.current += 1;
+    const mine = turn.current;
     setLoading(true);
+    setError("");
     try {
-      const p = new URLSearchParams();
-      if (fSeverity) p.append("severity", fSeverity);
-      if (fStatus) p.append("status", fStatus);
-      const [alarmsRes, countRes] = await Promise.all([
-        API.get(`/alarms?${p}`),
+      const [list, count] = await Promise.all([
+        API.get("/alarms", { params: { status, page_size: size, ...(severity ? { severity } : {}) } }),
         API.get("/alarms/count"),
       ]);
-      setItems(alarmsRes.data.items || []);
-      setCounts(countRes.data);
-    } catch { /* */ }
-    finally { setLoading(false); }
-  }, [fSeverity, fStatus]);
-
+      if (turn.current !== mine) return;
+      setItems(list.data.items || []);
+      setTotal(list.data.total || 0);
+      setCounts(count.data || {});
+    } catch (err) {
+      if (turn.current === mine) setError(refusal(err, { offline: t("wp16.offline"), fallback: t("wp16.failed") }));
+    } finally {
+      if (turn.current === mine) setLoading(false);
+    }
+  }, [severity, status, size, t]);
   useEffect(() => { load(); }, [load]);
 
-  const handleAcknowledge = async (id) => {
-    try {
-      await API.put(`/alarms/${id}/acknowledge`, {});
-      toast.success(t("alarms.acknowledged"));
-      load();
-    } catch (err) { toast.error(t("common.error")); }
-  };
+  useEffect(() => {
+    let live = true;
+    setOne(null);
+    setMissing(false);
+    if (!wanted) return undefined;
+    API.get(`/alarms/${encodeURIComponent(wanted)}`)
+      .then((r) => { if (live) setOne(r.data); })
+      .catch(() => { if (live) setMissing(true); });
+    return () => { live = false; };
+  }, [wanted]);
 
-  const handleResolve = async (id) => {
-    try {
-      await API.put(`/alarms/${id}/resolve`, {});
-      toast.success(t("alarms.resolved"));
-      load();
-    } catch (err) { toast.error(t("common.error")); }
+  const changed = (alarm, step) => {
+    setMessage(t(`wp16.step.${step}.ok`));
+    if (one && one.id === alarm.id) setOne(alarm);
+    load();
   };
-
-  const handleEvaluate = async () => {
+  const evaluate = async () => {
     setEvaluating(true);
+    setMessage("");
+    setError("");
     try {
-      const res = await API.post("/alarms/evaluate");
-      toast.success(`${t("alarms.evaluated")}: ${res.data.new_events} ${t("alarms.newEvents")}`);
+      const r = await API.post("/alarms/evaluate");
+      setMessage(t("wp16.checked", { n: r.data.new_events || 0, closed: r.data.resolved_events || 0 }));
       load();
-    } catch (err) { toast.error(t("common.error")); }
-    finally { setEvaluating(false); }
+    } catch (err) {
+      setError(refusal(err, { offline: t("wp16.offline"), fallback: t("wp16.failed") }));
+    } finally { setEvaluating(false); }
   };
+  const rest = items.filter((a) => !one || a.id !== one.id);
 
   return (
-    <div className="p-4 md:p-6 space-y-4 max-w-5xl mx-auto" data-testid="alarms-dashboard-page">
-      <div className="flex items-center justify-between">
+    <div className="mx-auto max-w-5xl space-y-4 p-4 md:p-6" data-testid="alarms-dashboard-page">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-lg bg-red-500/10 flex items-center justify-center">
-            <Bell className="w-5 h-5 text-red-500" />
-          </div>
+          <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-red-500/10"><Bell className="h-5 w-5 text-red-500" aria-hidden /></div>
           <div>
             <h1 className="text-xl font-bold">{t("alarms.title")}</h1>
-            <p className="text-sm text-muted-foreground">{t("alarms.subtitle")}</p>
+            <p className="text-sm text-muted-foreground">{t("wp16.subtitle")}</p>
           </div>
         </div>
-        {canEvaluate && (
-          <Button variant="outline" onClick={handleEvaluate} disabled={evaluating} data-testid="evaluate-btn">
-            {evaluating ? <Loader2 className="w-4 h-4 mr-1 animate-spin" /> : <RefreshCcw className="w-4 h-4 mr-1" />}
-            {t("alarms.evaluate")}
-          </Button>
-        )}
+        <div className="flex flex-wrap gap-2">
+          {RULE_ROLES.includes(user?.role) && (
+            <Button variant="outline" onClick={() => navigate("/alarms/rules")} data-testid="rules-btn"><SlidersHorizontal className="mr-1 h-4 w-4" aria-hidden />{t("wp16.rules.title")}</Button>
+          )}
+          {canEvaluate && (
+            <Button variant="outline" onClick={evaluate} disabled={evaluating} data-testid="evaluate-btn">
+              {evaluating ? <Loader2 className="mr-1 h-4 w-4 animate-spin" aria-hidden /> : <RefreshCcw className="mr-1 h-4 w-4" aria-hidden />}{t("alarms.evaluate")}
+            </Button>
+          )}
+        </div>
       </div>
 
-      {/* Severity cards */}
-      <div className="grid grid-cols-3 gap-3">
-        {["critical", "warning", "info"].map(sev => {
-          const cfg = SEV_CFG[sev];
-          const Icon = cfg.icon;
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-5" role="group" aria-label={t("wp16.byLevel")}>
+        {LEVELS.map((code) => {
+          const { icon: Icon, color, box } = LEVEL_LOOK[code];
+          const n = counts[code] || 0;
+          const on = severity === code;
           return (
-            <Card key={sev} className={`border ${counts[sev] > 0 ? cfg.bg : ""}`}>
-              <CardContent className="p-4 text-center">
-                <Icon className={`w-6 h-6 mx-auto mb-1 ${cfg.color}`} />
-                <p className={`text-2xl font-bold font-mono ${cfg.color}`}>{counts[sev]}</p>
-                <p className="text-[10px] text-muted-foreground uppercase">{cfg.label}</p>
-              </CardContent>
-            </Card>
+            <button key={code} type="button" aria-pressed={on} onClick={() => { setSeverity(on ? "" : code); setSize(PAGE); }} data-testid={`count-${code}`}
+              className={`rounded-xl border p-3 text-center focus:outline-none focus-visible:ring-2 focus-visible:ring-ring ${n ? box : "border-border bg-card"} ${on ? "ring-2 ring-primary" : ""}`}>
+              <Icon className={`mx-auto mb-1 h-5 w-5 ${color}`} aria-hidden />
+              <span className={`block text-2xl font-bold ${color}`}>{n}</span>
+              <span className="block text-xs text-muted-foreground">{t(`wp16.level.${code}`)}</span>
+            </button>
           );
         })}
       </div>
+      <p className="text-xs text-muted-foreground">{t("wp16.countHint")}</p>
 
-      {/* Filters */}
-      <div className="flex gap-3">
-        <Select value={fSeverity || "all"} onValueChange={v => setFSeverity(v === "all" ? "" : v)}>
-          <SelectTrigger className="w-40"><SelectValue placeholder={t("alarms.allSeverity")} /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">{t("common.all")}</SelectItem>
-            <SelectItem value="critical">Critical</SelectItem>
-            <SelectItem value="warning">Warning</SelectItem>
-            <SelectItem value="info">Info</SelectItem>
-          </SelectContent>
-        </Select>
-        <Select value={fStatus || "all"} onValueChange={v => setFStatus(v === "all" ? "" : v)}>
-          <SelectTrigger className="w-40"><SelectValue placeholder={t("common.status")} /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">{t("common.all")}</SelectItem>
-            <SelectItem value="active">{t("alarms.active")}</SelectItem>
-            <SelectItem value="acknowledged">{t("alarms.ack")}</SelectItem>
-            <SelectItem value="resolved">{t("alarms.resolvedStatus")}</SelectItem>
-          </SelectContent>
-        </Select>
+      <div className="flex flex-wrap gap-2" role="group" aria-label={t("common.status")}>
+        {STATUSES.map((s) => (
+          <Button key={s || "all"} size="sm" variant={status === s ? "default" : "outline"} aria-pressed={status === s} onClick={() => { setStatus(s); setSize(PAGE); }} data-testid={`status-${s || "all"}`}>
+            {t(s ? `wp16.filter.${s}` : "common.all")}
+          </Button>
+        ))}
       </div>
 
-      {/* Events table */}
-      <Card>
-        <CardContent className="p-0">
-          {loading ? (
-            <div className="flex items-center justify-center py-12"><Loader2 className="w-6 h-6 animate-spin" /></div>
-          ) : items.length === 0 ? (
-            <div className="text-center py-12 text-muted-foreground text-sm">{t("alarms.noAlarms")}</div>
-          ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead className="w-20"></TableHead>
-                  <TableHead>{t("alarms.message")}</TableHead>
-                  <TableHead>{t("alarms.site")}</TableHead>
-                  <TableHead>{t("alarms.when")}</TableHead>
-                  <TableHead>{t("common.status")}</TableHead>
-                  <TableHead></TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {items.map(ev => {
-                  const cfg = SEV_CFG[ev.severity] || SEV_CFG.info;
-                  const Icon = cfg.icon;
-                  return (
-                    <TableRow key={ev.id} data-testid={`alarm-row-${ev.id}`}>
-                      <TableCell>
-                        <Badge variant="outline" className={`text-xs ${cfg.color}`}>
-                          <Icon className="w-3 h-3 mr-1" />{cfg.label}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="text-sm">{ev.message}</TableCell>
-                      <TableCell className="text-xs text-muted-foreground">{ev.site_name || "-"}</TableCell>
-                      <TableCell className="text-xs text-muted-foreground">{new Date(ev.triggered_at).toLocaleString("bg-BG")}</TableCell>
-                      <TableCell>
-                        <Badge variant="outline" className="text-[10px]">{ev.status}</Badge>
-                      </TableCell>
-                      <TableCell>
-                        <div className="flex gap-1">
-                          {ev.status === "active" && (
-                            <Button size="sm" variant="ghost" onClick={() => handleAcknowledge(ev.id)} data-testid={`ack-${ev.id}`}>
-                              <Eye className="w-3.5 h-3.5" />
-                            </Button>
-                          )}
-                          {ev.status !== "resolved" && (
-                            <Button size="sm" variant="ghost" onClick={() => handleResolve(ev.id)} data-testid={`resolve-${ev.id}`}>
-                              <Check className="w-3.5 h-3.5" />
-                            </Button>
-                          )}
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  );
-                })}
-              </TableBody>
-            </Table>
-          )}
-        </CardContent>
-      </Card>
+      {message && <p className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-sm" role="status" data-testid="alarms-message">{message}</p>}
+      {error && <p className="rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-sm" role="alert" data-testid="alarms-error">{error}</p>}
+      {missing && <p className="rounded-lg border border-border bg-card px-3 py-2 text-sm" role="status" data-testid="alarm-missing">{t("wp16.notFound")}</p>}
+
+      {one && (
+        <section className="space-y-2" data-testid="alarm-wanted">
+          <AlarmCard alarm={one} onChanged={changed} onOpen={navigate} highlight />
+          <Button size="sm" variant="ghost" onClick={() => setParams({}, { replace: true })}>{t("wp16.showAll")}</Button>
+        </section>
+      )}
+
+      {loading && !items.length ? (
+        <div className="flex justify-center py-12"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" aria-hidden /></div>
+      ) : !rest.length && !error ? (
+        !one && <p className="rounded-xl border border-dashed border-border py-12 text-center text-sm text-muted-foreground" data-testid="alarms-empty">{t(status === "open" && !severity ? "wp16.empty" : "wp16.emptyFilter")}</p>
+      ) : (
+        <div className="space-y-3">{rest.map((a) => <AlarmCard key={a.id} alarm={a} onChanged={changed} onOpen={navigate} />)}</div>
+      )}
+      {total > items.length && <Button variant="outline" className="w-full" disabled={loading} onClick={() => setSize((n) => n + PAGE)} data-testid="alarms-more">{t("wp16.more", { n: total - items.length })}</Button>}
     </div>
   );
 }

@@ -4,15 +4,19 @@ Aggregates critical data from existing modules into a management summary.
 """
 from datetime import datetime, timezone, timedelta
 from app.db import db
+from app.services import alarm_rules as ar
 from app.tenancy.data_access import TenantData
 
 
 async def build_morning_briefing(org_id: str, date: str = None, *,
-                                 band_user: dict = None) -> dict:
+                                 band_user: dict = None, viewer: dict = None) -> dict:
     """``band_user`` (SEC-02-G, audit SEC71-05; R31): the session user of a caller WITHOUT
     the finance right. For him, a site whose cumulative labor cost comes from fewer than
     2 paid workers has no budget band here — no burn reason / severity, and its money
-    alarms are not counted or listed (the same rule as the pulse and /alarms)."""
+    alarms are not counted or listed (the same rule as the pulse and /alarms).
+
+    ``viewer`` (RC90 WP-16): the reader — the alarms here are the ones he sees in /alarms
+    (services/alarm_access.py). Without him: every open alarm of the company."""
     tenant = TenantData.for_resolved_org(db, org_id)
     now = datetime.now(timezone.utc)
     today = date or now.strftime("%Y-%m-%d")
@@ -20,14 +24,29 @@ async def build_morning_briefing(org_id: str, date: str = None, *,
     if band_user is not None:
         from app.permissions.money_write import money_alarm_exclusion
         excl = await money_alarm_exclusion(band_user)
+    scope = None
+    if viewer is not None:
+        from app.services.alarm_access import scope_of
+        scope = await scope_of(tenant, viewer)
+        excl = {**excl, **scope.filter}
 
-    # ── A. Critical Alarms ──────────────────────────────────────
-    critical = await tenant.alarm_events.count_documents({"org_id": org_id, "status": "active", "severity": "critical", **excl})
-    warning = await tenant.alarm_events.count_documents({"org_id": org_id, "status": "active", "severity": "warning", **excl})
-    top_alarms = await tenant.alarm_events.find(
-        {"org_id": org_id, "status": "active", **excl},
-        {"_id": 0, "id": 1, "message": 1, "severity": 1, "site_name": 1, "triggered_at": 1},
-    ).sort([("severity", -1), ("triggered_at", -1)]).limit(3).to_list(3)
+    # ── A. Open Alarms (RC90 WP-16) ─────────────────────────────
+    # open = new + seen: „видяна“ is not „решена“ (FLOW-026), so a seen alarm stays here
+    rows = await tenant.alarm_events.find(
+        {"org_id": org_id, "status": {"$in": list(ar.OPEN_STATUSES)}, **excl}, {"_id": 0},
+    ).sort("triggered_at", -1).to_list(None)
+    rows.sort(key=lambda e: -ar.rank(e.get("severity")))       # by level, newest first inside it
+    by_level = {code: 0 for code in ar.LEVELS}
+    for e in rows:
+        by_level[ar.level(e.get("severity"))] += 1
+    critical, warning = by_level["critical"] + by_level["blocking"], by_level["warning"]
+    # the shape of an alarm (type, rule_id, context) stays, so the SEC-02 text rules apply
+    top_alarms = [scope.view(e) if scope else {k: v for k, v in e.items() if k != "recipient_ids"}
+                  for e in rows[:5]]
+    site_critical_count = {}
+    for e in rows:
+        if e.get("site_id") and ar.rank(e.get("severity")) >= ar.rank("critical"):
+            site_critical_count[e["site_id"]] = site_critical_count.get(e["site_id"], 0) + 1
 
     # ── B. Risky Projects ───────────────────────────────────────
     projects = await tenant.projects.find(
@@ -72,7 +91,7 @@ async def build_morning_briefing(org_id: str, date: str = None, *,
                 reasons.append("Липсва отчет")
 
         # Site alarms
-        site_critical = await tenant.alarm_events.count_documents({"org_id": org_id, "site_id": pid, "status": "active", "severity": "critical", **excl})
+        site_critical = site_critical_count.get(pid, 0)
         if site_critical > 0:
             reasons.append(f"{site_critical} критични аларми")
             severity = "critical"
@@ -162,19 +181,23 @@ async def build_morning_briefing(org_id: str, date: str = None, *,
         "workers_today": len(workers_today) if isinstance(workers_today, list) else 0,
         "critical_alarms": critical,
         "warning_alarms": warning,
+        "problem_alarms": by_level["problem"],
+        "open_alarms_count": len(rows),
         "due_payments_count": len(payments),
         "overdue_count": len([p for p in payments if p["urgency"] == "overdue"]),
         "missing_reports_count": len([m for m in missing if m["issue_type"] == "missing_report"]),
     }
 
     # ── Headline ────────────────────────────────────────────────
-    headline = _build_headline(critical, warning, len(top_risks), len(payments), len(missing))
+    headline = _build_headline(critical, warning, len(top_risks), len(payments), len(missing), by_level["problem"])
 
     return {
         "date": today,
         "headline": headline,
         "summary": summary,
         "top_alarms": top_alarms,
+        "open_alarms": {"open_count": len(rows), "new_count": sum(1 for e in rows if e["status"] == ar.ACTIVE),
+                        "by_level": by_level, "items": top_alarms},
         "top_risks": top_risks,
         "payments": [{k: v for k, v in p.items() if k != "_id"} for p in payments],
         "missing_reports": missing,
@@ -182,10 +205,13 @@ async def build_morning_briefing(org_id: str, date: str = None, *,
     }
 
 
-def _build_headline(critical: int, warning: int, risks: int, payments: int, missing: int) -> str:
+def _build_headline(critical: int, warning: int, risks: int, payments: int, missing: int,
+                    problems: int = 0) -> str:
     parts = []
     if critical > 0:
         parts.append(f"{critical} критичн{'а' if critical == 1 else 'и'} аларм{'а' if critical == 1 else 'и'}")
+    if problems > 0:
+        parts.append(f"{problems} отворен{' проблем' if problems == 1 else 'и проблема'}")
     if risks > 0:
         parts.append(f"{risks} обект{'а' if risks < 5 else 'а'} с висок риск")
     if payments > 0:

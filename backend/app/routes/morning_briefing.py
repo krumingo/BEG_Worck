@@ -21,19 +21,22 @@ async def _band_user(request: Request, user: dict):
 @strip_money_for_non_finance   # SEC-02-A (R20-5M, D1)
 async def get_morning_briefing(request: Request, date: Optional[str] = None,
                                user: dict = Depends(get_current_user)):
-    return await build_morning_briefing(user["org_id"], date, band_user=await _band_user(request, user))
+    return await build_morning_briefing(user["org_id"], date, band_user=await _band_user(request, user),
+                                        viewer=user)
 
 
 @router.get("/morning-briefing/compact")
 @strip_money_for_non_finance   # SEC-02-A (R20-5M, D1)
 async def get_compact_briefing(request: Request, date: Optional[str] = None,
                                user: dict = Depends(get_current_user)):
-    full = await build_morning_briefing(user["org_id"], date, band_user=await _band_user(request, user))
+    full = await build_morning_briefing(user["org_id"], date, band_user=await _band_user(request, user),
+                                        viewer=user)
     return {
         "date": full["date"],
         "headline": full["headline"],
         "critical_count": full["summary"]["critical_alarms"],
         "warning_count": full["summary"]["warning_alarms"],
+        "open_alarms": full["open_alarms"],
         "top_risks": full["top_risks"][:3],
         "payments": full["payments"][:3],
     }
