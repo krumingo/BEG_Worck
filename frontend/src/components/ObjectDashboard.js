@@ -213,6 +213,14 @@ export function ObjectDashboardView({ data, onOpen, onOpenActivity, t }) {
             <button type="button" className="hover:underline" onClick={() => onOpen("labor_reported")}>
               {t("wp13.fig.labor_reported")}: {money(f.labor_reported.amount)}</button>
           </div>
+          {f.tranches_future?.count > 0 && (
+            <button type="button" data-testid="tranches-future" onClick={() => onOpen("tranches_future")}
+              className="w-full flex justify-between gap-3 rounded-lg border border-border px-3 py-2 text-sm text-left hover:bg-muted/40">
+              <span>{t("wp13.fig.tranches_future")} ({f.tranches_future.count})
+                <span className="block text-xs text-muted-foreground">{t("wp13.cash.futureNote")}</span></span>
+              <span className="tabular-nums whitespace-nowrap text-foreground">{money(f.tranches_future.amount)}</span>
+            </button>
+          )}
           <p data-testid="to-completion">
             {data.to_completion.amount == null ? t(data.to_completion.missing === "no_contract" ? "wp13.cash.noContract" : "wp13.cash.noBudget")
               : <button type="button" className="hover:underline" onClick={() => onOpen("budget")}>

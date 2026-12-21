@@ -40,6 +40,14 @@ export function NegativeObjectsView({ data, t }) {
 }
 
 export function ReconciliationView({ data, onOpen, t }) {
+  // Р204: the future tranches are named under „Предстои“, never added to it
+  const toPay = (r) => (
+    <td className={`px-2 py-2 text-right tabular-nums whitespace-nowrap ${r.to_pay < 0 ? "text-red-400" : ""}`}>
+      {money(r.to_pay)}
+      {r.tranches_future > 0 && <span className="block text-xs font-normal text-muted-foreground" data-testid="recon-future">
+        {t("wp13.recon.future", { amount: money(r.tranches_future) })}</span>}
+    </td>
+  );
   const num = (v) => <td className={`px-2 py-2 text-right tabular-nums whitespace-nowrap ${v < 0 ? "text-red-400" : ""}`}>{money(v)}</td>;
   return (
     <section className="rounded-xl border border-border bg-card p-4 space-y-3" data-testid="reconciliation">
@@ -63,12 +71,12 @@ export function ReconciliationView({ data, onOpen, t }) {
                   {p.financially_closed && <span className="ml-2 text-xs text-muted-foreground">{t("wp13.recon.closed")}</span>}
                   {p.is_negative && <span className="block text-xs text-red-400">{p.reasons.map((r) => reasonText(r, t)).join(" · ")}</span>}
                 </td>
-                {num(p.available)}{num(p.to_pay)}{num(p.left_after_all)}
+                {num(p.available)}{toPay(p)}{num(p.left_after_all)}
               </tr>
             ))}
             <tr className="border-t-2 border-border font-semibold" data-testid="recon-total">
               <td className="py-2">{t("wp13.recon.total")}</td>
-              {num(data.totals.available)}{num(data.totals.to_pay)}{num(data.totals.left_after_all)}
+              {num(data.totals.available)}{toPay(data.totals)}{num(data.totals.left_after_all)}
             </tr>
             <tr className="border-t border-border" data-testid="recon-cash">
               <td className="py-2"><Link to="/finance/accounts" className="hover:underline">{t("wp13.recon.cash")}</Link></td>

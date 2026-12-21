@@ -134,6 +134,23 @@ describe("ObjectDashboard", () => {
   });
 });
 
+describe("Р204: future contract tranches", () => {
+  test("their own row, opened by a click; the sums stay the server's; none — no row", () => {
+    const onOpen = jest.fn();
+    const { rerender } = render(<ObjectDashboardView data={dash({ figures: figures({ tranches_future: 305 }) })}
+      onOpen={onOpen} onOpenActivity={() => {}} t={mockT} />);
+    const row = screen.getByTestId("tranches-future");
+    expect(row).toHaveTextContent("Бъдещи вноски по договор");
+    expect(digits(row)).toContain("305,00");
+    expect(within(screen.getByTestId("cash-row-3")).queryByTestId("tranches-future")).not.toBeInTheDocument();
+    expect(digits(within(screen.getByTestId("cash-row-3")).getByTestId("fig-left_after_all"))).toContain("1516,00");
+    fireEvent.click(row);
+    expect(onOpen).toHaveBeenCalledWith("tranches_future");
+    rerender(<ObjectDashboardView data={dash()} onOpen={onOpen} onOpenActivity={() => {}} t={mockT} />);
+    expect(screen.queryByTestId("tranches-future")).not.toBeInTheDocument();
+  });
+});
+
 describe("ObjectsCash", () => {
   const data = { projects: [{ id: "p1", code: "О-1", name: "Къща", link: "/projects/p1", available: 1656, to_pay: 140, left_after_all: 1516, reasons: [], financially_closed: true }],
     totals: { available: 1656, to_pay: 140, left_after_all: 1516 }, negative: [],
@@ -145,6 +162,16 @@ describe("ObjectsCash", () => {
     expect(digits(screen.getByTestId("recon-cash"))).toContain("8156,00");
     fireEvent.click(screen.getByTestId("outside-unallocated"));
     await waitFor(() => expect(mockGet).toHaveBeenCalledWith("/org/objects-cash/records?kind=unallocated"));
+  });
+  test("the future tranches are named beside „Предстои“, not added to it", async () => {
+    const row = { ...data.projects[0], tranches_future: 305 };
+    mockGet.mockResolvedValue({ data: { ...data, projects: [row], totals: { ...data.totals, tranches_future: 305 } } });
+    render(<ObjectsCash />);
+    const cells = within(await screen.findByTestId("recon-row")).getAllByRole("cell");
+    expect(cells[2]).toHaveTextContent("бъдещи вноски");
+    expect(digits(cells[2])).toContain("140,00");
+    expect(digits(cells[2])).toContain("305,00");
+    expect(screen.getAllByTestId("recon-future")).toHaveLength(2);
   });
   test("no negative objects — no card; with one — the reason is there", () => {
     const { rerender } = render(<NegativeObjectsView data={data} t={mockT} />);
