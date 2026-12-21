@@ -165,6 +165,7 @@ async def get_project_enums():
 
 # Project CRUD
 @router.get("/projects")
+@strip_money_for_non_finance   # BOT5-01 (Р182): budget_planned and every money key
 async def list_projects(
     user: dict = Depends(get_current_user),
     status: Optional[str] = None,
@@ -280,6 +281,7 @@ async def create_project(data: ProjectCreate, request: Request,
     return {k: v for k, v in project.items() if k != "_id"}
 
 @router.get("/projects/{project_id}")
+@strip_money_for_non_finance   # BOT5-01 (Р182)
 async def get_project(project_id: str, user: dict = Depends(get_current_user)):
     tenant = _tenant(user)
     project = await tenant.projects.find_one({"id": project_id, "org_id": user["org_id"]}, {"_id": 0})
@@ -297,6 +299,7 @@ async def get_project(project_id: str, user: dict = Depends(get_current_user)):
     return project_site.strip_contact(project, user)                 # RC90 WP-12 (Р184)
 
 @router.put("/projects/{project_id}")
+@strip_money_for_non_finance   # BOT5-01 (Р182): the answer is the same record
 async def update_project(project_id: str, data: ProjectUpdate, request: Request,
                          user: dict = Depends(get_current_user),
                          idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key")):
