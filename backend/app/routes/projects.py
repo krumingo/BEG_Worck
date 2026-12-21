@@ -342,6 +342,10 @@ async def update_project(project_id: str, data: ProjectUpdate, request: Request,
         TRANSITIONS = lifecycle.TRANSITIONS
         current_status = project.get("status", "Draft")
         new_status = update["status"]
+        if current_status != new_status:
+            # BOT4-01 (FLOW-001 P-07): the project manager edits the project; activating,
+            # pausing, resuming, completing and archiving it is Owner/Admin.
+            project_status_flow.require_lifecycle_role(user)
         if current_status != new_status and new_status in LIFECYCLE_ENDPOINT_STATUSES:
             # PRJ-01 (FG-239): archive/cancel need a reason, Owner/Admin and an AuditEvent.
             raise lifecycle.refuse(

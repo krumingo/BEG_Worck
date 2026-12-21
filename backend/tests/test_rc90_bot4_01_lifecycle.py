@@ -65,7 +65,6 @@ def test_03_put_status_refused_for_field_and_finance_roles(monkeypatch, role):
 
 
 @real
-@pytest.mark.xfail(strict=True, reason="BOT4-01")
 @pytest.mark.parametrize("status", ["Paused", "Completed"])
 def test_04_site_manager_cannot_drive_the_status(monkeypatch, status):
     """P-07: PM редактира, но не спира/приключва без изрично право."""

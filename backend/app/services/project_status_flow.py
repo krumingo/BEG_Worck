@@ -50,7 +50,7 @@ SMALL = 0.005
 def require_lifecycle_role(user: Dict[str, Any]) -> None:
     if user.get("role") not in LIFECYCLE_ROLES:
         raise lifecycle.refuse(403, "LIFECYCLE_ROLE_REQUIRED",
-                               "Спиране, възобновяване и финансово приключване — само "
+                               "Активиране, спиране, възобновяване и приключване на обект — само "
                                "Собственик/Управител или Администратор (FLOW-001 P-07)")
 
 

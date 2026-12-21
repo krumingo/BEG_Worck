@@ -111,6 +111,7 @@ async def seed(op_db, fx: Dict[str, Any]) -> None:
         docs = [project("completed", "Completed"), project("completed2", "Completed"),
                 project("completed3", "Completed"), project("active_empty", "Active"),
                 project("draft_empty", "Draft"), project("draft_cancel", "Draft"),
+                project("draft_d3", "Draft"),
                 project("type_empty", "Draft"), project("type_used", "Active"),
                 project("warr_parent", "Completed", "Warranty",
                         parent_project_id=t["project_id"]),
@@ -366,21 +367,23 @@ def run_harness(mongo_url: str, out_json: Path) -> Dict[str, Any]:
                  json={"status": "Paused", "status_reason": "чака материал"})
         r_put = call("PUT", "/api/projects/%s" % A["project_id"], role="requester",
                      json={"status": "Cancelled"})
+        r_owner = call("PUT", "/api/projects/%s" % A["project_id"], json={"status": "Cancelled"})
         d["put_cancel_by_site_manager"] = {
             "pause": r["status"], "status": r_put["status"], "error_code": r_put["error_code"],
+            "owner_status": r_owner["status"], "owner_error_code": r_owner["error_code"],
             "project_status": (q(lambda: op_db.projects.find_one(
                 {"id": A["project_id"]}, {"_id": 0, "status": 1})) or {}).get("status")}
         # D3 (P-04A): a status change through PUT needs a reason and a key, writes an AuditEvent
-        d3 = {"no_reason": call("PUT", "/api/projects/%s" % A["project_id"],
-                                json={"status": "Active"})["status"],
-              "no_key": call("PUT", "/api/projects/%s" % A["project_id"], key=None,
+        d3_url = "/api/projects/%s" % pid("A", "draft_d3")
+        d3 = {"no_reason": call("PUT", d3_url, json={"status": "Active"})["status"],
+              "no_key": call("PUT", d3_url, key=None,
                              json={"status": "Active", "status_reason": "материалът дойде"})["status"],
-              "ok": call("PUT", "/api/projects/%s" % A["project_id"],
+              "ok": call("PUT", d3_url,
                          json={"status": "Active", "status_reason": "материалът дойде"})["status"],
               "name_only": call("PUT", "/api/projects/%s" % A["project_id"], key=None,
                                 json={"name": "ST01 A — преименуван"})["status"]}
         d3["events"] = [{"action": e["action"], "reason": e["reason"], "diff": e["diff"]}
-                        for e in events(A["project_id"], "project.status_change")]
+                        for e in events(pid("A", "draft_d3"), "project.status_change")]
         d["put_status_d3"] = d3
         obs["fg239"] = d
 
@@ -900,15 +903,17 @@ def test_fg239_archive_and_cancel_carry_reason_rights_key_and_audit_event(obs):
     assert c["reason"] == "клиентът се отказа"
     assert _actions(c["events"]) == ["project.cancel"]
     p = obs["fg239"]["put_cancel_by_site_manager"]
-    assert p["pause"] == 200
+    # RC90 BOT4-01 (P-07): the SiteManager drives no status at all; for the Owner the generic
+    # PUT still points to the cancel endpoint
+    assert p["pause"] == 403
+    assert p["status"] == 403 and p["error_code"] == "LIFECYCLE_ROLE_REQUIRED"
+    assert p["owner_status"] == 409 and p["owner_error_code"] == "USE_LIFECYCLE_ENDPOINT"
+    assert p["project_status"] == "Active"
     d3 = obs["fg239"]["put_status_d3"]
     assert d3["no_reason"] == 400 and d3["no_key"] == 428 and d3["ok"] == 200
     assert d3["name_only"] == 200                     # no status change: as before
     assert [(e["action"], e["reason"], e["diff"]["after"]["status"]) for e in d3["events"]] == [
-        ("project.status_change", "чака материал", "Paused"),
         ("project.status_change", "материалът дойде", "Active")]
-    assert p["status"] == 409 and p["error_code"] == "USE_LIFECYCLE_ENDPOINT"
-    assert p["project_status"] == "Paused"
 
 
 @real

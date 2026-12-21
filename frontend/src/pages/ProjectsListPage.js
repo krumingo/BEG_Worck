@@ -5,6 +5,7 @@ import API from "@/lib/api";
 import { useAuth } from "@/contexts/AuthContext";
 import { canCreateProjects, canManageAssets } from "@/lib/screenAccess";
 import { apiErrorText, idempotencyHeaders, newIdempotencyKey } from "@/lib/idempotency";
+import { LIFECYCLE_ROLES } from "@/components/ProjectLifecycleBar";   // BOT4-01 (P-07)
 import { LIFECYCLE_ENDPOINT, changeProjectStatus, deleteProject } from "@/lib/projectLifecycle";
 import { formatCurrency, formatDate } from "@/lib/i18nUtils";
 import { Button } from "@/components/ui/button";
@@ -431,7 +432,7 @@ export default function ProjectsListPage() {
           <DialogHeader>
             <DialogTitle>{editing ? t("projects.editProject") : t("projects.createProject")}</DialogTitle>
           </DialogHeader>
-          <ProjectWizard form={form} setForm={setForm} editing={editing} managers={managers} saving={saving} onSave={handleSave} statusTransitions={editing ? (STATUS_TRANSITIONS[form._origStatus] || []) : null} />
+          <ProjectWizard form={form} setForm={setForm} editing={editing} managers={managers} saving={saving} onSave={handleSave} statusTransitions={editing ? (LIFECYCLE_ROLES.includes(user?.role) ? STATUS_TRANSITIONS[form._origStatus] || [] : []) : null} />
         </DialogContent>
       </Dialog>
     </div>
