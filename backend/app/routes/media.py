@@ -679,15 +679,21 @@ async def list_media(
     user_id = user["id"]
     user_role = user["role"]
 
+    # BOT6-02: the photo a receipt names in ``media_id`` is a file of that receipt
+    held: List[Dict[str, Any]] = []
+    if context_type == "ocrIntake":
+        held = [{"id": {"$in": [i for i in await tenant.ocr_invoice_intake.distinct(
+            "media_id", {"id": context_id} if context_id else {}) if i]}}]
+
     clauses: List[Dict[str, Any]] = []
     if context_type and context_id:
         clauses.append({"$or": [
             {"context_type": context_type, "context_id": context_id},
             {"relations": {"$elemMatch": {"type": context_type, "id": context_id,
-                                          "removed_at": {"$exists": False}}}}]})
+                                          "removed_at": {"$exists": False}}}}] + held})
     elif context_type:
         clauses.append({"$or": [{"context_type": context_type},
-                                {"relations.type": context_type}]})
+                                {"relations.type": context_type}] + held})
     elif context_id:
         clauses.append({"$or": [{"context_id": context_id}, {"relations.id": context_id}]})
     if not (include_archived and user_role in ADMIN_ROLES):
@@ -699,13 +705,13 @@ async def list_media(
 
     media_list = await tenant.media_files.find(query, {"_id": 0}).sort("created_at", -1).to_list(200)
 
+    media_list = await reg.with_money(tenant, media_list)
     if user_role in ADMIN_ROLES:
         return [reg.file_view(m) for m in media_list[:100]]
 
     # ── Post-filter for ACL compliance ─────────────────────────────────
     # Old rows (one link, no relations[]): the batch-prefetched fast check, no N+1.
     # Rows with relations[] and receipts (В8): the full check.
-    media_list = await reg.with_money(tenant, media_list)
     context_ids_by_type: Dict[str, set] = {}
     for media in media_list:
         if media.get("relations"):

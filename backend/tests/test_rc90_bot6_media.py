@@ -196,7 +196,6 @@ def test_one_file_in_two_projects_is_one_file_and_unlink_drops_only_one_relation
 
 
 # ═════════════════════════════════════════ 4. снимка от бон: в бона И в галерията
-@pytest.mark.xfail(strict=True, reason="BOT6-02")
 def test_receipt_photo_is_seen_in_the_receipt_and_in_the_project_gallery_field_flow(monkeypatch, tmp_path):
     """The field order: the worker photographs (project context, category receipt), the intake
     is made from that photo. The photo must then be a file of the intake AND of the project."""
