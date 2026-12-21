@@ -503,8 +503,10 @@ def run_harness(mongo_url: str, out_json: Path) -> Dict[str, Any]:
             except Exception as exc:                            # noqa: BLE001
                 a2["backstop"] = type(exc).__name__
             # the online route is unchanged: no transaction, no sync fields, same answer shape
-            on = call("POST", "/api/technician/daily-report",
-                      json={"project_id": P, "entries": [{"smr_type": "Онлайн отчет", "hours": 1}]})
+            # (the day is over 8 h by now: refused until the author confirms it — Р182, BOT1-01)
+            online = {"project_id": P, "entries": [{"smr_type": "Онлайн отчет", "hours": 1}]}
+            a2["online_over_8"] = call("POST", "/api/technician/daily-report", json=online)["error_code"]
+            on = call("POST", "/api/technician/daily-report", json={**online, "over_8_confirmed": True})
             a2["online_status"] = on["status"]
             a2["online_keys"] = sorted(on["body"].keys()) if isinstance(on["body"], dict) else on["body"]
             orow = q(lambda: op_db.employee_daily_reports.find_one({"smr_type": "Онлайн отчет"}, {"_id": 0}))
@@ -611,9 +613,12 @@ def run_harness(mongo_url: str, out_json: Path) -> Dict[str, Any]:
         fg["photo_ok"] = photo("technician", tech["id"])["status"]
         # FG-635: three concurrent site attendance saves for one worker and day → one entry
         # (a real employee: RC90 WP-03 refuses a presence for somebody who is not in the company)
-        w635 = str(uuid.uuid4())
-        q(lambda: op_db.users.insert_one({"id": w635, "org_id": A["tenant_id"], "role": "Worker", "is_active": True,
-                                          "email": "w635@pwa02.example", "first_name": "Работник", "last_name": "635"}))
+        def employee(n):
+            uid = str(uuid.uuid4())
+            q(lambda: op_db.users.insert_one({"id": uid, "org_id": A["tenant_id"], "role": "Worker", "is_active": True,
+                                              "email": "w%s@pwa02.example" % n, "first_name": "Работник", "last_name": n}))
+            return uid
+        w635 = employee("635")
         save = {"date": today, "workers": [{"worker_id": w635, "status": "Present"}]}
         with ThreadPoolExecutor(max_workers=3) as pool:
             outs635 = list(pool.map(lambda _: call("POST", site, role="owner", json=save), range(3)))
@@ -680,12 +685,16 @@ def run_harness(mongo_url: str, out_json: Path) -> Dict[str, Any]:
         P3 = str(uuid.uuid4())
         q(lambda: op_db.projects.insert_one({"id": P3, "org_id": A["tenant_id"], "name": "ST01 A — трети обект",
                                              "code": "ST01-A-003", "status": "Active"}))
+        # (this person has 8 h today: over 8 h is confirmed — Р182 — so only the presence decides)
         other = call("POST", "/api/technician/daily-report", role="owner", json={
-            "project_id": P3, "entries": [{"worker_id": vw["id"], "worker_name": "Зрител", "smr_type": "Чужд", "hours": 2}]})
-        fg["for_other_no_presence_here"] = other["status"]
+            "project_id": P3, "over_8_confirmed": True, "entries": [{"worker_id": vw["id"], "worker_name": "Зрител", "smr_type": "Чужд", "hours": 2}]})
+        fg["for_other_no_presence_here"] = {"status": other["status"], "code": other["error_code"]}
         fg["for_other_rows"] = count("employee_daily_reports", {"project_id": P3, "worker_id": vw["id"]})
-        fg["for_other_with_presence_here"] = call("POST", "/api/technician/daily-report", role="owner", json={
-            "project_id": P2, "entries": [{"worker_id": vw["id"], "worker_name": "Зрител", "smr_type": "Свой обект", "hours": 1}]})["status"]
+        here = {"project_id": P2, "entries": [
+            {"worker_id": vw["id"], "worker_name": "Зрител", "smr_type": "Свой обект", "hours": 1}]}
+        fg["for_other_over_8"] = call("POST", "/api/technician/daily-report", role="owner", json=here)["error_code"]
+        fg["for_other_with_presence_here"] = call("POST", "/api/technician/daily-report", role="owner",
+                                                  json={**here, "over_8_confirmed": True})["status"]
         own3 = call("POST", "/api/technician/daily-report", role="viewer", json={
             "project_id": P3, "entries": [{"smr_type": "Собствен", "hours": 1}]})
         fg["own_report_new_object"] = {"status": own3["status"], "code": own3["error_code"]}
@@ -744,7 +753,7 @@ def run_harness(mongo_url: str, out_json: Path) -> Dict[str, Any]:
         q(lambda: op_db.project_team.insert_one({
             "id": str(uuid.uuid4()), "org_id": A["tenant_id"], "project_id": P4,
             "user_id": A["users"]["technician"]["id"], "role_in_project": "Technician", "active": True}))
-        w650 = str(uuid.uuid4())
+        w650 = employee("650")
         call("POST", site4, role="owner", json={"date": today, "workers": [{"worker_id": w650, "status": "Present"}]})
         fg["void_save"] = call("POST", site4, role="owner", json={"date": today, "workers": []})["status"]
         raw = q(lambda: op_db.attendance_entries.find({"user_id": w650}, {"_id": 0}).to_list(None))
@@ -766,7 +775,7 @@ def run_harness(mongo_url: str, out_json: Path) -> Dict[str, Any]:
         # a report relies on the presence (the viewer's report on P2) → 409, nothing voided
         call("POST", "/api/technician/site/%s/attendance" % P2, role="owner",
              json={"date": today, "workers": [{"worker_id": vw["id"], "status": "Present"}]})
-        w653 = str(uuid.uuid4())
+        w653 = employee("653")
         call("POST", "/api/technician/site/%s/attendance" % P2, role="owner",
              json={"date": today, "workers": [{"worker_id": vw["id"], "status": "Present"},
                                               {"worker_id": w653, "status": "Present"}]})
@@ -780,7 +789,7 @@ def run_harness(mongo_url: str, out_json: Path) -> Dict[str, Any]:
         fg["in_use_still_active"] = q(lambda: layer.attendance_entries.count_documents(
             {"user_id": vw["id"], "project_id": P2}))
         # the remove-with-drafts path voids the drafts and the presence too
-        w651 = str(uuid.uuid4())
+        w651 = employee("651")
         call("POST", site4, role="owner", json={"date": today, "workers": [{"worker_id": w651, "status": "Present"}]})
         q(lambda: op_db.employee_daily_reports.insert_one({
             "id": "dr-651", "org_id": A["tenant_id"], "project_id": P4, "date": today, "worker_id": w651,
@@ -793,7 +802,7 @@ def run_harness(mongo_url: str, out_json: Path) -> Dict[str, Any]:
             lambda: op_db.attendance_entries.find({"user_id": w651}, {"_id": 0}).to_list(None))])
         fg["report_void_events"] = count("audit_events", {"action": "daily_report.voided"})
         # FG-655: a report the office already has (status Draft, approval SUBMITTED) is never voided
-        w655 = str(uuid.uuid4())
+        w655 = employee("655")
         call("POST", site4, role="owner", json={"date": today, "workers": [{"worker_id": w655, "status": "Present"}]})
         q(lambda: op_db.employee_daily_reports.insert_one({
             "id": "dr-655", "org_id": A["tenant_id"], "project_id": P4, "date": today, "worker_id": w655,
@@ -865,7 +874,7 @@ def run_harness(mongo_url: str, out_json: Path) -> Dict[str, Any]:
         fg["fg659_rows_untouched"] = [r.get("status") for r in att_rows(own["id"], today) if r["project_id"] == P] \
             + [r.get("status") for r in att_rows(tech["id"], yday)]
         # the site-list path: a confirmed pay run covers the worker → refused per worker, kept, audited
-        w659 = str(uuid.uuid4())
+        w659 = employee("659")
         call("POST", site4, role="owner", json={"date": today, "workers": [{"worker_id": w659, "status": "Present"}]})
         q(lambda: op_db.pay_runs.insert_one({"id": "pr-659b", "org_id": A["tenant_id"], "status": "confirmed",
                                              "period_start": today, "period_end": today,
@@ -1269,6 +1278,7 @@ def test_a_daily_report_crash_or_takeover_never_writes_it_twice(obs):
     assert a["m2_takeover"]["status"] == "synced" and a["m2_takeover"]["result"].get("already") is True
     assert a["m2_rows_after_takeover"] == 2
     assert a["backstop"] == "DuplicateKeyError"
+    assert a["online_over_8"] == "OVER_8_CONFIRM_REQUIRED"
     assert a["online_status"] == 200 and a["online_row_untagged"] is True
     assert a["online_keys"] == ["attendance_warnings", "draft_report_ids", "hours_warnings",
                                 "late_request", "missing_smr_created", "report_id", "roster_id",
@@ -1348,7 +1358,9 @@ def test_a_report_needs_presence_on_that_object(obs):
     """FG-641 (FLOW-013 L89-90, literal until Krum decides): a report for anyone on an object
     needs a presence on THAT object; no automatic presence with the setting OFF."""
     f = obs["flowguard"]
-    assert f["for_other_no_presence_here"] == 400 and f["for_other_rows"] == 0
+    assert f["for_other_no_presence_here"] == {"status": 400, "code": "PRESENCE_REQUIRED_ON_OBJECT"}
+    assert f["for_other_rows"] == 0
+    assert f["for_other_over_8"] == "OVER_8_CONFIRM_REQUIRED"
     assert f["for_other_with_presence_here"] == 200
     # literal L89 (setting OFF): the technician's own report needs a presence on the object too
     assert f["own_report_new_object"] == {"status": 400, "code": "PRESENCE_REQUIRED_ON_OBJECT"}

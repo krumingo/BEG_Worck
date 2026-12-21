@@ -210,6 +210,8 @@ def test_off_keeps_the_legacy_behaviour_and_touches_no_master_data(monkeypatch, 
 
 def test_shadow_never_blocks_and_writes_no_audit(monkeypatch):
     monkeypatch.setenv(ENV_MODE, "shadow")
+    # the other switch is off, as in enforce_with: test_w0_02_* leave it on "enforce" in this process
+    monkeypatch.setenv("PERMISSION_SERVICE_MODE", "off")
     # RC90 WP-15 (fix-15b): asset_units — a used client is now refused by its own route
     db = db_with("asset_units", doc_for("asset_units", "x1", ORG_A))
     run(db["asset_custody"].insert_one({"id": "s1", "org_id": ORG_A, "unit_id": "x1"}))
