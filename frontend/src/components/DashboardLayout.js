@@ -68,6 +68,7 @@ import { Images } from "lucide-react";
 // === RC90 WP-14 IMPORTS END ===
 
 // === RC90 WP-15 IMPORTS BEGIN ===
+import { ShieldCheck as DataControlIcon, FileSearch as AuditIcon } from "lucide-react";
 // === RC90 WP-15 IMPORTS END ===
 
 // === RC90 WP-16 IMPORTS BEGIN ===
@@ -215,6 +216,14 @@ const NAV_GROUPS = [
   // === RC90 WP-14 NAV END ===
 
   // === RC90 WP-15 NAV BEGIN ===
+  {
+    // the office roles; others open what is theirs from the notification or from „История“
+    id: "dataControl", icon: DataControlIcon, labelKey: "nav.dataControl", finance: true,
+    children: [
+      { to: "/data-quality", icon: DataControlIcon, labelKey: "nav.dataQuality" },
+      { to: "/audit", icon: AuditIcon, labelKey: "nav.audit" },
+    ],
+  },
   // === RC90 WP-15 NAV END ===
 
   // === RC90 WP-16 NAV BEGIN ===

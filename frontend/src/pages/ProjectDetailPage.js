@@ -69,6 +69,7 @@ import ObjectDashboard from "@/components/ObjectDashboard";
 // === RC90 WP-13 IMPORTS END ===
 
 // === RC90 WP-15 IMPORTS BEGIN ===
+import ProjectTimeline, { TIMELINE_ROLES } from "@/components/ProjectTimeline";
 // === RC90 WP-15 IMPORTS END ===
 
 const STATUS_COLORS = {
@@ -350,6 +351,9 @@ export default function ProjectDetailPage() {
           {/* === RC90 WP-13 TABS END === */}
 
           {/* === RC90 WP-15 TABS BEGIN === */}
+          {TIMELINE_ROLES.includes(user?.role) && (
+            <TabsTrigger value="history" data-testid="tab-history">{t("wp15.timeline.tab")}</TabsTrigger>
+          )}
           {/* === RC90 WP-15 TABS END === */}
         </TabsList>
 
@@ -729,6 +733,11 @@ export default function ProjectDetailPage() {
         {/* === RC90 WP-13 PANELS END === */}
 
         {/* === RC90 WP-15 PANELS BEGIN === */}
+        {TIMELINE_ROLES.includes(user?.role) && (
+          <TabsContent value="history" className="mt-4 space-y-4">
+            <ProjectTimeline projectId={projectId} />
+          </TabsContent>
+        )}
         {/* === RC90 WP-15 PANELS END === */}
       </Tabs>
 

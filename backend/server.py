@@ -441,6 +441,10 @@ api_router.include_router(rc90_vehicles_router)
 # === RC90 WP-14 ROUTERS END ===
 
 # === RC90 WP-15 ROUTERS BEGIN ===
+from app.routes.dq import router as dq_router
+from app.routes.audit_view import router as audit_view_router
+api_router.include_router(dq_router)
+api_router.include_router(audit_view_router)
 # === RC90 WP-15 ROUTERS END ===
 
 # === RC90 WP-16 ROUTERS BEGIN ===

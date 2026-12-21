@@ -272,7 +272,8 @@ def test_wh81_03_supplier_invoice_is_not_project_revenue(monkeypatch, backend, m
         flow = await cashflow_forecast.build_cashflow_forecast(ORG_A, 30)
         ids = [i["source_id"] for i in flow["incoming"] + flow["overdue"]]
         assert "inv-x8" not in ids and ("iss-x8" in ids) == with_sale
-        summ = await clients.get_client_summary("cl-x8", user=OWNER)
+        # RC90 WP-15: the route now strips money without a request (R20-5M) — read its handler
+        summ = await clients.get_client_summary.__wrapped__("cl-x8", user=OWNER)
         assert summ["totals"]["total_revenue"] == sale * 1.2
         await op.projects.insert_one({"id": "prj-1-c", "org_id": ORG_A, "code": "C", "name": "C",
                                       "parent_project_id": "prj-1", "status": "Active"})
