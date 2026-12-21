@@ -105,3 +105,19 @@ def test_05_the_viewer_makes_changes_and_sends_no_receipt(monkeypatch, backend, 
         for who in ("worker-a", "tech-a", "acct-a"):
             await draft(c, who, lines=[line(allocations=[proj(PRJX, 10)])])
     run(monkeypatch, backend, mode, scenario)
+
+
+def test_06_the_old_ocr_doors_are_closed_for_the_viewer_too(monkeypatch, backend, mode):
+    async def scenario(c, op):
+        from app.routes import ocr_invoice
+        monkeypatch.setattr(ocr_invoice, "db", op)
+        c._transport.app.include_router(ocr_invoice.router, prefix="/api")
+        await op.media_files.insert_one({"id": "m-v", "org_id": ORG_A, "owner_user_id": "viewer-a"})
+        await op.ocr_invoice_intake.insert_one({"id": "ocr-v", "org_id": ORG_A, "status": "uploaded"})
+        for method, url, body in (("POST", "from-media", {"media_id": "m-v"}),
+                                  ("PUT", "ocr-v/review", {"currency": "EUR"}),
+                                  ("PUT", "ocr-v/reject", {"reason": "x"})):
+            r = await c.request(method, "/api/ocr-invoice/" + url, headers=hdr("viewer-a"), json=body)
+            assert r.status_code == 403 and r.json()["detail"]["error_code"] == "RECEIPT_READ_ONLY", r.text
+        assert [d["status"] for d in await op.ocr_invoice_intake.find({}).to_list(None)] == ["uploaded"]
+    run(monkeypatch, backend, mode, scenario)

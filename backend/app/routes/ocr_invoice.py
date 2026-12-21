@@ -12,6 +12,7 @@ from app.db import db
 from app.master_data.legacy_adapter import annotate_refs, require_tenant_identity
 from app.deps.auth import get_current_user
 from app.services.ocr_invoice import create_ocr_intake, OCR_CURRENCIES
+from app.services.receipts import refuse_viewer
 from app.master_data.intake_hooks import observe_ocr_supplier
 from app.tenancy.data_access import TenantData
 from app.permissions.money_write import (require_money_write, strip_money_for_non_finance)
@@ -92,6 +93,7 @@ async def upload_invoice(
 
 @router.post("/ocr-invoice/from-media", status_code=201)
 async def from_media(data: FromMedia, user: dict = Depends(get_current_user)):
+    refuse_viewer(user)                         # BOT3-01
     tenant = _tenant(user)
     media = await tenant.media_files.find_one({"id": data.media_id, "org_id": user["org_id"]})
     if not media:
@@ -151,6 +153,7 @@ async def get_raw_text(intake_id: str, user: dict = Depends(get_current_user)):
 
 @router.put("/ocr-invoice/{intake_id}/review")
 async def review_intake(intake_id: str, data: ReviewData, user: dict = Depends(get_current_user)):
+    refuse_viewer(user)                         # BOT3-01
     tenant = _tenant(user)
     doc = await tenant.ocr_invoice_intake.find_one({"id": intake_id, "org_id": user["org_id"]})
     if not doc:
@@ -243,6 +246,7 @@ async def approve_intake(
 
 @router.put("/ocr-invoice/{intake_id}/reject")
 async def reject_intake(intake_id: str, data: RejectBody, user: dict = Depends(get_current_user)):
+    refuse_viewer(user)                         # BOT3-01
     tenant = _tenant(user)
     doc = await tenant.ocr_invoice_intake.find_one({"id": intake_id, "org_id": user["org_id"]})
     if not doc:
