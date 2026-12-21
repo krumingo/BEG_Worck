@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Awaitable, Callable, Dict, Iterable, List, Optional
+from urllib.parse import urlencode
 
 from app.services import alarm_rules as ar
 
@@ -85,7 +86,11 @@ async def deliveries(tenant, org_id: str, rule: Dict[str, Any], now: datetime) -
         out.append(finding(
             "%s:%s" % (r.get("trip_id") or r["request_id"], r["project_id"]), "delivery",
             "%s: доставка%s чака приемане от %s" % (name, " %s" % no if no else "", waited(hours)),
-            round(hours, 1), site_id=r["project_id"], site_name=name, link="/portal/delivery"))
+            round(hours, 1), site_id=r["project_id"], site_name=name,
+            # the exact delivery (WP-06): the screen reads trip | request and project
+            link="/portal/delivery?" + urlencode({
+                "trip" if r.get("trip_id") else "request": r.get("trip_id") or r["request_id"],
+                "project": r["project_id"]})))
     return out
 
 

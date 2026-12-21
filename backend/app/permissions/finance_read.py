@@ -400,6 +400,7 @@ FINANCE_READS: List[FinanceRead] = [
     # === RC90 WP-16 FINANCE_READS BEGIN ===
     _E("PUT", "/api/alarms/{event_id}/ignore", MONEY_VALUES_READ, R20_5M, CANON_B + "; FG-111"),
     _E("PUT", "/api/alarms/{event_id}/reopen", MONEY_VALUES_READ, R20_5M, CANON_B + "; FG-111"),
+    _E("PUT", "/api/alarms/{event_id}/assignee", MONEY_VALUES_READ, R20_5M, CANON_B + "; FG-111"),
     # === RC90 WP-16 FINANCE_READS END ===
 ]
 

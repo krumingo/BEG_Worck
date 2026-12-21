@@ -43,6 +43,8 @@ async def build_morning_briefing(org_id: str, date: str = None, *,
     # the shape of an alarm (type, rule_id, context) stays, so the SEC-02 text rules apply
     top_alarms = [scope.view(e) if scope else {k: v for k, v in e.items() if k != "recipient_ids"}
                   for e in rows[:5]]
+    from app.services.alarm_owner import is_overdue
+    overdue = sum(1 for e in rows if is_overdue(e, now))
     site_critical_count = {}
     for e in rows:
         if e.get("site_id") and ar.rank(e.get("severity")) >= ar.rank("critical"):
@@ -197,7 +199,7 @@ async def build_morning_briefing(org_id: str, date: str = None, *,
         "summary": summary,
         "top_alarms": top_alarms,
         "open_alarms": {"open_count": len(rows), "new_count": sum(1 for e in rows if e["status"] == ar.ACTIVE),
-                        "by_level": by_level, "items": top_alarms},
+                        "overdue_count": overdue, "by_level": by_level, "items": top_alarms},
         "top_risks": top_risks,
         "payments": [{k: v for k, v in p.items() if k != "_id"} for p in payments],
         "missing_reports": missing,

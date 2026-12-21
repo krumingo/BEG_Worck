@@ -6,8 +6,10 @@ RC90 WP-16 — who sees which alarm and who may act on it (FLOW-026, FLOW-002, �
   addressed to them;
 * Worker, Driver and any other role — only what they reported or what is addressed to them.
 
-„Видяна“, „решена“ and „игнорирана“ belong to the office and to the SiteManager on his own
-object. Seen is not solved. Nothing is deleted; every step goes to the audit log.
+„Видяна“ and „решена“: the answerable person, the SiteManager on his own object, Owner, Admin.
+„Игнорирана“ and „отвори отново“: Owner, Admin and the SiteManager on his own object, with a
+reason; a blocking alarm cannot be ignored. Another answerable person: Owner and Admin. The
+Accountant sees everything and acts on what is assigned to him. Seen is not solved. Nothing is deleted; every step goes to the audit log.
 """
 from __future__ import annotations
 
@@ -15,6 +17,7 @@ import re
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
+from app.services import alarm_owner as owner
 from app.services import alarm_rules as ar
 
 SITE_ROLES = ("SiteManager", "Technician", "Warehousekeeper", "Viewer")
@@ -22,7 +25,8 @@ MIN_REASON = 3
 #: an amount in a free text; a percent („50% влага“) is not money
 CURRENCY = re.compile(r"\d\s*(eur\b|евро|€|лв|bgn\b|usd\b|\$)|(€|\$)\s*\d", re.I)
 #: internal to the engine, never in an answer
-_PRIVATE = ("direct", "holder_ids", "open_key")
+_PRIVATE = ("direct", "holder_ids", "open_key", "overdue_told_at", "assigned_by")
+CHIEFS = ("Owner", "Admin")
 
 
 def _refuse(status: int, code: str, message: str):
@@ -51,24 +55,32 @@ class Scope:
         uid, either = self.user["id"], []
         if self.user.get("role") in SITE_ROLES and self.sites:
             either = [{"site_id": {"$in": self.sites}}, {"site_ids": {"$in": self.sites}}]
-        return {"$or": either + [{"recipient_ids": uid}, {"reported_by": uid}]}
+        return {"$or": either + [{"recipient_ids": uid}, {"reported_by": uid}, {"assignee_id": uid}]}
 
     def on_site(self, ev: Dict[str, Any]) -> bool:
         return self.whole or bool(set(self.sites) & {ev.get("site_id"), *(ev.get("site_ids") or [])})
 
+    def may_ignore(self, ev: Dict[str, Any]) -> bool:
+        role = self.user.get("role")
+        return role in CHIEFS or (role == "SiteManager" and self.on_site(ev))
+
     def may_act(self, ev: Dict[str, Any]) -> bool:
-        return self.whole or (self.user.get("role") == "SiteManager" and self.on_site(ev))
+        return self.may_ignore(ev) or ev.get("assignee_id") == self.user["id"]
 
     def view(self, ev: Dict[str, Any]) -> Dict[str, Any]:
         out = {k: v for k, v in ev.items() if k not in _PRIVATE and k != "_id"}
         out["severity"] = ar.level(out.get("severity"))
-        out["can_act"] = self.may_act(ev)
+        out["can_act"], out["can_reopen"] = self.may_act(ev), self.may_ignore(ev)
+        out["can_ignore"] = self.may_ignore(ev) and out["severity"] != "blocking"
+        out["can_assign"] = self.user.get("role") in CHIEFS
+        out["overdue"] = owner.is_overdue(ev)
         mine = ev.get("reported_by") == self.user["id"]
+        answers = ev.get("assignee_id") == self.user["id"]
         if not self.whole:
             out.pop("recipient_ids", None)
             if not mine:                              # no names of other people's objects
                 out["site_ids"] = [s for s in out.get("site_ids") or [] if s in self.sites]
-                if out.get("site_id") and out["site_id"] not in self.sites:
+                if out.get("site_id") and out["site_id"] not in self.sites and not answers:
                     out["site_id"] = out["site_name"] = None
             for key in ("note", "resolve_notes", "ignore_reason"):
                 if self.user.get("role") not in ar.FINANCE_ROLES and not (mine and key == "note") \
@@ -112,8 +124,14 @@ async def take_step(tenant, scope: Scope, event_id: str, step: str, reason: Opti
     ev = await tenant.alarm_events.find_one({"id": event_id, **band, **scope.filter}, {"_id": 0})
     if not ev:
         raise _refuse(404, "ALARM_NOT_FOUND", "Няма такава аларма.")
-    if not scope.may_act(ev):
-        raise _refuse(403, "ALARM_ACTION_FORBIDDEN", "Само управителят или офисът приключва аларма.")
+    chiefs_only = step in ("ignore", "reopen")
+    if not (scope.may_ignore(ev) if chiefs_only else scope.may_act(ev)):
+        raise _refuse(403, "ALARM_ACTION_FORBIDDEN",
+                      "Само ръководителят на обекта, Админ или Собственик може това." if chiefs_only else
+                      "Само отговорникът, ръководителят на обекта, Админ или Собственик приключва аларма.")
+    if step == "ignore" and ar.level(ev.get("severity")) == "blocking":
+        raise _refuse(409, "ALARM_BLOCKING",
+                      "Блокираща аларма не се игнорира. Затваря се, когато причината изчезне.")
     if step == "ignore":
         reason = clean_reason(reason, "игнорираш")
     elif step == "reopen":
@@ -138,14 +156,18 @@ async def take_step(tenant, scope: Scope, event_id: str, step: str, reason: Opti
         upd.update(ignored_by=user["id"], ignored_at=now, ignore_reason=reason)
     else:
         upd.update(reopened_by=user["id"], reopened_at=now, reopen_reason=reason, resolved_by=None,
-                   resolved_at=None, acknowledged_by=None, acknowledged_at=None)
+                   resolved_at=None, acknowledged_by=None, acknowledged_at=None, overdue_told_at=None)
+        rule = await owner.rule_for(tenant, ev)
+        upd["due_at"] = owner.due_from(rule, ev.get("severity"), datetime.fromisoformat(now))
+        if not await owner.person(tenant, ev.get("assignee_id")):
+            upd.update({**await owner.pick(tenant, rule, ev), "assigned_at": now})
         if ev.get("type") != ar.FIELD_PROBLEM:
             upd["open_key"] = open_key(ev["rule_id"], (ev.get("context") or {}).get("entity_id"))
 
     async def work(session):
         kw = {"session": session} if session is not None else {}
         res = await tenant.alarm_events.update_one(
-            {"id": event_id, "status": ev["status"]},
+            {"id": event_id, "status": ev["status"], "severity": ev.get("severity")},
             {"$set": upd, **({"$unset": unset} if unset else {})}, **kw)
         if not res.matched_count:
             raise _refuse(409, "ALARM_CHANGED", "Алармата беше променена от друг. Обнови екрана.")
@@ -162,6 +184,54 @@ async def take_step(tenant, scope: Scope, event_id: str, step: str, reason: Opti
         raise _refuse(409, "ALARM_OPEN", "За същата причина вече има отворена аларма.") from None
     if ev.get("reported_by") and ev["reported_by"] != user["id"] and step in ("resolve", "ignore"):
         await _tell_reporter(tenant, done, step, now)
+    return done
+
+
+async def assign(tenant, scope: Scope, event_id: str, user_id: Any, band: Dict[str, Any]) -> Dict[str, Any]:
+    """Another answerable person (Owner, Admin), with its AuditEvent. A term that is already set stays."""
+    from app.db import db
+    from app.services import auth_tx, project_lifecycle
+    from app.services.alarm_engine import recipients
+    user = scope.user
+    if user.get("role") not in CHIEFS:
+        raise _refuse(403, "ALARM_ASSIGN_FORBIDDEN", "Само Собственик и Админ сменят отговорника.")
+    ev = await tenant.alarm_events.find_one({"id": event_id, **band, **scope.filter}, {"_id": 0})
+    if not ev:
+        raise _refuse(404, "ALARM_NOT_FOUND", "Няма такава аларма.")
+    if ev["status"] not in ar.OPEN_STATUSES:
+        raise _refuse(409, "ALARM_ALREADY_CLOSED", "Алармата вече е приключена.")
+    who = await owner.person(tenant, user_id)
+    if not who:
+        raise _refuse(422, "ALARM_ASSIGNEE_UNKNOWN", "Избери активен човек от фирмата.")
+    if owner.is_money(ev.get("type")) and who.get("role") not in ar.FINANCE_ROLES:
+        raise _refuse(422, "ALARM_ASSIGNEE_MONEY", "Аларма със суми се възлага само на офиса.")
+    if ev.get("assignee_id") == who["id"]:
+        return ev
+    from app.services.labor_report_service import actor_name
+    now = datetime.now(timezone.utc).isoformat()
+    upd = {"assignee_id": who["id"], "assignee_name": actor_name(who), "assigned_by": user["id"],
+           "assigned_at": now}
+    rule = await owner.rule_for(tenant, ev)
+    if not ev.get("due_at"):               # an alarm from before fix-16: the term starts now
+        upd.update({"due_at": owner.due_from(rule, ev.get("severity"), datetime.fromisoformat(now)),
+                    "overdue_told_at": None})
+    upd["recipient_ids"] = await recipients(tenant, rule, {**ev, **upd})
+
+    async def work(session):
+        kw = {"session": session} if session is not None else {}
+        res = await tenant.alarm_events.update_one(
+            {"id": event_id, "status": ev["status"], "assignee_id": ev.get("assignee_id")}, {"$set": upd}, **kw)
+        if not res.matched_count:
+            raise _refuse(409, "ALARM_CHANGED", "Алармата беше променена от друг. Обнови екрана.")
+        await project_lifecycle.audit(
+            session, user, action="alarm.assigned", entity_type="alarm_event", entity_id=event_id, reason=None,
+            diff={"before": {"assignee_id": ev.get("assignee_id")}, "after": {"assignee_id": who["id"]},
+                  "type": ev.get("type"), "site_id": ev.get("site_id")}, key=None, source_flow="FLOW-026")
+        return await tenant.alarm_events.find_one({"id": event_id}, {"_id": 0}, **kw)
+
+    done = await auth_tx.run_in_transaction(db, work)
+    if who["id"] != user["id"]:
+        await owner.tell_assigned(tenant, done)
     return done
 
 

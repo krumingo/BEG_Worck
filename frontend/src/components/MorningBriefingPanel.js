@@ -6,6 +6,7 @@ import { money } from "@/lib/i18nUtils";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 import API from "@/lib/api";
+import { OverdueBadge } from "@/components/alarms/AlarmCard";
 import { useAuth } from "@/contexts/AuthContext";
 import { alarmScreen, LEVEL_LOOK, levelOf, LEVELS } from "@/lib/alarms";
 import { Badge } from "@/components/ui/badge";
@@ -50,6 +51,7 @@ export default function MorningBriefingPanel() {
         </div>
         {alarms.open_count > 0 && (
           <div className="flex flex-wrap justify-end gap-1.5" data-testid="briefing-levels">
+            {alarms.overdue_count > 0 && <span className="rounded-full bg-red-600 px-2 py-0.5 text-xs font-semibold text-white" data-testid="briefing-overdue">{t("wp16.onlyOverdue", { n: alarms.overdue_count })}</span>}
             {LEVELS.filter((l) => alarms.by_level?.[l] > 0).map((l) => (
               <span key={l} className={`rounded-full border px-2 py-0.5 text-xs font-semibold ${LEVEL_LOOK[l].box} ${LEVEL_LOOK[l].color}`}>{alarms.by_level[l]} {t(`wp16.level.${l}`)}</span>
             ))}
@@ -76,7 +78,8 @@ export default function MorningBriefingPanel() {
                   <button key={a.id} type="button" onClick={() => navigate(alarmScreen(user?.role, a.id))} data-testid={`briefing-alarm-${a.id}`}
                     className={`flex w-full items-start gap-2 rounded-lg border p-2.5 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-ring ${box}`}>
                     <Icon className={`mt-0.5 h-4 w-4 shrink-0 ${color}`} aria-hidden />
-                    <span className="line-clamp-2 text-sm text-foreground">{a.message}</span>
+                    <span className="line-clamp-2 min-w-0 flex-1 text-sm text-foreground">{a.message}</span>
+                    {a.overdue && <OverdueBadge id={a.id} />}
                   </button>
                 );
               })}

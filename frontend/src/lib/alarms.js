@@ -40,7 +40,10 @@ export function notificationTarget(n, role) {
   const type = String((n && n.type) || "");
   const data = (n && n.data) || {};
   const office = OFFICE_SCREEN_ROLES.includes(role);
-  if (type === "delivery_to_accept") return "/portal/delivery";
+  if (type === "delivery_to_accept") {                                 // WP-06: opens this very delivery
+    const q = [["trip", data.trip_id], ["project", data.project_id]].filter(([, v]) => v);
+    return `/portal/delivery${data.trip_id ? `?${q.map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&")}` : ""}`;
+  }
   if (inside(data.link)) return data.link;
   if (type === "alarm" || type === "alarm_answer") return alarmScreen(role, data.alarm_id);
   if (type.startsWith("material_")) return "/material-matching";       // FIX-WH-02 (Р126)

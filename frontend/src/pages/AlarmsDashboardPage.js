@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { Bell, Loader2, RefreshCcw, SlidersHorizontal } from "lucide-react";
+import { Bell, Clock, Loader2, RefreshCcw, SlidersHorizontal, UserCheck } from "lucide-react";
 import API from "@/lib/api";
 import { useAuth } from "@/contexts/AuthContext";
 import { canReadFinance } from "@/lib/financeAccess";
@@ -35,6 +35,7 @@ export default function AlarmsDashboardPage() {
   const [message, setMessage] = useState("");
   const [severity, setSeverity] = useState("");
   const [status, setStatus] = useState("open");
+  const [only, setOnly] = useState("");                // "" | "overdue" | "me"
   const [size, setSize] = useState(PAGE);
   const [evaluating, setEvaluating] = useState(false);
   const turn = useRef(0);
@@ -46,7 +47,8 @@ export default function AlarmsDashboardPage() {
     setError("");
     try {
       const [list, count] = await Promise.all([
-        API.get("/alarms", { params: { status, page_size: size, ...(severity ? { severity } : {}) } }),
+        API.get("/alarms", { params: { status, page_size: size, ...(severity ? { severity } : {}),
+          ...(only === "overdue" ? { overdue: true } : only === "me" ? { assigned: "me" } : {}) } }),
         API.get("/alarms/count"),
       ]);
       if (turn.current !== mine) return;
@@ -58,7 +60,7 @@ export default function AlarmsDashboardPage() {
     } finally {
       if (turn.current === mine) setLoading(false);
     }
-  }, [severity, status, size, t]);
+  }, [severity, status, only, size, t]);
   useEffect(() => { load(); }, [load]);
 
   useEffect(() => {
@@ -73,7 +75,7 @@ export default function AlarmsDashboardPage() {
   }, [wanted]);
 
   const changed = (alarm, step) => {
-    setMessage(t(`wp16.step.${step}.ok`));
+    setMessage(t(step === "assign" ? "wp16.assign.ok" : `wp16.step.${step}.ok`));
     if (one && one.id === alarm.id) setOne(alarm);
     load();
   };
@@ -132,10 +134,20 @@ export default function AlarmsDashboardPage() {
 
       <div className="flex flex-wrap gap-2" role="group" aria-label={t("common.status")}>
         {STATUSES.map((s) => (
-          <Button key={s || "all"} size="sm" variant={status === s ? "default" : "outline"} aria-pressed={status === s} onClick={() => { setStatus(s); setSize(PAGE); }} data-testid={`status-${s || "all"}`}>
+          <Button key={s || "all"} size="sm" variant={status === s ? "default" : "outline"} aria-pressed={status === s} onClick={() => { setStatus(s); if (only === "overdue" && !["open", "active", "acknowledged"].includes(s)) setOnly(""); setSize(PAGE); }} data-testid={`status-${s || "all"}`}>
             {t(s ? `wp16.filter.${s}` : "common.all")}
           </Button>
         ))}
+      </div>
+      <div className="flex flex-wrap gap-2" role="group" aria-label={t("wp16.only")}>
+        <Button size="sm" variant={only === "overdue" ? "default" : "outline"} aria-pressed={only === "overdue"} data-testid="only-overdue"
+          onClick={() => { setOnly(only === "overdue" ? "" : "overdue"); setStatus("open"); setSize(PAGE); }}>
+          <Clock className={`mr-1 h-4 w-4 ${counts.overdue && only !== "overdue" ? "text-red-600 dark:text-red-400" : ""}`} aria-hidden />{t("wp16.onlyOverdue", { n: counts.overdue || 0 })}
+        </Button>
+        <Button size="sm" variant={only === "me" ? "default" : "outline"} aria-pressed={only === "me"} data-testid="only-me"
+          onClick={() => { setOnly(only === "me" ? "" : "me"); setSize(PAGE); }}>
+          <UserCheck className="mr-1 h-4 w-4" aria-hidden />{t("wp16.onlyMe")}
+        </Button>
       </div>
 
       {message && <p className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-sm" role="status" data-testid="alarms-message">{message}</p>}
@@ -152,7 +164,7 @@ export default function AlarmsDashboardPage() {
       {loading && !items.length ? (
         <div className="flex justify-center py-12"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" aria-hidden /></div>
       ) : !rest.length && !error ? (
-        !one && <p className="rounded-xl border border-dashed border-border py-12 text-center text-sm text-muted-foreground" data-testid="alarms-empty">{t(status === "open" && !severity ? "wp16.empty" : "wp16.emptyFilter")}</p>
+        !one && <p className="rounded-xl border border-dashed border-border py-12 text-center text-sm text-muted-foreground" data-testid="alarms-empty">{t(status === "open" && !severity && !only ? "wp16.empty" : "wp16.emptyFilter")}</p>
       ) : (
         <div className="space-y-3">{rest.map((a) => <AlarmCard key={a.id} alarm={a} onChanged={changed} onOpen={navigate} />)}</div>
       )}

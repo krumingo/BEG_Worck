@@ -14,7 +14,7 @@ import uuid
 
 from app.db import db
 from app.deps.auth import get_current_user
-from app.services import alarm_access, alarm_rules as ar, field_problem
+from app.services import alarm_access, alarm_owner, alarm_rules as ar, field_problem
 from app.services.alarm_engine import evaluate_all_rules
 from app.permissions.money_write import strip_money_for_non_finance  # SEC-02-G (FG-111)
 from app.permissions.money_write import money_values_visible, money_alarm_exclusion, require_finance_read
@@ -48,6 +48,8 @@ class RuleCreate(BaseModel):
     notify_roles: list = []
     cooldown_hours: int = 24
     auto_resolve: bool = False
+    assign_to: Optional[str] = None      # SiteManager (of the object) | Owner | Admin
+    due_hours: Optional[int] = None      # 0 or empty = by the level
 
 
 class RuleUpdate(BaseModel):
@@ -57,6 +59,8 @@ class RuleUpdate(BaseModel):
     notify_roles: Optional[list] = None
     cooldown_hours: Optional[int] = None
     auto_resolve: Optional[bool] = None
+    assign_to: Optional[str] = None
+    due_hours: Optional[int] = None      # 0 = by the level
 
 
 class AcknowledgeRequest(BaseModel):
@@ -65,6 +69,10 @@ class AcknowledgeRequest(BaseModel):
 
 class ReasonRequest(BaseModel):
     reason: Optional[str] = None
+
+
+class AssigneeRequest(BaseModel):
+    user_id: str
 
 
 class ProblemCreate(BaseModel):
@@ -93,9 +101,12 @@ async def list_alarms(
     page: int = 1,
     page_size: int = 50,
     mine: bool = False,
+    overdue: bool = False,
+    assigned: str = "",
     user: dict = Depends(get_current_user),
 ):
-    """``status``: one status, ``open`` (new + seen) or empty for all. ``mine`` = reported by me."""
+    """``status``: one status, ``open`` (new + seen) or empty for all. ``mine`` = reported by me,
+    ``overdue`` = open and past its term, ``assigned`` = ``me`` or ``none`` (nobody answers)."""
     from app.utils.pagination import paginate_query
     tenant = _tenant(user)
     scope = await alarm_access.scope_of(tenant, user)
@@ -106,6 +117,13 @@ async def list_alarms(
         query["status"] = {"$in": list(ar.OPEN_STATUSES)}
     elif status:
         query["status"] = status
+    if overdue:
+        query["due_at"] = {"$type": "string", "$lt": datetime.now(timezone.utc).isoformat()}
+        query["status"] = status if status in ar.OPEN_STATUSES else {"$in": list(ar.OPEN_STATUSES)}
+    if assigned == "me":
+        query["assignee_id"] = user["id"]
+    elif assigned == "none":
+        query["assignee_id"] = None
     if severity:
         query["severity"] = severity
     if type:
@@ -124,9 +142,11 @@ async def alarm_count(request: Request, user: dict = Depends(get_current_user)):
     band = await _band_filter(request, user)   # SEC-02-G (SEC71-04)
     scope = await alarm_access.scope_of(tenant, user)
     rows = await tenant.alarm_events.find(
-        {"org_id": org_id, "status": "active", **band, **scope.filter},
-        {"_id": 0, "severity": 1}).to_list(None)
-    return {**_by_level(rows), "total": len(rows)}
+        {"org_id": org_id, "status": {"$in": list(ar.OPEN_STATUSES)}, **band, **scope.filter},
+        {"_id": 0, "severity": 1, "status": 1, "due_at": 1}).to_list(None)
+    new = [e for e in rows if e["status"] == ar.ACTIVE]
+    # „видяна“ is not „решена“: a seen alarm can still be overdue
+    return {**_by_level(new), "total": len(new), "overdue": sum(1 for e in rows if alarm_owner.is_overdue(e))}
 
 
 @router.get("/alarms/dashboard")
@@ -227,6 +247,17 @@ async def reopen_alarm(event_id: str, data: ReasonRequest, request: Request,
     return await _step(event_id, "reopen", data.reason, request, user)
 
 
+@router.put("/alarms/{event_id}/assignee")
+@strip_money_for_non_finance
+async def assign_alarm(event_id: str, data: AssigneeRequest, request: Request,
+                       user: dict = Depends(get_current_user)):
+    """Another answerable person — Owner and Admin, written to the audit log."""
+    tenant = _tenant(user)
+    scope = await alarm_access.scope_of(tenant, user)
+    return scope.view(await alarm_access.assign(tenant, scope, event_id, data.user_id,
+                                                await _band_filter(request, user)))
+
+
 # ── „⚠️ Проблем“ from the phone ─────────────────────────────────────
 
 @router.get("/field-problems/sites")
@@ -292,13 +323,18 @@ def _bad(code: str, message: str) -> HTTPException:
 
 
 def _check_rule(rtype: str, *, name=None, severity=None, notify_roles=None, condition=None,
-                cooldown_hours=None) -> None:
+                cooldown_hours=None, assign_to=None, due_hours=None) -> None:
     if name is not None and not name.strip():
         raise _bad("ALARM_RULE_NAME", "Напиши име на правилото.")
     if severity is not None and severity not in ar.LEVELS:
         raise _bad("ALARM_RULE_LEVEL", "Непознато ниво на алармата.")
     if cooldown_hours is not None and not 0 <= cooldown_hours <= 24 * 90:
         raise _bad("ALARM_RULE_PAUSE", "Паузата е от 0 до 2160 часа.")
+    if assign_to is not None and ar.assign_to({"type": rtype, "assign_to": assign_to}) != assign_to:
+        raise _bad("ALARM_RULE_ASSIGNEE", "Отговорникът е ръководителят на обекта, Собственик или Админ; "
+                                          "за аларма със суми — Собственик или Админ.")
+    if due_hours is not None and not 0 <= due_hours <= ar.MAX_DUE_HOURS:
+        raise _bad("ALARM_RULE_DUE", "Срокът е до %d часа; 0 значи според нивото." % ar.MAX_DUE_HOURS)
     if notify_roles is not None and [r for r in notify_roles if r not in ar.NOTIFY_ROLES]:
         raise _bad("ALARM_RULE_ROLE", "Непозната роля.")
     if condition is not None and "threshold" in condition:
@@ -342,20 +378,21 @@ async def _save_rule(tenant, user: dict, action: str, rule: dict, changes: dict)
             upsert=True, **kw)
     await _rule_change(user, action, rule["id"], write,
                        before={k: rule.get(k) for k in changes}, after=changes)
-    return await tenant.alarm_rules.find_one({"id": rule["id"]}, {"_id": 0})
+    return ar.full(await tenant.alarm_rules.find_one({"id": rule["id"]}, {"_id": 0}))
 
 
 @router.get("/alarm-rules")
 async def list_rules(request: Request, user: dict = Depends(get_current_user)):
     """The stored rules and the built-in ones nobody has changed yet (nothing is written)."""
     tenant = _tenant(user)
-    items = await ar.list_rules(tenant, user["org_id"])
+    items = [ar.full(r) for r in await ar.list_rules(tenant, user["org_id"])]
     if not await money_values_visible(request, user):
         # SEC-02-G (FG-133): only the known non-money keys of a rule's condition
         from app.permissions.finance_read import safe_alarm_rule
         items = [safe_alarm_rule(r) for r in items]
     return {"items": items, "total": len(items), "levels": list(ar.LEVELS),
-            "roles": list(ar.NOTIFY_ROLES), "limits": ar.LIMITS}
+            "roles": list(ar.NOTIFY_ROLES), "limits": ar.LIMITS,
+            "assign_roles": list(ar.ASSIGN_ROLES), "due_by_level": ar.DUE_HOURS}
 
 
 @router.post("/alarm-rules", status_code=201)
@@ -366,7 +403,8 @@ async def create_rule(data: RuleCreate, user: dict = Depends(get_current_user)):
         # the built-in kinds are there already, once per company
         raise _bad("ALARM_RULE_TYPE", "Този вид правило вече го има — промени него.")
     _check_rule(data.type, name=data.name, severity=data.severity, notify_roles=data.notify_roles,
-                condition=data.condition, cooldown_hours=data.cooldown_hours)
+                condition=data.condition, cooldown_hours=data.cooldown_hours, assign_to=data.assign_to,
+                due_hours=data.due_hours)
     now = datetime.now(timezone.utc).isoformat()
     rule = {
         "id": str(uuid.uuid4()), "org_id": user["org_id"],
@@ -374,6 +412,8 @@ async def create_rule(data: RuleCreate, user: dict = Depends(get_current_user)):
         "condition": data.condition, "severity": data.severity,
         "is_active": True, "notify_roles": data.notify_roles,
         "cooldown_hours": data.cooldown_hours, "auto_resolve": data.auto_resolve,
+        "assign_to": ar.assign_to({"type": data.type, "assign_to": data.assign_to}),
+        "due_hours": data.due_hours or None,
         "created_at": now, "updated_at": now,
     }
 
@@ -390,6 +430,8 @@ async def update_rule(rule_id: str, data: RuleUpdate, user: dict = Depends(get_c
     rule = await _load_rule(tenant, user, rule_id)
     update = {k: v for k, v in data.model_dump().items() if v is not None}
     _check_rule(rule["type"], **{k: v for k, v in update.items() if k != "auto_resolve"})
+    if "due_hours" in update:
+        update["due_hours"] = update["due_hours"] or None
     if "condition" in update and rule["type"] in ar.BUILTIN_TYPES:
         # only the threshold of a built-in rule is a setting; what it measures is fixed
         cond = dict(ar.DEFAULTS[rule["type"]]["condition"])

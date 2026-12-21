@@ -210,7 +210,8 @@ def test_unaccepted_delivery_makes_one_alarm_and_the_acceptance_closes_it(monkey
         assert set(a["recipient_ids"]) == {"owner", "admin", "sm"}         # not sm2 (P2), not the inactive one
         for who in ("owner", "admin", "sm"):
             n = await notes(op, who)
-            assert len(n) == 1 and n[0]["data"]["link"] == "/portal/delivery" and n[0]["is_read"] is False
+            assert len(n) == 1 and n[0]["is_read"] is False
+            assert n[0]["data"]["link"] == "/portal/delivery?trip=trip-1&project=" + P
         for who in ("sm2", "tech", "worker", "driver", "acc", "gone"):
             assert await notes(op, who) == []
 
@@ -247,8 +248,8 @@ def test_the_threshold_and_the_switch_of_a_rule_decide(monkeypatch, backend):
         assert (await evaluate())["new_events"] == 0                       # 25 h < 48 h
         ok(await c.put(url, headers=headers("owner"), json={"condition": {"threshold": 24}}))
         ev = (await evaluate())["events"][0]
-        assert ev["severity"] == "blocking" and set(ev["recipient_ids"]) == {"owner", "tech"}
-        assert (await notes(op, "tech"))[0]["data"]["link"] == "/portal/delivery"
+        assert ev["severity"] == "blocking" and set(ev["recipient_ids"]) == {"owner", "tech", "sm"}   # sm answers
+        assert (await notes(op, "tech"))[0]["data"]["link"].startswith("/portal/delivery?trip=trip-1")
 
         # switched off: nothing new, but the open one still closes when the cause is gone
         assert ok(await c.put(url + "/toggle", headers=headers("owner")))["is_active"] is False
@@ -305,7 +306,7 @@ def test_five_levels_old_records_are_read_without_a_migration(monkeypatch, backe
             await op.alarm_events.insert_one({**old, "id": "new-%d" % i, "severity": sev,
                                               "triggered_at": ago(days=2 + i)})
         assert ok(await c.get("/api/alarms/count", headers=headers("owner"))) == {
-            "info": 2, "warning": 1, "problem": 1, "critical": 1, "blocking": 1, "total": 6}
+            "info": 2, "warning": 1, "problem": 1, "critical": 1, "blocking": 1, "total": 6, "overdue": 0}
         dash = ok(await c.get("/api/alarms/dashboard", headers=headers("owner")))
         assert dash["by_severity"] == {"critical": 1, "warning": 1, "info": 2, "problem": 1, "blocking": 1}
         got = {a["id"]: a["severity"] for a in await alarms(c)}
@@ -455,7 +456,7 @@ def test_over_8_hours_a_day_across_objects_until_reviewed(monkeypatch, backend):
         out = [e for e in (await evaluate())["events"] if e["type"] == "over_8"]
         assert [e["context"]["entity_id"] for e in out] == ["worker:" + day]
         assert out[0]["message"] == "Worker Тест: 10 ч. за %s — над 8 ч., чака проверка" % day
-        assert sorted(out[0]["site_ids"]) == [P, P2] and set(out[0]["recipient_ids"]) == {"owner", "admin"}
+        assert sorted(out[0]["site_ids"]) == [P, P2] and set(out[0]["recipient_ids"]) == {"owner", "admin", "sm"}
         # the manager of one of the two objects sees it without the other object
         a = (await alarms(c, "sm", type="over_8"))[0]
         assert a["site_ids"] == [P] and a["site_name"] in (None, "Обект Едно")
@@ -716,4 +717,228 @@ def test_the_briefing_shows_the_open_alarms_of_the_reader(monkeypatch, backend):
                 assert oa["open_count"] == n == len(oa["items"]) and oa["by_level"]["problem"] == n, (who, oa)
         full = ok(await c.get("/api/morning-briefing", headers=headers("owner")))
         assert full["open_alarms"]["new_count"] == 1 and "2 отворени проблема" in full["headline"]
+    run(monkeypatch, backend, scenario)
+
+
+# ═══════════════════════════════════════════════════ 7. fix-16: who answers and until when
+def hours_to(due, start):
+    return round((datetime.fromisoformat(due) - datetime.fromisoformat(start)).total_seconds() / 3600, 2)
+
+
+async def assign(c, who, aid, uid):
+    return await c.put("/api/alarms/%s/assignee" % aid, headers=headers(who), json={"user_id": uid})
+
+
+async def rule_url(c, rtype):
+    items = ok(await c.get("/api/alarm-rules", headers=headers("owner")))["items"]
+    return "/api/alarm-rules/" + next(r["id"] for r in items if r["type"] == rtype)
+
+
+def test_every_alarm_has_an_answerable_person_and_a_term(monkeypatch, backend):
+    async def scenario(c, op):
+        await op.projects.insert_one({"id": "prj-none", "org_id": ORG, "name": "Без ръководител", "status": "Active"})
+        await op.deliveries.insert_many([trip(), trip("trip-2", P2), trip("trip-3", "prj-none")])
+        await op.asset_items.insert_one({"id": "it-2", "org_id": ORG, "name": "Бус"})
+        await op.asset_units.insert_one({
+            "id": "v-0", "org_id": ORG, "kind": "vehicle", "item_id": "it-2", "is_active": True, "plate": "T0001TT",
+            "km": 109400, "oil": {"last_km": 100000, "interval_km": 10000}})
+        ok(await problem(c), 201)
+        await evaluate()
+        by = {(a["type"], a["site_id"]): a for a in await alarms(c)}
+        assert {k: a["assignee_id"] for k, a in by.items()} == {
+            ("delivery_unaccepted", P): "sm", ("delivery_unaccepted", P2): "sm2",
+            ("delivery_unaccepted", "prj-none"): "owner",                    # no manager → the Owner
+            ("oil", None): "owner", ("field_problem", P): "sm"}
+        a = by[("delivery_unaccepted", P)]
+        assert a["assignee_name"] == "Sm Тест" and a["overdue"] is False
+        assert hours_to(a["due_at"], a["triggered_at"]) == 24                # „проблем“
+        assert hours_to(by[("oil", None)]["due_at"], by[("oil", None)]["triggered_at"]) == 72      # „внимание“
+        # the manager named in the object comes before the first one of the team
+        await op.project_team.insert_one({"id": "pt-x", "org_id": ORG, "project_id": P, "user_id": "sm2",
+                                          "role_in_project": "SiteManager", "active": True})
+        await op.projects.update_one({"id": P}, {"$set": {"default_site_manager_id": "sm2"}})
+        assert ok(await problem(c, text="Още едно"), 201)["assignee_id"] == "sm2"
+    run(monkeypatch, backend, scenario)
+
+
+def test_the_term_by_level_and_the_two_settings_of_a_rule(monkeypatch, backend):
+    async def scenario(c, op):
+        rules = ok(await c.get("/api/alarm-rules", headers=headers("owner")))
+        assert rules["due_by_level"] == {"info": 168, "warning": 72, "problem": 24, "critical": 8, "blocking": 4}
+        assert rules["assign_roles"] == ["SiteManager", "Owner", "Admin"]
+        assert {r["type"]: (r["assign_to"], r["due_hours"]) for r in rules["items"]} == {
+            "delivery_unaccepted": ("SiteManager", None), "report_pending": ("SiteManager", None),
+            "over_8": ("SiteManager", None), "field_problem": ("SiteManager", None),
+            "tool_overdue": ("Owner", None), "oil": ("Owner", None)}
+        url = await rule_url(c, "delivery_unaccepted")
+        for body, code in (({"assign_to": "Worker"}, "ALARM_RULE_ASSIGNEE"), ({"due_hours": -1}, "ALARM_RULE_DUE"),
+                           ({"due_hours": 99999}, "ALARM_RULE_DUE")):
+            refused(await c.put(url, headers=headers("owner"), json=body), 422, code)
+        for who in ("acc", "sm", "tech"):
+            assert (await c.put(url, headers=headers(who), json={"due_hours": 2})).status_code == 403
+        r = ok(await c.put(url, headers=headers("admin"), json={"assign_to": "Admin", "due_hours": 6}))
+        assert (r["assign_to"], r["due_hours"]) == ("Admin", 6)
+        await op.deliveries.insert_one(trip())
+        a = (await evaluate())["events"][0]
+        assert a["assignee_id"] == "admin" and hours_to(a["due_at"], a["triggered_at"]) == 6
+        assert ok(await c.put(url, headers=headers("owner"), json={"due_hours": 0}))["due_hours"] is None
+        # money: only a finance role answers
+        body = {"name": "Бюджет", "type": "budget", "condition": {"metric": "burn_pct", "threshold": 80}}
+        refused(await c.post("/api/alarm-rules", headers=headers("owner"), json={**body, "assign_to": "SiteManager"}),
+                422, "ALARM_RULE_ASSIGNEE")
+        assert ok(await c.post("/api/alarm-rules", headers=headers("owner"), json=body), 201)["assign_to"] == "Owner"
+    run(monkeypatch, backend, scenario)
+
+
+def test_an_overdue_alarm_is_marked_and_the_owner_is_told_once(monkeypatch, backend):
+    async def scenario(c, op):
+        await op.deliveries.insert_one(trip())
+        a = (await evaluate())["events"][0]
+        ok(await step(c, "sm", a["id"], "acknowledge"))                      # seen is not solved
+        assert (await evaluate(now=NOW + timedelta(hours=23)))["overdue_told"] == 0
+        assert (await evaluate(now=NOW + timedelta(hours=25)))["overdue_told"] == 1
+        for h in (26, 50, 90):
+            assert (await evaluate(now=NOW + timedelta(hours=h)))["overdue_told"] == 0
+
+        async def told(who):
+            return [n for n in await notes(op, who) if n["title"].startswith("Просрочена аларма")]
+        n = await told("owner")
+        assert len(n) == 1 and "отговаря Sm Тест" in n[0]["message"]
+        assert n[0]["data"]["link"] == "/alarms?alarm=" + a["id"] and n[0]["data"]["overdue"] is True
+        for who in ("admin", "acc", "sm", "tech", "worker"):
+            assert await told(who) == []
+
+        await op.alarm_events.update_one({"id": a["id"]}, {"$set": {"due_at": ago(hours=1)}})
+        got = (await alarms(c, overdue=True))[0]
+        assert got["id"] == a["id"] and got["overdue"] is True and "overdue_told_at" not in got
+        assert ok(await c.get("/api/alarms/count", headers=headers("owner")))["overdue"] == 1
+        mb = ok(await c.get("/api/morning-briefing", headers=headers("owner")))
+        assert mb["open_alarms"]["overdue_count"] == 1
+        # closed → not overdue any more; opened again → a new term, and a new notice after it
+        assert ok(await step(c, "owner", a["id"], "resolve"))["overdue"] is False
+        assert await alarms(c, overdue=True) == []
+        back = ok(await step(c, "owner", a["id"], "reopen", reason="Не е приета"))
+        assert back["overdue"] is False and back["due_at"] > NOW.isoformat()
+        assert (await evaluate(now=NOW + timedelta(hours=25)))["overdue_told"] == 1
+        assert len(await told("owner")) == 2
+    run(monkeypatch, backend, scenario)
+
+
+def test_an_old_alarm_without_the_two_fields_is_read_and_then_completed(monkeypatch, backend):
+    async def scenario(c, op):
+        await op.deliveries.insert_one(trip())
+        a = (await evaluate())["events"][0]
+        gone = {"assignee_id": "", "assignee_name": "", "assigned_at": "", "assigned_by": "", "due_at": "",
+                "overdue_told_at": ""}
+        await op.alarm_events.update_one({"id": a["id"]}, {"$unset": gone, "$set": {"triggered_at": ago(days=40)}})
+        old = (await alarms(c))[0]
+        assert old["overdue"] is False and not old.get("assignee_id") and not old.get("due_at")
+        assert [x["id"] for x in await alarms(c, assigned="none")] == [a["id"]]
+        ok(await step(c, "sm", a["id"], "acknowledge"))                      # works as before
+        out = await evaluate()
+        assert out["overdue_told"] == 0                                      # not late by its old date
+        now = (await alarms(c))[0]
+        assert now["assignee_id"] == "sm" and now["due_at"] > NOW.isoformat() and now["status"] == "acknowledged"
+        assert len(await notes(op, "sm")) == 1                               # he already knew about it
+        # the manager leaves → the next check gives it to somebody who is here, and tells him
+        await op.users.update_one({"id": "sm"}, {"$set": {"is_active": False}})
+        await op.project_team.insert_one({"id": "pt-y", "org_id": ORG, "project_id": P, "user_id": "sm2",
+                                          "role_in_project": "SiteManager", "active": True})
+        await evaluate()
+        assert (await alarms(c))[0]["assignee_id"] == "sm2"
+        assert [n["title"] for n in await notes(op, "sm2")] == ["Възложена ти е аларма: %s" % a["rule_name"]]
+        await evaluate()
+        assert len(await notes(op, "sm2")) == 1
+    run(monkeypatch, backend, scenario)
+
+
+def test_who_solves_who_ignores_and_a_blocking_one_is_not_ignored(monkeypatch, backend):
+    async def scenario(c, op):
+        await op.deliveries.insert_many([trip(), trip("trip-2", P2)])
+        by = {e["site_id"]: e["id"] for e in (await evaluate())["events"]}
+        a = by[P]
+        # the Accountant sees it, and does nothing with it
+        for what in ("acknowledge", "resolve", "ignore"):
+            refused(await step(c, "acc", a, what, reason="аз"), 403, "ALARM_ACTION_FORBIDDEN")
+        for who in ("sm2", "worker", "driver"):
+            assert (await step(c, who, a, "resolve")).status_code == 404
+        flags = ("can_act", "can_ignore", "can_reopen", "can_assign")
+        for who, want in (("owner", (True,) * 4), ("admin", (True,) * 4), ("sm", (True, True, True, False)),
+                          ("acc", (False,) * 4), ("tech", (False,) * 4)):
+            got = next(x for x in await alarms(c, who) if x["id"] == a)
+            assert tuple(got[f] for f in flags) == want, who
+
+        # the answerable technician solves, but does not ignore
+        ok(await assign(c, "owner", a, "tech"))
+        got = next(x for x in await alarms(c, "tech") if x["id"] == a)
+        assert tuple(got[f] for f in flags) == (True, False, False, False)
+        refused(await step(c, "tech", a, "ignore", reason="няма време"), 403, "ALARM_ACTION_FORBIDDEN")
+        ok(await step(c, "tech", a, "acknowledge"))
+        assert ok(await step(c, "tech", a, "resolve", notes="Приех я"))["resolved_by"] == "tech"
+        refused(await step(c, "tech", a, "reopen", reason="пак"), 403, "ALARM_ACTION_FORBIDDEN")
+
+        # blocking: nobody ignores it, also with a reason; ignored before → open again when it blocks
+        b = by[P2]
+        ok(await step(c, "sm2", b, "ignore", reason="чакаме"))
+        ok(await c.put(await rule_url(c, "delivery_unaccepted"), headers=headers("owner"), json={"severity": "blocking"}))
+        await evaluate(now=NOW + timedelta(hours=30))
+        assert (await op.alarm_events.find_one({"id": b}))["status"] == "active"
+        for who in ("owner", "admin", "sm2"):
+            refused(await step(c, who, b, "ignore", reason="заобикаляме"), 409, "ALARM_BLOCKING")
+            assert next(x for x in await alarms(c, who) if x["id"] == b)["can_ignore"] is False
+        assert await op.audit_events.count_documents({"action": "alarm.ignored", "entity_id": b}) == 1
+        # solved by hand while the cause is there: it is back at once, without the pause
+        ok(await step(c, "owner", b, "resolve"))
+        assert any(e["site_id"] == P2 for e in (await evaluate())["events"])
+    run(monkeypatch, backend, scenario)
+
+
+def test_another_answerable_person_is_chosen_by_the_chiefs_with_an_audit_row(monkeypatch, backend):
+    async def scenario(c, op):
+        await op.deliveries.insert_many([trip(), trip("trip-2", P2)])
+        a = next(e for e in (await evaluate())["events"] if e["site_id"] == P)
+        for who in ("acc", "sm", "tech"):
+            refused(await assign(c, who, a["id"], "worker"), 403, "ALARM_ASSIGN_FORBIDDEN")
+        assert (await assign(c, "b-owner", a["id"], "b-worker")).status_code == 404
+        for uid in ("gone", "b-worker", "nobody", ""):
+            refused(await assign(c, "owner", a["id"], uid), 422, "ALARM_ASSIGNEE_UNKNOWN")
+        assert await alarms(c, "worker") == []
+
+        r = ok(await assign(c, "admin", a["id"], "worker"))
+        assert (r["assignee_id"], r["assignee_name"], r["due_at"]) == ("worker", "Worker Тест", a["due_at"])
+        ok(await assign(c, "admin", a["id"], "worker"))                      # the same person: nothing new
+        rows = await op.audit_events.find({"action": "alarm.assigned"}, {"_id": 0}).to_list(None)
+        assert [(x["actor_id"], x["entity_id"], x["source_flow"]) for x in rows] == [("admin", a["id"], "FLOW-026")]
+        assert "sm" in json.dumps(rows[0], default=str) and "worker" in json.dumps(rows[0], default=str)
+        n = await notes(op, "worker")
+        assert [x["data"]["link"] for x in n] == ["/portal/problem?alarm=" + a["id"]]
+
+        # the field role sees this one only, and solves it
+        assert [x["id"] for x in await alarms(c, "worker")] == [a["id"]] == \
+            [x["id"] for x in await alarms(c, "worker", assigned="me")]
+        await evaluate()                                                     # the choice by hand stays
+        assert (await alarms(c, "worker"))[0]["assignee_id"] == "worker"
+        ok(await assign(c, "owner", a["id"], "driver"))
+        assert await alarms(c, "worker") == [] and len(await alarms(c, "driver")) == 1
+        ok(await step(c, "driver", a["id"], "resolve"))
+        refused(await assign(c, "owner", a["id"], "tech"), 409, "ALARM_ALREADY_CLOSED")
+    run(monkeypatch, backend, scenario)
+
+
+def test_an_assigned_alarm_shows_no_amount_to_a_field_role(monkeypatch, backend):
+    async def scenario(c, op):
+        a = ok(await problem(c, "tech", text="Щета за 300 лв"), 201)
+        ok(await assign(c, "owner", a["id"], "worker"))
+        got = await alarms(c, "worker")
+        assert len(got) == 1 and "300" not in json.dumps(got, ensure_ascii=False)
+        assert "300" not in json.dumps(await notes(op, "worker"), ensure_ascii=False)
+        # a money alarm is not given to a field role at all
+        await op.alarm_events.insert_one({"id": "m1", "org_id": ORG, "rule_id": "x", "type": "budget",
+                                          "severity": "warning", "status": "active", "message": "бюджет 90%",
+                                          "triggered_at": ago(hours=1), "context": {"entity_id": P}, "site_id": P})
+        for uid in ("sm", "worker"):
+            refused(await assign(c, "owner", "m1", uid), 422, "ALARM_ASSIGNEE_MONEY")
+        r = ok(await assign(c, "owner", "m1", "acc"))
+        assert r["assignee_id"] == "acc" and r["due_at"]                     # an old one gets its term now
+        assert ok(await step(c, "acc", "m1", "resolve"))["status"] == "resolved"
     run(monkeypatch, backend, scenario)
