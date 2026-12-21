@@ -16,7 +16,8 @@ export function NewReceiptPage() {
 }
 export function MyReceiptsPage() {
   const navigate = useNavigate();
-  return <MyReceipts onNew={() => navigate(NEW)} onMoney={() => navigate("/portal/money")} />;
+  const id = useSearchParams()[0].get("id");
+  return <MyReceipts key={id || "all"} openId={id} onNew={() => navigate(NEW)} onMoney={() => navigate("/portal/money")} />;
 }
 export function AccountableMoneyPage() {
   const navigate = useNavigate();

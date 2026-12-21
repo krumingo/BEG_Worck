@@ -16,7 +16,12 @@ const mockPut = jest.fn();
 const mockDelete = jest.fn();
 jest.mock("@/lib/api", () => ({ __esModule: true, default: {
   get: (...a) => mockGet(...a), post: (...a) => mockPost(...a), put: (...a) => mockPut(...a), delete: (...a) => mockDelete(...a) } }));
-jest.mock("react-router-dom", () => ({ Link: ({ to, children, ...p }) => <a href={to} {...p}>{children}</a> }), { virtual: true });
+let mockQuery = "";
+jest.mock("react-router-dom", () => {
+  const { useState } = jest.requireActual("react");
+  return { Link: ({ to, children, ...p }) => <a href={to} {...p}>{children}</a>,
+    useSearchParams: () => { const [q, set] = useState(new URLSearchParams(mockQuery)); return [q, (next) => set(new URLSearchParams(next))]; } };
+}, { virtual: true });
 let mockUser = { id: "o", role: "Owner" };
 const mockOrg = { name: "Фирма Тест" };
 jest.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ user: mockUser, org: mockOrg, refreshOrg: jest.fn() }) }));
@@ -61,6 +66,7 @@ beforeEach(() => {
   mockPut.mockResolvedValue({ data: {} });
   mockDelete.mockResolvedValue({ data: {} });
   mockUser = { id: "o", role: "Owner" };
+  mockQuery = "";
 });
 
 test("approves through the record's own route, once for a double click", async () => {
@@ -247,6 +253,77 @@ test("an asset intake is refused only with a reason", async () => {
   fireEvent.change(screen.getByTestId("intake-reason"), { target: { value: "вече е в склада" } });
   fireEvent.click(screen.getByTestId("intake-reason-send"));
   await waitFor(() => expect(mockPost).toHaveBeenCalledWith("/assets/intake/i1/reject", { reason: "вече е в склада" }));
+});
+
+const past = (id, extra = {}) => row("material_request", id, { can_approve: false, can_reject: false, approve: null, reject: null,
+  outcome: "rejected", decided_by_name: "Б Решаващ", decided_at: "2026-12-19T09:30:00Z", decision_reason: "има в склада", ...extra });
+const history = (items, extra = {}) => answer(items, { counts: { mine: 0, all: 0, approved: 0 }, waiting: [], page: 1, has_more: false,
+  all_kinds: ["payment", "material_request"], ...extra });
+
+test("„Моите заявки“: what still waits, then the answer — who, when and why", async () => {
+  render(<ApprovalsPage />);
+  await screen.findByTestId("approval-payment:p1");
+  mockGet.mockResolvedValue(history([past("m1"), past("m2", { decision_reason: null }), { ...PAY, key: "payment:p2", can_approve: false, can_reject: false,
+    outcome: "approved", execution: "waiting", decided_by_name: "Б Решаващ", decided_at: "2026-12-19T09:30:00Z" }],
+  { waiting: [{ ...PAY, can_approve: false, withdraw: true }] }));
+  fireEvent.click(screen.getByTestId("tab-requests"));
+  const refused = await screen.findByTestId("approval-material_request:m1");
+  expect(refused).toHaveTextContent("Отказано");
+  expect(refused).toHaveTextContent(/Б Решаващ, .*2026/);
+  expect(refused).toHaveTextContent("Причина: има в склада");
+  expect(screen.getByTestId("approval-material_request:m2")).toHaveTextContent(bg.wp14.noReason);
+  // „Одобрено ≠ Изпълнено“ stays visible here too
+  expect(screen.getByTestId("approval-payment:p2")).toHaveTextContent("Одобрено" + "още не е изпълнено");
+  expect(screen.getByTestId("waiting-list")).toHaveTextContent("Още чакат (1)");
+  expect(screen.getAllByTestId("reject")).toHaveLength(1);
+  expect(screen.getByTestId("reject")).toHaveTextContent("Оттегли");
+  const [, { params }] = mockGet.mock.calls.at(-1);
+  expect(params).toEqual({ tab: "requests", date_from: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) });
+});
+
+test("„Решени“: by kind, period and page; a new filter starts from the first page", async () => {
+  mockQuery = "tab=decided";
+  mockGet.mockResolvedValue(history([past("m1")], { has_more: true }));
+  render(<ApprovalsPage />);
+  await screen.findByTestId("approval-material_request:m1");
+  const last = () => mockGet.mock.calls.at(-1)[1].params;
+  expect(screen.getByTestId("page-prev")).toBeDisabled();
+  fireEvent.click(screen.getByTestId("page-next"));
+  await waitFor(() => expect(last()).toMatchObject({ tab: "decided", page: 2 }));
+  await screen.findByTestId("approval-material_request:m1");
+  fireEvent.change(screen.getByTestId("history-kind"), { target: { value: "payment" } });
+  await waitFor(() => expect(last()).toMatchObject({ kind: "payment" }));
+  expect(last().page).toBeUndefined();
+  fireEvent.change(screen.getByTestId("history-from"), { target: { value: "2026-11-01" } });
+  fireEvent.change(screen.getByTestId("history-to"), { target: { value: "2026-11-30" } });
+  await waitFor(() => expect(last()).toEqual({ tab: "decided", kind: "payment", date_from: "2026-11-01", date_to: "2026-11-30" }));
+  mockGet.mockResolvedValue(history([]));
+  fireEvent.change(screen.getByTestId("history-from"), { target: { value: "" } });
+  expect(await screen.findByText(bg.wp14.empty.decided)).toBeInTheDocument();
+  expect(screen.queryByTestId("pager")).toBeNull();
+});
+
+test("the address of a notice opens that one record, without the period", async () => {
+  mockQuery = "tab=requests&record=material_request:m1";
+  mockGet.mockResolvedValue(history([past("m1")]));
+  render(<ApprovalsPage />);
+  expect(await screen.findByTestId("decision-reason")).toHaveTextContent("има в склада");
+  expect(mockGet).toHaveBeenLastCalledWith("/approvals", { params: { tab: "requests", record: "material_request:m1" } });
+  expect(screen.queryByTestId("history-filters")).toBeNull();
+  fireEvent.click(screen.getByTestId("show-all"));
+  await waitFor(() => expect(mockGet.mock.calls.at(-1)[1].params.record).toBeUndefined());
+  expect(await screen.findByTestId("history-filters")).toBeInTheDocument();
+});
+
+test("a record that is not mine is not an empty period; an unknown tab is „Чака мен“", async () => {
+  mockQuery = "tab=requests&record=report:x";
+  mockGet.mockResolvedValue(history([]));
+  const { unmount } = render(<ApprovalsPage />);
+  expect(await screen.findByTestId("approvals-empty")).toHaveTextContent(bg.wp14.empty.record);
+  unmount();
+  mockQuery = "tab=nope&record=report:x";
+  render(<ApprovalsPage />);
+  await waitFor(() => expect(mockGet).toHaveBeenLastCalledWith("/approvals", { params: { tab: "mine" } }));
 });
 
 test("the two languages have the same keys", () => {

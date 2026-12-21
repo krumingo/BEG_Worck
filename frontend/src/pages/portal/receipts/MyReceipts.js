@@ -77,12 +77,13 @@ export function ReceiptDetail({ receiptId, projects, onBack, onEdit }) {
   );
 }
 
-export default function MyReceipts({ onNew, onMoney }) {
+/** openId (RC90 fix-14): the receipt a notice points to — /portal/receipts?id= */
+export default function MyReceipts({ onNew, onMoney, openId }) {
   const t = useText();
   const [rows, setRows] = useState(null);
   const [failed, setFailed] = useState(false);
   const [projects, setProjects] = useState([]);
-  const [open, setOpen] = useState(null);           // {id, edit}
+  const [open, setOpen] = useState(openId ? { id: openId, edit: false } : null);   // {id, edit}
   const [all, setAll] = useState(false);
 
   const load = useCallback(() => {

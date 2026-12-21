@@ -7,6 +7,8 @@ projection, never a second source of truth), §8; decisions Р104 / Р118 / Р11
 Р182 / Р198; MASTER_PLAN_90 WP-14.
 
   GET /approvals?tab=mine|all|approved&kind=   the waiting records of every queue the caller may see
+  GET /approvals?tab=requests|decided&kind=&date_from=&date_to=&page=&record=
+                                               fix-14: „Моите заявки“ / „Решени“ (approvals_history)
   GET /approvals/count                         how many wait for the caller (menu badge)
 
 Nothing is written here and there is no new collection. Every row names the EXISTING route that
@@ -28,16 +30,18 @@ ready; an approval is used once and the key is derived from it, so a double clic
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Iterable, List, Optional, Set
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 from app.db import db
 from app.deps.auth import get_current_user
 from app.deps.modules import check_module_access_for_org
 from app.permissions.money_write import money_values_visible
+from app.services import approvals_history as history
 from app.services import labor_quantity_service as quantities
 from app.services import labor_report_service as labor
 from app.services import payment_core, rate_history
 from app.services import receipts as rc
+from app.services.audit_view import _no_amount_text
 from app.services.deliveries.constants import DECIDER_ROLES, LEGACY_WAIT, WAIT
 from app.tenancy import project_team
 from app.tenancy.data_access import TenantData
@@ -54,6 +58,9 @@ QUANTITY, REQUEST, ASSET, MASTER = "quantity", "material_request", "asset_intake
 KINDS = (PAYMENT, REVERSAL, TRANCHE_REVERSAL, RATE, RECEIPT, REPORT, LATE, QUANTITY, REQUEST,
          ASSET, MASTER)
 TABS = ("mine", "all", "approved")
+#: fix-14 (FLOW-034 §2): read from the decided records, by period and page
+HISTORY_TABS = ("requests", "decided")
+PAGE, MAX_PAGE = 25, 40
 
 #: at most this many rows are read per queue (``truncated`` tells the screen)
 CAP = 300
@@ -153,6 +160,7 @@ class _Viewer:
         self.money = False
         self.projects: Optional[Set[str]] = None       # None = the whole firm
         self.truncated = False
+        self.mine_only = False                         # fix-14 „Моите заявки“: what I asked for, any project
         self._modules: Dict[str, bool] = {}
 
     async def load(self) -> "_Viewer":
@@ -175,7 +183,10 @@ class _Viewer:
 
     @property
     def scope(self) -> dict:
-        return {} if self.projects is None else {"project_id": {"$in": sorted(self.projects)}}
+        return {} if self.projects is None or self.mine_only else {"project_id": {"$in": sorted(self.projects)}}
+
+    def own(self, *fields: str) -> dict:
+        return {"$or": [{f: self.id} for f in fields]} if self.mine_only else {}
 
     async def read(self, cursor) -> List[dict]:
         rows = await cursor.to_list(CAP + 1)
@@ -196,7 +207,8 @@ async def _payments(v: _Viewer, status: str) -> List[dict]:
     """Р118 / Р119: every payment and reversal above the firm's limit (Payment Core)."""
     if not v.money or not await v.has("M5"):
         return []
-    rows = await v.read(v.tenant.payment_approvals.find({"status": status}, {"_id": 0}).sort("requested_at", 1))
+    rows = await v.read(v.tenant.payment_approvals.find(
+        {"status": status, **v.own("requested_by")}, {"_id": 0}).sort("requested_at", 1))
     out = []
     for a in rows:
         s, own = a.get("subject") or {}, a.get("requested_by") == v.id
@@ -242,6 +254,8 @@ async def _tranche_reversals(v: _Viewer) -> List[dict]:
             if req.get("status") not in waiting:
                 continue
             own = req.get("requested_by") == v.id
+            if v.mine_only and not own:
+                continue
             path, body = "/contract-payments/%s/tranches/%d" % (d["id"], i), {"request_id": req["id"]}
             out.append(_row(
                 TRANCHE_REVERSAL, req["id"], title=d.get("worker_name"), project_id=d.get("site_id"),
@@ -268,6 +282,8 @@ async def _rates(v: _Viewer) -> List[dict]:
         if not h:
             continue
         own = h.get("requested_by") == v.id
+        if v.mine_only and not own:
+            continue
         path = "/employees/%s/rate-changes/%s" % (p["user_id"], h["id"])
         out.append(_row(
             RATE, h["id"], requested_by=h.get("requested_by"), requested_at=h.get("requested_at"),
@@ -280,18 +296,19 @@ async def _rates(v: _Viewer) -> List[dict]:
 
 
 async def _receipts(v: _Viewer, light: bool) -> List[dict]:
-    if not v.money:
+    office = v.role in FINANCE_ROLES
+    if not v.money and (office or not v.mine_only):
         return []
     docs = await v.read(v.tenant.ocr_invoice_intake.find(
-        {"flow": rc.FLOW, "status": rc.STATUS_SUBMITTED}, {"_id": 0}).sort("submitted_at", 1))
+        {"flow": rc.FLOW, "status": rc.STATUS_SUBMITTED, **v.own("buyer_user_id")}, {"_id": 0}).sort("submitted_at", 1))
     out = []
     for d in docs:
-        mine = d.get("buyer_user_id") != v.id or v.role == "Owner"     # Р198: the one exception
+        mine = office and (d.get("buyer_user_id") != v.id or v.role == "Owner")     # Р198: the one exception
         path = "/receipts/%s" % d["id"]
         row = _row(
             RECEIPT, d["id"], title=d.get("supplier_name"), requested_by=d.get("buyer_user_id"),
             requested_at=d.get("submitted_at") or d.get("created_at"), amount=rc.receipt_total(d),
-            currency=d.get("currency") or "EUR", link="/finance/receipts?id=%s" % d["id"],
+            currency=d.get("currency") or "EUR", link=("/finance/receipts?id=%s" if office else "/portal/receipts?id=%s") % d["id"],
             details={"receipt_no": d.get("receipt_no"), "paid_with": d.get("paid_with"),
                      "lines": len(d.get("lines") or [])},
             can_approve=mine, can_reject=mine, blocked=None if mine else _SELF_WORK,
@@ -325,7 +342,7 @@ def _report_facts(d: dict) -> Dict[str, Any]:
 
 def _report_row(v: _Viewer, d: dict, kind: str) -> Optional[dict]:
     f, late = _report_facts(d), kind == LATE
-    if v.projects is not None and (not f["projects"] or not set(f["projects"]) <= v.projects):
+    if v.projects is not None and not v.mine_only and (not f["projects"] or not set(f["projects"]) <= v.projects):
         return None
     pid = f["projects"][0] if f["projects"] else None
     own = labor.is_self_approval(d, v.user)
@@ -356,15 +373,17 @@ async def _reports(v: _Viewer) -> List[dict]:
         return []
     sent = {"$or": [{"status": {"$in": ["Submitted", "SUBMITTED"]}}, {"approval_status": "SUBMITTED"}]}
     clauses: List[dict] = [sent]
-    if v.projects is not None:
+    mine = [v.own("submitted_by", "filed_by", "created_by", "worker_id", "employee_id")] if v.mine_only else []
+    clauses += mine
+    if v.projects is not None and not v.mine_only:
         pids = {"$in": sorted(v.projects)}
         clauses.append({"$or": [{"project_id": pids}, {"day_entries.project_id": pids}]})
     reports = v.tenant.employee_daily_reports
     out = [_report_row(v, d, REPORT) for d in await v.read(
         reports.find({"org_id": v.org_id, "$and": clauses}, {"_id": 0}).sort("date", 1))]
-    if v.role in labor.LATE_CONFIRM_ROLES:
+    if v.role in labor.LATE_CONFIRM_ROLES or v.mine_only:
         out += [_report_row(v, d, LATE) for d in await v.read(
-            reports.find({"org_id": v.org_id, "status": labor.LATE_STATUS}, {"_id": 0}).sort("date", 1))]
+            reports.find({"$and": [{"org_id": v.org_id, "status": labor.LATE_STATUS}, *mine]}, {"_id": 0}).sort("date", 1))]
     return [r for r in out if r]
 
 
@@ -373,7 +392,8 @@ async def _quantities(v: _Viewer) -> List[dict]:
     if not await v.has("M4"):
         return []
     recs = await v.read(v.tenant.labor_quantity_approvals.find(
-        {"org_id": v.org_id, "status": quantities.PENDING, **v.scope}, {"_id": 0}).sort("entered_at", 1))
+        {"org_id": v.org_id, "status": quantities.PENDING, **v.scope,
+         **v.own("entered_by", "worker_id")}, {"_id": 0}).sort("entered_at", 1))
     lines = {d["id"]: d for d in await v.tenant.employee_daily_reports.find(
         {"id": {"$in": [r.get("report_id") for r in recs]}}, {"_id": 0}).to_list(CAP)} if recs else {}
     out = []
@@ -402,7 +422,7 @@ async def _requests(v: _Viewer) -> List[dict]:
     if not await v.has("M2"):
         return []
     rows = await v.read(v.tenant.material_requests.find(
-        {"status": {"$in": [WAIT, LEGACY_WAIT]}, **v.scope}, {"_id": 0}).sort("created_at", 1))
+        {"status": {"$in": [WAIT, LEGACY_WAIT]}, **v.scope, **v.own("requested_by", "created_by")}, {"_id": 0}).sort("created_at", 1))
     decides = v.role in DECIDER_ROLES
     out = []
     for r in rows:
@@ -421,10 +441,11 @@ async def _requests(v: _Viewer) -> List[dict]:
 
 
 async def _assets(v: _Viewer) -> List[dict]:
-    if v.role not in OWNER_ADMIN:                      # GET /assets/intake/pending: require_admin
+    decides = v.role in OWNER_ADMIN                    # GET /assets/intake/pending: require_admin
+    if not decides and not v.mine_only:
         return []
     rows = await v.read(v.tenant.asset_intake_pending.find(
-        {"org_id": v.org_id, "status": "pending"}, {"_id": 0, "photo_b64": 0}).sort("submitted_at", 1))
+        {"org_id": v.org_id, "status": "pending", **v.own("submitted_by")}, {"_id": 0, "photo_b64": 0}).sort("submitted_at", 1))
     out = []
     for r in rows:
         s, path = r.get("suggestion") or {}, "/assets/intake/%s" % r["id"]
@@ -433,10 +454,10 @@ async def _assets(v: _Viewer) -> List[dict]:
             project_id=r.get("location_id") if r.get("location_type") == "project" else None,
             requested_by=r.get("submitted_by"), requested_by_name=r.get("submitted_by_name"),
             requested_at=r.get("submitted_at"), amount=s.get("estimated_price_eur"), currency="EUR",
-            link="/assets/intake-review",
+            link="/assets/intake-review" if decides else None,
             details={"brand": s.get("brand"), "model": s.get("model"), "serial_no": s.get("serial_no"),
                      "location": r.get("location_name")},
-            can_approve=True, can_reject=True,
+            can_approve=decides, can_reject=decides, blocked=None if decides else _ROLE,
             approve=_call("POST", path + "/approve"), reject=_call("POST", path + "/reject")))
     return out
 
@@ -460,7 +481,8 @@ async def _master_data(v: _Viewer) -> List[dict]:
         details={"entity_type": r.get("entity_type"), "source": r.get("source_channel")},
         # FLOW-032: a person maps it to a record or creates one → the review screen
         approve_in_source=decides, can_reject=rejects, blocked=None if decides or rejects else _ROLE,
-        reject=_call("POST", "/master-data/pending/%s/reject" % r["id"])) for r in rows]
+        reject=_call("POST", "/master-data/pending/%s/reject" % r["id"])) for r in rows
+        if not v.mine_only or r.get("created_by") == v.id]
 
 
 async def _waiting(v: _Viewer, light: bool = False) -> List[dict]:
@@ -497,7 +519,7 @@ def _due(row: dict, now: datetime) -> None:
 async def _finish(v: _Viewer, rows: List[dict]) -> List[dict]:
     """Names, due date, order; without the money right no amount leaves the server."""
     users = await _names(v.tenant.users, [x for r in rows for x in (
-        r["requested_by"], r.get("_person"), r["details"].get("decided_by"))], "first_name", "last_name")
+        r["requested_by"], r.get("_person"), r.get("decided_by"), r["details"].get("decided_by"))], "first_name", "last_name")
     subs = await _names(v.tenant.subcontractors, [r.get("_subcontractor") for r in rows], "name")
     projects = await _names(v.tenant.projects, [r["project_id"] for r in rows], "name")
     now = datetime.now(timezone.utc)
@@ -507,6 +529,8 @@ async def _finish(v: _Viewer, rows: List[dict]) -> List[dict]:
         if person and person != r["title"]:
             r["details"]["person"] = person
         r["requested_by_name"] = users.get(r["requested_by"] or "") or r.get("requested_by_name")
+        if r.get("decided_by"):
+            r["decided_by_name"] = users.get(r["decided_by"])
         r["project_name"] = projects.get(r["project_id"] or "")
         if r["details"].get("decided_by"):
             r["details"]["decided_by"] = users.get(r["details"]["decided_by"])
@@ -514,28 +538,67 @@ async def _finish(v: _Viewer, rows: List[dict]) -> List[dict]:
         if not v.money:
             r.pop("amount", None)
             r.pop("currency", None)
-        _due(r, now)
+        if not r.get("outcome"):                       # what is decided has no deadline
+            _due(r, now)
+    if any(r.get("outcome") for r in rows):
+        return rows                                    # „Решени“ keep their own order
     rows.sort(key=lambda r: (not r["overdue"], str(r["requested_at"] or "")))
     return rows
 
 
 @router.get("/approvals")
 async def list_approvals(request: Request, tab: str = "mine", kind: Optional[str] = None,
+                         date_from: Optional[str] = None, date_to: Optional[str] = None,
+                         page: int = Query(1, ge=1, le=MAX_PAGE), record: Optional[str] = None,
                          user: dict = Depends(get_current_user)):
-    """The inbox. ``counts`` and ``kinds`` ignore ``kind`` so the filter can show them all."""
-    if tab not in TABS or (kind and kind not in KINDS):
+    """The inbox. ``counts`` and ``kinds`` ignore ``kind`` so the filter can show them all.
+    ``date_from`` / ``date_to`` / ``page`` / ``record`` belong to „Моите заявки“ and „Решени“."""
+    if tab not in TABS + HISTORY_TABS or (kind and kind not in KINDS):
         raise HTTPException(status_code=422, detail={
             "error_code": "FILTER_INVALID", "message": "Непознат раздел или вид"})
     v = await _Viewer(request, user).load()
     waiting = await _waiting(v)
     lists = {"mine": [r for r in waiting if _mine(r)], "all": waiting,
              "approved": await _payments(v, payment_core.APPROVAL_APPROVED)}
+    if tab in HISTORY_TABS:
+        return {"tab": tab, "counts": {k: len(x) for k, x in lists.items()}, "all_kinds": list(KINDS),
+                "shows_money": v.money, **await _history(v, tab, kind, date_from, date_to, page, record)}
     kinds: Dict[str, int] = {}
     for r in lists[tab]:
         kinds[r["kind"]] = kinds.get(r["kind"], 0) + 1
     rows = [r for r in lists[tab] if not kind or r["kind"] == kind]
     return {"tab": tab, "counts": {k: len(x) for k, x in lists.items()}, "kinds": kinds,
             "items": await _finish(v, rows), "shows_money": v.money, "truncated": v.truncated}
+
+
+async def _history(v: _Viewer, tab: str, kind: Optional[str], date_from: Optional[str],
+                   date_to: Optional[str], page: int, record: Optional[str]) -> Dict[str, Any]:
+    """FLOW-034 „Създадени от мен“ / „Решени“. ``record`` = ``kind:id`` — that one record, whatever
+    the period (the address in a notice). What still waits stands before the decided, on page 1."""
+    q = history.HistoryQuery(mine=tab == "requests", kind=kind, **history.period(date_from, date_to))
+    if record:
+        q.kind, _, q.record_id = record.partition(":")
+        if q.kind not in KINDS or not q.record_id:
+            raise HTTPException(status_code=422, detail={
+                "error_code": "FILTER_INVALID", "message": "Непознат запис"})
+        page = 1
+    q.need = page * PAGE + 1
+    rows = await history.decided(v, q, payment_link=_payment_link, report_facts=_report_facts)
+    cut = [_row(r.pop("kind"), r.pop("source_id"), **r) for r in rows[(page - 1) * PAGE:page * PAGE]]
+    waiting: List[dict] = []
+    v.truncated = False
+    if q.mine and page == 1:
+        v.mine_only = True
+        waiting = [r for r in await _waiting(v) if (not q.kind or r["kind"] == q.kind)
+                   and (not q.record_id or r["source_id"] == q.record_id)]
+    out = {"waiting": await _finish(v, waiting), "items": await _finish(v, cut), "page": page,
+           "has_more": len(rows) > page * PAGE and page < MAX_PAGE, "truncated": v.truncated}
+    if not v.money:                                    # a free text may name an amount (Р182)
+        for r in out["waiting"] + out["items"]:
+            for box, key in ((r, "decision_reason"), (r["details"], "reason")):
+                if box.get(key):
+                    box[key] = _no_amount_text(box[key])
+    return out
 
 
 @router.get("/approvals/count")

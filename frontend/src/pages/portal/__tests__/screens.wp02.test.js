@@ -232,6 +232,17 @@ test("„Часове“: approved, waiting, per day — hours only", async () =
   expect(text()).not.toMatch(/555|€/);
 });
 
+test("„Часове“ from the notice of a refused report opens the week of that day (RC90 fix-14)", async () => {
+  as("Worker"); mockLocation = { pathname: "/portal/hours", search: "?date=2026-11-11" };
+  answers["/my-hours-summary"] = { total_hours: 8, days_worked: 1, days: [
+    { date: "2026-11-11", total_hours: 8, lines: [{ project_name: "Обект А", smr_type: "Мазилка", hours: 8, status: "rejected" }] },
+    { date: "2026-11-12", total_hours: 0, lines: [] }] };
+  render(<HoursPage />);
+  expect((await screen.findByTestId("day-2026-11-11")).className).toContain("border-primary");
+  expect(screen.getByTestId("day-2026-11-12").className).not.toContain("border-primary");
+  expect(mockGet.mock.calls.at(-1)[1].params).toMatchObject({ date_from: "2026-11-09", date_to: "2026-11-15" });
+});
+
 test("an address whose package is missing says so and leads back", () => {
   as("Worker"); mockLocation = { pathname: "/portal/problem", search: "", state: { from: "/portal" } };
   render(<NotReadyPage />);

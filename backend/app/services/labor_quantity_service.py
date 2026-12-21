@@ -432,6 +432,9 @@ async def reject_quantity(user: dict, rec_id: str, data: dict, key: Optional[str
                     version=rec.get("quantity_version"), before={"status": rec["status"]},
                     after={"status": REJECTED, "line_id": line["id"]}, reason=reason,
                     endpoint="POST /labor-quantities/{id}/reject", key=k, project_id=line.get("project_id"))
+        from app.services import decision_notice                  # RC90 fix-14 (FLOW-034)
+        await decision_notice.refused(tenant, user, kind="quantity", record_id=rec["id"], reason=reason, at=now,
+                                      people=[rec.get("entered_by")], about=rec.get("smr_type"), day=rec.get("date"))
         return _public(await _get(tenant, org_id, rec["id"]), is_finance(user)), rec["id"]
 
     async def replay(ref):

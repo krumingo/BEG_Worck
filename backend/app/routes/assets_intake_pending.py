@@ -313,7 +313,8 @@ async def reject_intake(intake_id: str, data: Optional[dict] = Body(default=None
     tenant = _tenant(user)
     org = user["org_id"]
     waiting = {"id": intake_id, "org_id": org, "status": "pending"}
-    if not await tenant.asset_intake_pending.find_one(waiting, {"_id": 0, "id": 1}):
+    rec = await tenant.asset_intake_pending.find_one(waiting, {"_id": 0, "photo_b64": 0})
+    if not rec:
         raise HTTPException(status_code=404, detail="Not found")
     reason = (data or {}).get("reason")
     reason = reason.strip()[:500] if isinstance(reason, str) else ""
@@ -324,4 +325,8 @@ async def reject_intake(intake_id: str, data: Optional[dict] = Body(default=None
         "status": "rejected", "reject_reason": reason, "reviewed_by": user["id"], "reviewed_at": _now()}})
     if res.matched_count != 1:
         raise HTTPException(status_code=404, detail="Not found")
+    from app.services import decision_notice                      # RC90 fix-14 (FLOW-034)
+    await decision_notice.refused(tenant, user, kind="asset_intake", record_id=intake_id, reason=reason, at=None,
+                                  people=[rec.get("submitted_by")],
+                                  about=(rec.get("suggestion") or {}).get("name"))
     return {"ok": True}

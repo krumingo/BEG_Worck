@@ -224,3 +224,12 @@ test("„Разходи“ of the worker: one sum, no VAT, unread ones are count
   fireEvent.click(screen.getByTestId("period-all"));
   expect(screen.getByTestId("receipt-r5")).toBeInTheDocument();
 });
+
+test("the notice of a refused receipt opens that receipt with the reason (RC90 fix-14)", async () => {
+  mockUser = { id: "u1", role: "Worker" };
+  const r = { id: "r9", status: "rejected", doc_kind: "goods", receipt_date: "2020-01-01", currency: "EUR", rejection_reason: "личен разход", totals: { total: 10 }, lines: [] };
+  data["/receipts/my"] = { items: [r] };
+  data["/receipts/r9"] = r;
+  render(<MyReceipts openId="r9" />);
+  expect(await screen.findByText(/личен разход/)).toBeInTheDocument();
+});
