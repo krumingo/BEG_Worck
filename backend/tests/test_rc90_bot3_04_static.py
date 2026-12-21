@@ -154,7 +154,6 @@ def test_12_screen_for_accountable_money_exists():
     assert hits, "никой екран не вика /accountable/*"
 
 
-@pytest.mark.xfail(strict=True, reason="BOT3-11")
 def test_13_screen_for_payment_approvals_exists():
     """WP-14 / FLOW-034: екран «Одобрения на плащания» — вторият човек (Р118) одобрява от екран.
     Днес /payment-approvals не се вика от нито един екран; 202 от ведомостта само показва
@@ -165,7 +164,6 @@ def test_13_screen_for_payment_approvals_exists():
     assert hits
 
 
-@pytest.mark.xfail(strict=True, reason="BOT3-12")
 def test_14_menu_has_an_approvals_inbox_entry():
     """WP-14 / FLOW-034: входяща кутия «Одобрения» в менюто."""
     layout = _read(FE / "components" / "DashboardLayout.js")

@@ -1,1 +1,138 @@
-{}
+{
+  "nav": {
+    "approvals": "Approvals"
+  },
+  "wp14": {
+    "title": "Approvals",
+    "subtitle": "Everything that waits for a decision, in one place",
+    "refresh": "Refresh",
+    "tab": {
+      "mine": "Waiting for me",
+      "all": "All",
+      "approved": "Approved, not executed"
+    },
+    "approvedHint": "Approved is not paid yet. The money moves only when you press “Pay”.",
+    "filter": "Kind",
+    "allKinds": "All kinds",
+    "kind": {
+      "payment": "Payment above the limit",
+      "reversal": "Reversal above the limit",
+      "tranche_reversal": "Tranche reversal",
+      "rate": "Rate change",
+      "receipt": "Receipt",
+      "report": "Report to check",
+      "late_report": "Late report",
+      "quantity": "Piecework quantity",
+      "material_request": "Material request",
+      "asset_intake": "Asset intake",
+      "master_data": "Master Data proposal"
+    },
+    "action": {
+      "hr_advance_create": "advance / loan",
+      "finance_contract_tranche_payment_create": "contract tranche",
+      "finance_subcontractor_payment_create": "subcontractor payment",
+      "finance_subcontractor_advance_create": "subcontractor advance",
+      "finance_subcontractor_payment_reversal_execute": "subcontractor payment reversal",
+      "finance_subcontractor_advance_reversal_execute": "subcontractor advance reversal",
+      "finance_payment_create": "general payment",
+      "finance_other_expense_create": "other expense",
+      "finance_invoice_payment_create": "invoice payment",
+      "finance_allocation_cancel": "invoice payment cancellation",
+      "finance_payment_reverse": "payment reversal",
+      "accountable_reimburse_create": "reimbursement",
+      "pay_run_mark_paid": "salaries"
+    },
+    "advanceType": {
+      "advance": "Advance",
+      "loan": "Loan"
+    },
+    "entity": {
+      "person": "person",
+      "organization": "company",
+      "activity": "activity",
+      "item": "material",
+      "asset_type": "asset type",
+      "physical_asset": "asset",
+      "unit": "unit",
+      "location": "location",
+      "tag": "tag"
+    },
+    "unit": {
+      "hour": "hour",
+      "day": "day",
+      "month": "month"
+    },
+    "fact": {
+      "employees": "{{n}} people",
+      "hours": "{{n}} h",
+      "tranche": "tranche {{n}}",
+      "from": "from {{date}}",
+      "needed": "needed {{date}}",
+      "approvedBy": "approved by {{name}}"
+    },
+    "askedBy": "Requested by {{name}}, {{date}}",
+    "untitled": "Untitled",
+    "overdue": "over 3 days",
+    "approve": "Approve",
+    "reject": "Refuse",
+    "withdraw": "Withdraw",
+    "cancel": "Back",
+    "open": "Open the record",
+    "openToApprove": "Open and decide there",
+    "executePayment": "Pay",
+    "executeReversal": "Execute the reversal",
+    "whyReject": "Reason (required)",
+    "whyApprove": "Why it is accepted (required)",
+    "approved": "Approved",
+    "approvedPayment": "Approved. Not paid yet — it waits in “Approved, not executed”.",
+    "rejected": "Refused",
+    "withdrawn": "Withdrawn",
+    "executed": "Done",
+    "waitsAgain": "Nothing was paid — the request waits for a new approval",
+    "error": "It did not work. Try again.",
+    "loadFailed": "The list did not load",
+    "truncated": "Only the first records of each queue are shown",
+    "empty": {
+      "mine": "Nothing is waiting for you",
+      "all": "No waiting records",
+      "approved": "Nothing approved is waiting for execution",
+      "others": "{{n}} wait for other people — see “All”"
+    },
+    "blocked": {
+      "SAME_PERSON": "Another person approves — not the one who requested or entered it",
+      "ROLE": "Your role can only see it",
+      "RECEIPT_CHECKS": "Some lines are unchecked or disputed — decide in the receipt",
+      "CARD_ACCOUNT": "Choose the card account in the receipt",
+      "OVER_8": "Over 8 hours — overtime is decided in the report",
+      "HOURS_FIRST": "Approve the hours first, then the quantity"
+    },
+    "badge": {
+      "waiting": "Waiting for you: {{n}}",
+      "approved": "Approved, not executed: {{n}}"
+    },
+    "intake": {
+      "why": "Why do you refuse? (required)",
+      "send": "Refuse",
+      "back": "Back"
+    },
+    "subscription": {
+      "none": "no end date"
+    },
+    "limit": {
+      "title": "Payment limit for a second person",
+      "hint": "A payment or reversal above this amount waits for another person.",
+      "now": "Now",
+      "off": "off",
+      "enabled": "Require a second person above the limit",
+      "amount": "Amount (EUR)",
+      "bad": "Enter an amount above 0",
+      "offWarning": "Without a limit one person can make a payment of any size.",
+      "reason": "Reason for the change (required)",
+      "save": "Save the limit",
+      "saved": "The limit is saved",
+      "readonly": "Only the Owner and Admin can change it.",
+      "failed": "The limit did not load",
+      "history": "Changes"
+    }
+  }
+}

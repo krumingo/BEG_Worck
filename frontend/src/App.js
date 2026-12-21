@@ -170,6 +170,7 @@ import StatisticsPage from "@/pages/StatisticsPage";
 // === RC90 WP-13 IMPORTS END ===
 
 // === RC90 WP-14 IMPORTS BEGIN ===
+import ApprovalsPage from "@/pages/ApprovalsPage";
 // === RC90 WP-14 IMPORTS END ===
 
 // === RC90 WP-15 IMPORTS BEGIN ===
@@ -489,6 +490,7 @@ function AppRoutes() {
       {/* === RC90 WP-13 ROUTES END === */}
 
       {/* === RC90 WP-14 ROUTES BEGIN === */}
+      <Route path="/approvals" element={<AdminRoute><ApprovalsPage /></AdminRoute>} />
       {/* === RC90 WP-14 ROUTES END === */}
 
       {/* === RC90 WP-15 ROUTES BEGIN === */}

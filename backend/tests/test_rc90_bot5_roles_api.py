@@ -237,7 +237,6 @@ def test_06d_no_field_or_viewer_role_changes_a_team(monkeypatch, who):
 
 
 # ═════════════════════════════════════════════════ 5. FLOW-002 — смяна на ставка: втори човек
-@pytest.mark.xfail(strict=True, reason="BOT5-07")
 def test_07_a_rate_change_waits_for_a_second_person(monkeypatch):
     """FLOW-002 «Двустепенно одобрение»: «промяна на заплата или ставка» — two different
     authorised persons; «Един човек не може да изпълни и двете стъпки»."""
@@ -250,7 +249,6 @@ def test_07_a_rate_change_waits_for_a_second_person(monkeypatch):
         "the new rate is already in force — nobody else confirmed it"
 
 
-@pytest.mark.xfail(strict=True, reason="BOT5-07")
 def test_07b_the_same_person_cannot_confirm_his_own_rate_change(monkeypatch):
     """If a pending-change mechanism exists, its approval route must exist and refuse the author."""
     import server

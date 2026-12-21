@@ -13,6 +13,7 @@ export default function AssetsIntakeReviewPage() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState({}); // id -> bool
   const [bulkBusy, setBulkBusy] = useState(false);
+  const [refusing, setRefusing] = useState(null); // RC90 WP-14: {id, text} — a refusal needs its reason
 
   const load = useCallback(() => {
     setLoading(true);
@@ -24,12 +25,13 @@ export default function AssetsIntakeReviewPage() {
 
   useEffect(() => { load(); }, [load]);
 
-  const act = async (id, action) => {
+  const act = async (id, action, reason) => {
     setBusy((b) => ({ ...b, [id]: true }));
     try {
-      await API.post(`/assets/intake/${id}/${action}`);
+      await API.post(`/assets/intake/${id}/${action}`, reason ? { reason } : undefined);
       toast.success(action === "approve" ? "Одобрено — в склада" : "Отхвърлено");
       setItems((prev) => prev.filter((x) => x.id !== id));
+      setRefusing(null);
     } catch (err) {
       toast.error(errorText(err, "Грешка"));
       load();                                   // somebody else may have reviewed it
@@ -120,11 +122,23 @@ export default function AssetsIntakeReviewPage() {
                   </div>
                 </div>
                 <div className="flex gap-2 mt-3">
-                  <Button variant="outline" size="sm" disabled={busy[it.id]} onClick={() => act(it.id, "reject")} className="flex-1"><X className="w-4 h-4 mr-1" />Отхвърли</Button>
+                  <Button variant="outline" size="sm" disabled={busy[it.id]} onClick={() => setRefusing({ id: it.id, text: "" })} data-testid={`intake-reject-${it.id}`} className="flex-1"><X className="w-4 h-4 mr-1" />Отхвърли</Button>
                   <Button size="sm" disabled={busy[it.id]} onClick={() => act(it.id, "approve")} className="flex-1 bg-emerald-600 hover:bg-emerald-700">
                     {busy[it.id] ? <Loader2 className="w-4 h-4 animate-spin" /> : <><Check className="w-4 h-4 mr-1" />Одобри</>}
                   </Button>
                 </div>
+                {refusing?.id === it.id && (
+                  <form className="mt-3 space-y-2 rounded-lg bg-muted/50 p-3" data-testid="intake-reason-box"
+                    onSubmit={(e) => { e.preventDefault(); if (refusing.text.trim()) act(it.id, "reject", refusing.text.trim()); }}>
+                    <label className="block text-sm">{t("wp14.intake.why")}
+                      <textarea autoFocus rows={2} maxLength={500} value={refusing.text} onChange={(e) => setRefusing({ id: it.id, text: e.target.value })}
+                        data-testid="intake-reason" className="mt-1 w-full rounded-md border border-border bg-background p-2" /></label>
+                    <div className="flex gap-2">
+                      <Button type="button" variant="outline" size="sm" className="flex-1" onClick={() => setRefusing(null)}>{t("wp14.intake.back")}</Button>
+                      <Button type="submit" variant="destructive" size="sm" className="flex-1" disabled={!refusing.text.trim() || busy[it.id]} data-testid="intake-reason-send">{t("wp14.intake.send")}</Button>
+                    </div>
+                  </form>
+                )}
               </div>
             );
           })}

@@ -54,6 +54,14 @@ export default function ReceiptsInbox() {
     } catch { setItems([]); setFailed(true); }
   }, [status]);
   useEffect(() => { setItems(null); load(); }, [load]);
+  // RC90 WP-14: „Одобрения“ opens one receipt with ?id= — bring it into view, once
+  const wanted = useRef(new URLSearchParams(window.location.search).get("id"));
+  useEffect(() => {
+    if (!wanted.current || !items) return;
+    const card = document.querySelector(`[data-testid="inbox-${CSS.escape(wanted.current)}"]`);
+    if (card?.scrollIntoView) card.scrollIntoView({ block: "start" });
+    wanted.current = null;
+  }, [items]);
   useEffect(() => { companyAccounts().then(setAccounts).catch(() => setAccounts([])); }, []);
 
   const accountOf = (r) => chosen[r.id] || r.account_id || "";
