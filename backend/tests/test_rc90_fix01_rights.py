@@ -135,7 +135,12 @@ def test_the_admin_screens_rule_is_the_route_guard_of_app_js():
     assert sorted(access["rules"]["admin_screens"]["roles"]) == sorted(guard)
     assert access["nav_paths"]["/"] == access["nav_paths"]["/settings"] == "admin_screens"
     assert 'path="/settings" element={<AdminRoute>' in app_js
-    assert "if (user && !ADMIN_ROLES.includes(user.role)) return <Navigate to=\"/tech\"" in app_js
+    # FinanceRoute has the same line, so it is searched in the body of AdminRoute only
+    admin_route = app_js.split("function AdminRoute", 1)[1].split("\nfunction ", 1)[0]
+    assert "if (!ADMIN_ROLES.includes(user.role)) return <Navigate to=\"/tech\"" in admin_route
+    # the start page is another rule (glue-02): a field role goes to its own portal
+    landing = app_js.split("function RoleLanding", 1)[1].split("\nfunction ", 1)[0]
+    assert "!ADMIN_ROLES.includes(user.role)) return <Navigate to={fieldHome(user.role)}" in landing
 
 
 def test_the_payslips_entry_follows_the_finance_roles():
