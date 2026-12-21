@@ -26,6 +26,7 @@ from app.deps.modules import enforce_limit
 from app.permissions.money_write import (check_money_write, require_finance_read, strip_money_for_non_finance)
 from app.utils.audit import log_audit
 from app.master_data.legacy_adapter import guarded_identity_delete
+from app.master_data import party_delete   # RC90 WP-15 (fix-15b)
 from app.services import project_lifecycle as lifecycle
 from app.services import project_site, project_status_flow   # RC90 WP-12 (Р184, FLOW-001 P-04A/P-10)
 
@@ -1176,16 +1177,13 @@ async def delete_person(person_id: str, request: Request, user: dict = Depends(r
     person = await _tenant(user).persons.get(person_id)
     if not person:
         raise HTTPException(status_code=404, detail="Person not found")
-    project_count = await _tenant(user).projects.count({"owner_type": "person", "owner_id": person_id,
-                                                       "org_id": user["org_id"]})
-    if project_count > 0:
-        raise HTTPException(status_code=400, detail=f"Cannot delete: person is owner of {project_count} project(s)")
+    # RC90 WP-15 (fix-15b, FLOW-032): any history → 409, not only the projects it owns
+    await party_delete.require_no_history(_tenant(user), "persons", person)
     done = await guarded_identity_delete(user, request, db, collection="persons",
                                          legacy_id=person_id)
     if done is not None:
         return done
-    await _tenant(user).persons.delete_one({"id": person_id, "org_id": user["org_id"]})
-    return {"ok": True}
+    return await party_delete.delete_unused(db, _tenant(user), user, "persons", person_id)
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -1311,16 +1309,13 @@ async def delete_company(company_id: str, request: Request, user: dict = Depends
     company = await _tenant(user).companies.get(company_id)
     if not company:
         raise HTTPException(status_code=404, detail="Company not found")
-    project_count = await _tenant(user).projects.count({"owner_type": "company", "owner_id": company_id,
-                                                       "org_id": user["org_id"]})
-    if project_count > 0:
-        raise HTTPException(status_code=400, detail=f"Cannot delete: company is owner of {project_count} project(s)")
+    # RC90 WP-15 (fix-15b, FLOW-032): any history → 409, not only the projects it owns
+    await party_delete.require_no_history(_tenant(user), "companies", company)
     done = await guarded_identity_delete(user, request, db, collection="companies",
                                          legacy_id=company_id)
     if done is not None:
         return done
-    await _tenant(user).companies.delete_one({"id": company_id, "org_id": user["org_id"]})
-    return {"ok": True}
+    return await party_delete.delete_unused(db, _tenant(user), user, "companies", company_id)
 
 
 # ══════════════════════════════════════════════════════════════════════════════

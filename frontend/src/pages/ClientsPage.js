@@ -16,16 +16,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
+import PartyDeleteDialog from "@/components/PartyDeleteDialog"; // RC90 WP-15
 import { useAuth } from "@/contexts/AuthContext";
 import { canWriteClients } from "@/lib/screenAccess";
 import API from "@/lib/api";
@@ -183,17 +174,6 @@ export default function ClientsPage() {
     } catch (error) {
       const message = error.response?.data?.detail || t("common.error");
       toast.error(message);
-    }
-  };
-
-  const handleConfirmDelete = async () => {
-    try {
-      await API.delete(`/clients/${editingItem.id}`);
-      toast.success(t("clients.deleteSuccess"));
-      setDeleteOpen(false);
-      setRefreshKey((k) => k + 1);
-    } catch (error) {
-      toast.error(t("common.error"));
     }
   };
 
@@ -364,27 +344,17 @@ export default function ClientsPage() {
       </Dialog>
 
       {/* Delete Confirmation */}
-      <AlertDialog open={deleteOpen} onOpenChange={setDeleteOpen}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t("clients.deleteConfirmTitle")}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {t("clients.deleteConfirmDescription", {
-                name: `${editingItem?.first_name} ${editingItem?.last_name}`,
-              })}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={handleConfirmDelete}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-            >
-              {t("common.delete")}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <PartyDeleteDialog
+        open={deleteOpen}
+        onOpenChange={setDeleteOpen}
+        url={`/clients/${editingItem?.id}`}
+        title={t("clients.deleteConfirmTitle")}
+        description={t("clients.deleteConfirmDescription", {
+          name: `${editingItem?.first_name} ${editingItem?.last_name}`,
+        })}
+        deletedText={t("clients.deleteSuccess")}
+        onDone={() => setRefreshKey((k) => k + 1)}
+      />
     </div>
   );
 }

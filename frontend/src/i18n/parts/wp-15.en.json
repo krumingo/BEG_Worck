@@ -5,6 +5,11 @@
     "audit": "Audit"
   },
   "wp15": {
+    "party": {
+      "blocked": "Cannot be deleted",
+      "archive": "Archive",
+      "archived": "The record is archived"
+    },
     "reason": "Reason",
     "project": "Project",
     "from": "From",

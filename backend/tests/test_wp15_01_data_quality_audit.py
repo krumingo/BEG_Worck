@@ -103,7 +103,7 @@ def headers(uid, key=None):
     return h
 
 
-ROUTERS = ("dq", "audit_view", "counterparties", "clients", "sales")
+ROUTERS = ("dq", "audit_view", "counterparties", "clients", "sales", "projects")
 
 
 def run(monkeypatch, backend, scenario):
@@ -269,6 +269,10 @@ def _doc(cid, kind):
         "return to the supplier": [("warehouse_transactions", {**o, "destination": sup})],
         "request": [("material_requests", {**o, "source": {"type": "supplier", "supplier_id": cid}})],
         "scanned receipt": [("ocr_invoice_intake", {**o, "supplier_id": cid})],
+        "scanned receipt by ЕИК": [("ocr_invoice_intake", {**o, "supplier_eik": EIK})],
+        "supplier invoice": [("supplier_invoices", {**o, "supplier_id": cid})],
+        "supplier invoice by name": [("supplier_invoices", {**o, "supplier_name": "двоен запис"})],
+        "invoice by name": [("invoices", {**o, "counterparty_name": "ДВОЕН  запис"})],
         "payment by name": [("finance_payments", {**o, "counterparty_name": " двоен  ЗАПИС "})],
         "payment of its invoice": [
             ("invoices", {**o, "supplier_counterparty_id": cid}),
@@ -277,14 +281,25 @@ def _doc(cid, kind):
         "contract as subcontractor": [
             ("subcontractors", {**o, "eik": EIK}),
             ("subcontractor_packages", {**o, "subcontractor_id": "d1"})],
+        "act as subcontractor": [
+            ("subcontractors", {**o, "eik": EIK}),
+            ("subcontractor_acts", {**o, "subcontractor_id": "d1"})],
+        "payment as subcontractor": [
+            ("subcontractors", {**o, "eik": EIK}),
+            ("subcontractor_payments", {**o, "subcontractor_id": "d1"})],
         "contract as client": [("projects", {**o, "name": "О", "owner_id": "cl-9"})],
     }[kind]
 
 
-@pytest.mark.parametrize("kind", [
-    "invoice by id", "invoice by ЕИК", "batch", "receipt into stock", "return to the supplier",
-    "request", "scanned receipt", "payment by name", "payment of its invoice",
-    "contract as subcontractor", "contract as client"])
+DOC_KINDS = [
+    "invoice by id", "invoice by ЕИК", "invoice by name", "supplier invoice",
+    "supplier invoice by name", "batch", "receipt into stock", "return to the supplier",
+    "request", "scanned receipt", "scanned receipt by ЕИК", "payment by name",
+    "payment of its invoice", "contract as subcontractor", "act as subcontractor",
+    "payment as subcontractor", "contract as client"]
+
+
+@pytest.mark.parametrize("kind", DOC_KINDS)
 def test_every_kind_of_document_makes_the_merge_the_owners(monkeypatch, backend, kind):
     """FLOW-032 „Права“: payments, contracts and stock movements weigh as much as an invoice."""
     async def scenario(c, op):
@@ -300,7 +315,7 @@ def test_every_kind_of_document_makes_the_merge_the_owners(monkeypatch, backend,
             await op[coll].insert_one(doc)
         pv = await _preview(c, "cp-s", "cp-t")
         assert pv["owner_only"] and pv["references"]["source"], kind
-        if kind.startswith("payment"):
+        if kind in ("payment by name", "payment of its invoice"):
             assert pv["references"]["source"]["finance_payments"] == 1
         refused(await _merge(c, "cp-s", "cp-t", who="admin"), 403, "MERGE_OWNER_ONLY")
         ok(await _merge(c, "cp-f", "cp-t", who="admin"))              # no documents → the Admin merges

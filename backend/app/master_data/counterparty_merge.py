@@ -91,6 +91,47 @@ async def family_ids(tenant: TenantData, counterparty_id: str, session=None) -> 
     raise refuse(409, "MERGE_CHAIN_TOO_LONG", "Веригата от слети записи е твърде дълга")
 
 
+#: The registers whose documents may name a supplier without an id:
+#: collection → (id field, ЕИК field or None, name field).
+_PAPERS = (("invoices", "supplier_counterparty_id", "counterparty_eik", "counterparty_name"),
+           ("ocr_invoice_intake", "supplier_id", "supplier_eik", "supplier_name"),
+           ("supplier_invoices", "supplier_id", None, "supplier_name"))
+
+
+async def papers_without_id(tenant: TenantData, *, eiks: Iterable[str], names: Iterable[str]
+                            ) -> Dict[str, Any]:
+    """Documents WITHOUT a counterparty id that carry one of the ЕИК, or — with neither an id
+    nor a ЕИК — one of the names. ``invoice_ids`` are the invoices among them."""
+    eiks, names = set(eiks) - {""}, set(names) - {""}
+    out: Dict[str, Any] = {"invoice_ids": set()}
+    if not eiks and not names:
+        return out
+    for coll, id_field, eik_field, name_field in _PAPERS:
+        fields = {"_id": 0, "id": 1, name_field: 1, **({eik_field: 1} if eik_field else {})}
+        async for r in tenant.collection(coll).find({id_field: {"$in": [None, ""]}}, fields):
+            eik = eik_key(r.get(eik_field)) if eik_field else ""
+            if eik in eiks if eik else normalize_name(r.get(name_field)) in names:
+                key = "%s.%s" % (coll, eik_field if eik else name_field)
+                out[key] = out.get(key, 0) + 1
+                if coll == "invoices":
+                    out["invoice_ids"].add(r["id"])
+    return out
+
+
+async def payments_of(tenant: TenantData, invoice_ids: Iterable[str], names: Iterable[str]) -> int:
+    """How many payments are allocated to ``invoice_ids`` or carry one of the names."""
+    invoice_ids, names, paid = sorted(invoice_ids), set(names) - {""}, set()
+    if invoice_ids:
+        paid = {r["payment_id"] async for r in tenant.payment_allocations.find(
+            {"invoice_id": {"$in": invoice_ids}}, {"_id": 0, "payment_id": 1})
+            if r.get("payment_id")}
+    if names:
+        paid |= {r["id"] async for r in tenant.finance_payments.find(
+            {"counterparty_name": {"$nin": [None, ""]}}, {"_id": 0, "id": 1, "counterparty_name": 1})
+            if normalize_name(r["counterparty_name"]) in names}
+    return len(paid)
+
+
 async def references(tenant: TenantData, ids: Iterable[str]) -> Dict[str, int]:
     """How many stored documents name any of ``ids``.
 
@@ -99,8 +140,8 @@ async def references(tenant: TenantData, ids: Iterable[str]) -> Dict[str, int]:
     returned), the material requests and the scanned receipts / invoices.
 
     A document without the id still belongs to the firm when it carries its ЕИК (Р168: the
-    id when there is one, else the ЕИК) or, for a payment, its name — the ledger stores no
-    counterparty id. Two records with one ЕИК therefore BOTH count such a document: nobody
+    id when there is one, else the ЕИК) or, with neither, its name — the payment ledger stores
+    only a name. Two records with one ЕИК therefore BOTH count such a document: nobody
     can tell which of them it meant, so the merge stays the Owner's (fail closed)."""
     from app.master_data import legacy_sources as ls
     from app.services.warehouse_movements.envelope import LocationType
@@ -128,33 +169,23 @@ async def references(tenant: TenantData, ids: Iterable[str]) -> Dict[str, int]:
     names = {normalize_name(r.get("name")) for r in own} - {""}
     invoice_ids = {r["id"] async for r in tenant.invoices.find(
         {"supplier_counterparty_id": {"$in": ids}}, {"_id": 0, "id": 1})}
+    papers = await papers_without_id(tenant, eiks=eiks, names=names)
+    invoice_ids |= papers.pop("invoice_ids")
+    for name, n in papers.items():
+        add(name, n)
     if eiks:
-        by_eik = {r["id"] async for r in tenant.invoices.find(
-            {"supplier_counterparty_id": {"$in": [None, ""]},
-             "counterparty_eik": {"$nin": [None, ""]}},
-            {"_id": 0, "id": 1, "counterparty_eik": 1}) if eik_key(r["counterparty_eik"]) in eiks}
-        add("invoices.counterparty_eik", len(by_eik))
-        invoice_ids |= by_eik
         subs = [r["id"] async for r in tenant.subcontractors.find(
             {"eik": {"$nin": [None, ""]}}, {"_id": 0, "id": 1, "eik": 1})
             if eik_key(r["eik"]) in eiks]
         if subs:                                   # the same firm's contracts as subcontractor
-            add("subcontractor_packages.eik", await tenant.subcontractor_packages.count_documents(
-                {"subcontractor_id": {"$in": subs}}))
+            for ref in ls.references_to("subcontractors"):       # contracts, acts, payments
+                add("%s.eik" % ref.collection, await tenant.collection(
+                    ref.collection).count_documents({**dict(ref.where), ref.field: {"$in": subs}}))
     clients = sorted({r["client_id"] for r in own if r.get("client_id")})
     if clients:                                    # the same person's contracts as client
         add("projects.client", await tenant.projects.count_documents({"owner_id": {"$in": clients}}))
 
-    paid = set()
-    if invoice_ids:
-        paid = {r["payment_id"] async for r in tenant.payment_allocations.find(
-            {"invoice_id": {"$in": sorted(invoice_ids)}}, {"_id": 0, "payment_id": 1})
-            if r.get("payment_id")}
-    if names:
-        paid |= {r["id"] async for r in tenant.finance_payments.find(
-            {"counterparty_name": {"$nin": [None, ""]}}, {"_id": 0, "id": 1, "counterparty_name": 1})
-            if normalize_name(r["counterparty_name"]) in names}
-    add("finance_payments", len(paid))
+    add("finance_payments", await payments_of(tenant, invoice_ids, names))
     return out
 
 

@@ -300,7 +300,8 @@ async def _audit_delete(ctx, *, action: str, result: str, collection: str, legac
 
 async def guarded_identity_delete(user: Dict[str, Any], request, legacy_db, *, collection: str,
                                   legacy_id: str,
-                                  deleted_response: Optional[Dict[str, Any]] = None
+                                  deleted_response: Optional[Dict[str, Any]] = None,
+                                  extra_usage: Optional[Dict[str, int]] = None
                                   ) -> Optional[Dict[str, Any]]:
     """Call right before a legacy route would hard-delete an identity.
 
@@ -308,7 +309,8 @@ async def guarded_identity_delete(user: Dict[str, Any], request, legacy_db, *, c
     delete — always in ``off``/``shadow``. In ``enforce`` it decides and performs
     the write itself and returns the response: a scoped hard delete of an unused,
     unmigrated identity, or an archive; a used identity without an archive flag
-    is refused with 409. Every enforce outcome leaves a canonical AuditEvent.
+    is refused with 409. ``extra_usage`` = references the caller found that the
+    registry does not know (they count as usage). Every enforce outcome leaves a canonical AuditEvent.
     """
     mode = _mode_or_503()
     if mode == MODE_OFF:
@@ -317,7 +319,7 @@ async def guarded_identity_delete(user: Dict[str, Any], request, legacy_db, *, c
     doc = await legacy_db[collection].find_one({"id": legacy_id, "org_id": org_id}, {"_id": 0})
     if doc is None:
         raise _http(404, "Not found")
-    usage = await count_usage(legacy_db, org_id, collection, doc)
+    usage = {**await count_usage(legacy_db, org_id, collection, doc), **(extra_usage or {})}
     if mode == MODE_SHADOW:
         logger.info("master_data: shadow delete %s/%s usage=%s — enforce would %s", collection,
                     legacy_id, usage, "archive or refuse" if usage else "check migration ownership")

@@ -15,8 +15,11 @@ jest.mock("react-i18next", () => {
 });
 const mockGet = jest.fn();
 const mockPost = jest.fn();
+const mockPut = jest.fn();
+const mockDelete = jest.fn();
 jest.mock("@/lib/api", () => ({ __esModule: true,
-  default: { get: (...a) => mockGet(...a), post: (...a) => mockPost(...a), put: jest.fn() } }));
+  default: { get: (...a) => mockGet(...a), post: (...a) => mockPost(...a), put: (...a) => mockPut(...a),
+    delete: (...a) => mockDelete(...a) } }));
 jest.mock("sonner", () => ({ __esModule: true, toast: { success: jest.fn(), error: jest.fn() } }));
 jest.mock("@/components/sales/SalesHistoryTable", () => ({ __esModule: true, default: () => null }));
 
@@ -26,6 +29,7 @@ import AuditEventsPage from "@/pages/AuditEventsPage";
 import SalesPage from "@/pages/SalesPage";
 import ClientDetailPage from "@/pages/ClientDetailPage";
 import CounterpartyMergeDialog from "@/components/CounterpartyMergeDialog";
+import PartyDeleteDialog from "@/components/PartyDeleteDialog";
 import ProjectTimeline from "@/components/ProjectTimeline";
 import { actionLabel, diffRows } from "@/lib/dataControl";
 import bg from "@/i18n/parts/wp-15.bg.json";
@@ -207,4 +211,47 @@ test("client profile opens for a role that gets no sums (no totals, no amounts)"
   expect(screen.getByTestId("client-tab-offers")).toHaveTextContent("Оферти (1)");
   expect(screen.getByTestId("client-tab-history")).toBeInTheDocument();
   expect(screen.queryByText("clientDetail.totalRevenue")).not.toBeInTheDocument();
+});
+
+describe("delete of a counterparty / a client (fix-15b)", () => {
+  const dialog = (props) => render(<PartyDeleteDialog open onOpenChange={props.close} onDone={props.done}
+    url="/counterparties/cp-1" title="Изтриване" description="Сигурни ли сте?" deletedText="Изтрит" />);
+  const refusal = (over = {}) => ({ response: { status: 409, data: { detail: {
+    error_code: "PARTY_HAS_HISTORY", message: "има история: фактури – 2", can_archive: true,
+    archive_field: "active", ...over } } } });
+  let close; let done;
+  beforeEach(() => {
+    close = jest.fn(); done = jest.fn();
+    mockDelete.mockReset().mockResolvedValue({ data: { ok: true } });
+    mockPut.mockReset().mockResolvedValue({ data: {} });
+  });
+
+  test("without history it is deleted", async () => {
+    dialog({ close, done });
+    fireEvent.click(screen.getByTestId("party-delete"));
+    await waitFor(() => expect(done).toHaveBeenCalledTimes(1));
+    expect(mockDelete).toHaveBeenCalledWith("/counterparties/cp-1");
+    expect(close).toHaveBeenCalledWith(false);
+    expect(mockPut).not.toHaveBeenCalled();
+  });
+
+  test("with history the reason is shown and the archive is offered", async () => {
+    mockDelete.mockRejectedValue(refusal());
+    dialog({ close, done });
+    fireEvent.click(screen.getByTestId("party-delete"));
+    fireEvent.click(await screen.findByTestId("party-archive"));
+    expect(screen.getByTestId("party-delete-text")).toHaveTextContent("фактури – 2");
+    expect(screen.queryByTestId("party-delete")).toBeNull();
+    await waitFor(() => expect(done).toHaveBeenCalledTimes(1));
+    expect(mockPut).toHaveBeenCalledWith("/counterparties/cp-1", { active: false });
+  });
+
+  test("an archived record offers nothing more", async () => {
+    mockDelete.mockRejectedValue(refusal({ can_archive: false }));
+    dialog({ close, done });
+    fireEvent.click(screen.getByTestId("party-delete"));
+    await waitFor(() => expect(screen.getByTestId("party-delete-text")).toHaveTextContent("фактури – 2"));
+    expect(screen.queryByTestId("party-archive")).toBeNull();
+    expect(done).not.toHaveBeenCalled();
+  });
 });

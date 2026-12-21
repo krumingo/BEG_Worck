@@ -353,13 +353,9 @@
 | app/routes/projects.py:update_person | PUT /persons/{person_id} | persons | get(id = person_id) | TenantData org_id (session) | BARE@base | FIXED |
 | app/routes/projects.py:update_person | PUT /persons/{person_id} | persons | update_one(id) | TenantData org_id (session) | BARE@base | FIXED |
 | app/routes/projects.py:delete_person | DELETE /persons/{person_id} | persons | get(id = person_id) | TenantData org_id (session) | scoped@base | SAFE |
-| app/routes/projects.py:delete_person | DELETE /persons/{person_id} | projects | count(owner_type, owner_id) | TenantData org_id (session) | scoped@base | SAFE |
-| app/routes/projects.py:delete_person | DELETE /persons/{person_id} | persons | delete_one(id) | TenantData org_id (session) | scoped@base | SAFE |
 | app/routes/projects.py:update_company | PUT /companies/{company_id} | companies | get(id = company_id) | TenantData org_id (session) | BARE@base | FIXED |
 | app/routes/projects.py:update_company | PUT /companies/{company_id} | companies | update_one(id) | TenantData org_id (session) | BARE@base | FIXED |
 | app/routes/projects.py:delete_company | DELETE /companies/{company_id} | companies | get(id = company_id) | TenantData org_id (session) | scoped@base | SAFE |
-| app/routes/projects.py:delete_company | DELETE /companies/{company_id} | projects | count(owner_type, owner_id) | TenantData org_id (session) | scoped@base | SAFE |
-| app/routes/projects.py:delete_company | DELETE /companies/{company_id} | companies | delete_one(id) | TenantData org_id (session) | scoped@base | SAFE |
 | app/routes/hr.py:list_advances | GET /advances | users | get(id = adv['user_id']) | TenantData org_id (session) | scoped@base | SAFE |
 | app/routes/hr.py:list_advances | GET /advances | advances | find(query) | TenantData org_id (session) | BARE@base | FIXED |
 | app/routes/hr.py:create_advance | POST /advances | users | get(id = data.user_id) | TenantData org_id (session) | scoped@base | SAFE |
@@ -370,15 +366,9 @@
 | app/routes/clients.py:update_client | PUT /clients/{client_id} | clients | update_one(id) | TenantData org_id (session) | BARE@base | FIXED |
 | app/routes/clients.py:update_client | PUT /clients/{client_id} | clients | find_one(phone_normalized, id) | TenantData org_id (session) | BARE@base | FIXED |
 | app/routes/clients.py:delete_client | DELETE /clients/{client_id} | clients | get(id = client_id) | TenantData org_id (session) | scoped@base | SAFE |
-| app/routes/clients.py:delete_client | DELETE /clients/{client_id} | counterparties | count(client_id) | TenantData org_id (session) | scoped@base | SAFE |
-| app/routes/clients.py:delete_client | DELETE /clients/{client_id} | clients | delete_one(id) | TenantData org_id (session) | scoped@base | SAFE |
-| app/routes/clients.py:delete_client | DELETE /clients/{client_id} | clients | update_one(id) | TenantData org_id (session) | scoped@base | SAFE |
 | app/routes/counterparties.py:update_counterparty | PUT /counterparties/{counterparty_id} | counterparties | get(id = counterparty_id) | TenantData org_id (session) | BARE@base | FIXED |
 | app/routes/counterparties.py:update_counterparty | PUT /counterparties/{counterparty_id} | counterparties | update_one(id) | TenantData org_id (session) | BARE@base | FIXED |
 | app/routes/counterparties.py:delete_counterparty | DELETE /counterparties/{counterparty_id} | counterparties | get(id = counterparty_id) | TenantData org_id (session) | scoped@base | SAFE |
-| app/routes/counterparties.py:delete_counterparty | DELETE /counterparties/{counterparty_id} | invoices | count(supplier_counterparty_id) | TenantData org_id (session) | BARE@base | FIXED |
-| app/routes/counterparties.py:delete_counterparty | DELETE /counterparties/{counterparty_id} | counterparties | delete_one(id) | TenantData org_id (session) | scoped@base | SAFE |
-| app/routes/counterparties.py:delete_counterparty | DELETE /counterparties/{counterparty_id} | counterparties | update_one(id) | TenantData org_id (session) | scoped@base | SAFE |
 | app/routes/locations.py:update_location | PUT /locations/{node_id} | location_nodes | find_one(id) | TenantData org_id (session) | BARE@base | FIXED |
 | app/routes/locations.py:update_location | PUT /locations/{node_id} | location_nodes | update_one(id) | TenantData org_id (session) | BARE@base | FIXED |
 | app/routes/locations.py:delete_location | DELETE /locations/{node_id} | location_nodes | find_one(id) | TenantData org_id (session) | scoped@base | SAFE |
@@ -414,4 +404,4 @@
 | app/routes/warehouses.py:dev_reset_warehouses | POST /dev/reset-warehouses | warehouses | delete_one(id) | TenantData org_id (session) | scoped@base | SAFE |
 | app/routes/warehouses.py:dev_reset_warehouses | POST /dev/reset-warehouses | warehouses | find((tenant only)) | TenantData org_id (session) | scoped@base | SAFE |
 
-Totals: 413 accesses — FIXED 127, SAFE 286
+Totals: 403 accesses — FIXED 126, SAFE 277

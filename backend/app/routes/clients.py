@@ -15,6 +15,7 @@ from app.permissions.money_write import (require_money_write, require_finance_re
                                          strip_money_for_non_finance)
 from app.utils.audit import log_audit
 from app.master_data.legacy_adapter import guarded_identity_delete
+from app.master_data import party_delete   # RC90 WP-15 (fix-15b)
 from pydantic import BaseModel, EmailStr
 
 router = APIRouter(tags=["Clients"])
@@ -290,7 +291,8 @@ async def update_client(client_id: str, data: ClientUpdate, user: dict = Depends
 
 @router.delete("/clients/{client_id}")
 async def delete_client(client_id: str, request: Request, user: dict = Depends(require_m5)):
-    """Delete client (soft delete if has linked counterparties)"""
+    """Delete a client WITHOUT history; with any → 409 and it is archived instead
+    (``PUT`` with ``is_active: false``) — RC90 WP-15, FLOW-032."""
     if not finance_permission(user):
         raise HTTPException(status_code=403, detail="Insufficient permissions")
     
@@ -298,26 +300,12 @@ async def delete_client(client_id: str, request: Request, user: dict = Depends(r
     if not client:
         raise HTTPException(status_code=404, detail="Client not found")
     
-    # Check if has linked counterparties
-    linked_count = await _tenant(user).counterparties.count({
-        "org_id": user["org_id"],
-        "client_id": client_id
-    })
-    
-    if linked_count > 0:
-        # Soft delete only
-        await _tenant(user).clients.update_one(
-            {"id": client_id, "org_id": user["org_id"]},
-            {"$set": {"is_active": False, "updated_at": datetime.now(timezone.utc).isoformat()}}
-        )
-        return {"ok": True, "soft_deleted": True, "reason": "Has linked counterparties"}
-    
+    used = await party_delete.require_no_history(_tenant(user), "clients", client)
     done = await guarded_identity_delete(user, request, db, collection="clients",
-                                         legacy_id=client_id)
+                                         legacy_id=client_id, extra_usage=used)
     if done is not None:
         return done
-    await _tenant(user).clients.delete_one({"id": client_id, "org_id": user["org_id"]})
-    return {"ok": True}
+    return await party_delete.delete_unused(db, _tenant(user), user, "clients", client_id)
 
 
 # ── Client-Counterparty Linking ──────────────────────────────────────────────

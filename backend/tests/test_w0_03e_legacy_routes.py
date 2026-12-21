@@ -197,6 +197,12 @@ def test_off_keeps_the_legacy_behaviour_and_touches_no_master_data(monkeypatch, 
         run(db[ref_coll].insert_one(dict({k: "x1" for k in fields}, id="r1", org_id=ORG_A)))
     response = client_for(monkeypatch, module, db, user).delete(url % "x1")
     assert touched == []
+    if coll in ("clients", "counterparties"):
+        # RC90 WP-15 (fix-15b, FLOW-032): a used party is refused in every mode, by its route
+        assert response.status_code == 409, response.text
+        assert response.json()["detail"]["error_code"] == "PARTY_HAS_HISTORY"
+        assert run(db[coll].count_documents({"id": "x1"})) == 1
+        return
     assert response.status_code == 200, response.text
     assert "archived" not in response.json()
     assert run(db[coll].count_documents({"id": "x1"})) == 0          # legacy hard delete, as before
@@ -204,12 +210,14 @@ def test_off_keeps_the_legacy_behaviour_and_touches_no_master_data(monkeypatch, 
 
 def test_shadow_never_blocks_and_writes_no_audit(monkeypatch):
     monkeypatch.setenv(ENV_MODE, "shadow")
-    db = db_with("clients", doc_for("clients", "x1", ORG_A))
-    run(db["sales"].insert_one({"id": "s1", "org_id": ORG_A, "client_id": "x1"}))
-    response = client_for(monkeypatch, clients, db, ADMIN).delete("/api/clients/x1")
+    # RC90 WP-15 (fix-15b): asset_units — a used client is now refused by its own route
+    db = db_with("asset_units", doc_for("asset_units", "x1", ORG_A))
+    run(db["asset_custody"].insert_one({"id": "s1", "org_id": ORG_A, "unit_id": "x1"}))
+    response = client_for(monkeypatch, assets_units, db, ADMIN).delete("/api/assets/units/x1")
     assert response.status_code == 200
-    assert run(db[AUDIT_COLLECTION].count_documents({})) == 0
-    assert run(db["clients"].count_documents({})) == 0
+    # shadow itself writes nothing; the route's own event of the delete is not Master Data's
+    assert [e["action"] for e in run(find_all(db, AUDIT_COLLECTION))] == ["asset_unit.deleted"]
+    assert run(db["asset_units"].count_documents({})) == 0
 
 
 # ================================================================ enforce
