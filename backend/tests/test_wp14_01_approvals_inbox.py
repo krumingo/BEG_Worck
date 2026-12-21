@@ -185,7 +185,8 @@ def request_doc(rid, project=P, org=ORG, by="tech"):
 def receipt_doc(rid, buyer="tech", org=ORG):
     return {"id": rid, "org_id": org, "flow": "receipt", "status": "submitted", "buyer_user_id": buyer,
             "supplier_name": "Магазин Тест", "paid_with": "own", "submitted_at": FRESH, "created_at": FRESH,
-            "totals": {"subtotal": 100, "vat_amount": 20, "total": 120}, "lines": [{"id": "l1", "description": "Кофа"}]}
+            "totals": {"subtotal": 100, "vat_amount": 20, "total": 120}, "lines": [
+                {"id": "l1", "description": "Кофа", "qty": 1, "unit_price": 100, "vat_percent": 20}]}
 
 
 def intake_doc(aid, org=ORG, by="tech"):
