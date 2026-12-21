@@ -86,13 +86,11 @@ def test_032e_the_merge_screen_exists():
 
 
 # ═══════════════════════════════════════════════ FLOW-033 Център за качество на данните
-@pytest.mark.xfail(strict=True, reason="BOT5-13 липсва")
 def test_033_the_data_quality_screen_and_route_exist():
     assert 'path="/data-quality"' in app_js(), "no /data-quality route"
     assert (SRC / "pages" / "DataQualityPage.js").exists()
 
 
-@pytest.mark.xfail(strict=True, reason="BOT5-14 липсва")
 def test_033b_the_data_quality_api_exists():
     assert any("data-quality" in p or "/dq" in p for p in app_paths()), "no read route for dq_issues"
 
@@ -105,7 +103,6 @@ def test_036_the_project_timeline_exists():
         "ProjectDetailPage has no «Хронология» tab"
 
 
-@pytest.mark.xfail(strict=True, reason="BOT5-15 липсва")
 def test_036b_a_field_role_does_not_read_the_project_timeline(world):
     """Whatever the timeline route is called, a field role gets no company money history."""
     cands = [p for p in app_paths() if "timeline" in p or "chronolog" in p]
@@ -113,7 +110,6 @@ def test_036b_a_field_role_does_not_read_the_project_timeline(world):
 
 
 # ═══════════════════════════════════════════════ FLOW-040 Одит
-@pytest.mark.xfail(strict=True, reason="BOT5-16 липсва")
 def test_040_the_audit_events_read_route_exists():
     assert "/api/audit/events" in app_paths(), "no GET /audit/events"
 

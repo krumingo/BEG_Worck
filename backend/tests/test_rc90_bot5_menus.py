@@ -188,8 +188,7 @@ def test_04b_no_page_of_the_menu_calls_what_the_server_refuses(world, role, requ
     assert refused == [], (role, refused)
 
 
-@pytest.mark.parametrize("role", [pytest.param(r, marks=pytest.mark.xfail(strict=True, reason="BOT5-02"))
-                                  for r in ("Worker", "Technician", "Driver")])
+@pytest.mark.parametrize("role", ["Worker", "Technician", "Driver"])
 def test_04c_the_field_pages_get_no_money_from_their_calls(world, role):
     leaks = []
     for page, calls in _calls_for(role).items():
@@ -222,7 +221,7 @@ def _money_lines(rel):
 
 
 @pytest.mark.parametrize("rel", [
-    pytest.param("pages/MyDayPage.js", marks=pytest.mark.xfail(strict=True, reason="BOT5-02")),
+    "pages/MyDayPage.js",
     "pages/TechnicianDashboard.js", "pages/MyToolsPage.js", "pages/AttendanceHistoryPage.js"])
 def test_05_the_worker_pages_render_no_amount_without_a_role_guard(rel):
     assert _money_lines(rel) == [], _money_lines(rel)

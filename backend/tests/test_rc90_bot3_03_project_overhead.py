@@ -84,10 +84,8 @@ def test_04_pnl_is_finance_roles_only(monkeypatch, backend, mode):
     run(monkeypatch, backend, mode, scenario, extra_routers=_routers())
 
 
-@pytest.mark.xfail(strict=True, reason="BOT3-02")
 def test_05_budget_counts_only_accepted_offers(monkeypatch, backend, mode):
-    """FLOW-008 §Статус: «в P&L бюджетът брои Draft+Sent+Accepted» — трябва само Accepted.
-    Поправката е в WP-13 (още не е качен). Записано, за да се види кога се оправи."""
+    """BOT3-02 (FLOW-008 §Статус): в P&L бюджетът брои само приетите оферти; поправено от WP-13."""
     async def scenario(c, op):
         for i, st in enumerate(("Draft", "Sent", "Accepted")):
             await op.offers.insert_one({"id": "off-%d" % i, "org_id": ORG_A, "project_id": PRJX,

@@ -146,7 +146,6 @@ def test_11_screen_for_receipts_inbox_exists():
     assert re.search(r'path="/(receipts|bonove|expenses-inbox)[^"]*"', app)
 
 
-@pytest.mark.xfail(strict=True, reason="BOT3-10")
 def test_12_screen_for_accountable_money_exists():
     """WP-08: подотчетни сметки с «Получих», отчет, «Изплати» (Р194, Р123). Липсва."""
     hits = [f for f in FE.rglob("*.js") if "__tests__" not in str(f)
@@ -170,7 +169,6 @@ def test_14_menu_has_an_approvals_inbox_entry():
     assert re.search(r'to:\s*"/(approvals|inbox|decisions)[^"]*"', layout)
 
 
-@pytest.mark.xfail(strict=True, reason="BOT3-13")
 def test_15_technician_dashboard_no_longer_uses_the_dead_end_photo_invoice():
     """WP-07/WP-03: старият /technician/photo-invoice → pending_expenses е задънена улица
     (FLOW-006 §Статус). Екранът на техника още го вика."""

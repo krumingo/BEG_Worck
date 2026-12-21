@@ -97,11 +97,7 @@ FIELD_ENDPOINTS = [
 
 
 # bug register: docs/qa/rc90/BOT-5.md
-KNOWN_MONEY = {
-    ("/api/projects", r): "BOT5-01" for r in FIELD
-}
-KNOWN_MONEY.update({("/api/projects/prj-a", r): "BOT5-01" for r in FIELD})
-KNOWN_MONEY.update({("/api/work-sessions/my-today", r): "BOT5-02" for r in FIELD})
+KNOWN_MONEY = {("/api/work-sessions/my-today", r): "BOT5-02" for r in FIELD}
 
 
 def _money_cases():
@@ -199,7 +195,6 @@ def test_06z_the_flow048_patch_is_in_routes_projects():
     assert "require_team_role_assignable(user, data.role_in_project)" in src, "BOT5-06: patch §6 not applied"
 
 
-@pytest.mark.xfail(strict=True, reason="BOT5-05")
 def test_06y_site_manager_cannot_name_a_leader_through_the_project_record(monkeypatch):
     """FLOW-048 §2: «само Крум назначава, сменя, премахва … ръководител»."""
     w = fresh(monkeypatch)
@@ -333,12 +328,13 @@ def test_11_route_gate_follows_the_flag(monkeypatch, flag):
     assert _gate_status(w, "Warehousekeeper") != 403
 
 
-def test_11b_driver_sends_but_does_not_accept_technician_accepts_but_does_not_send(monkeypatch):
+def test_11b_driver_sends_but_does_not_accept_technician_accepts_and_sends(monkeypatch):
+    """Р186 (WP-01b): the technician accepts on his object and may bring the material himself."""
     from app.permissions.catalog import role_actions
     monkeypatch.setenv("RC90_FIELD_WAREHOUSE_RIGHTS", "1")
     d, t = role_actions("driver"), role_actions("LEGACY_TECHNICIAN")
     assert "warehouse.dispatch_to_project" in d and "warehouse.accept_delivery" not in d
-    assert "warehouse.accept_delivery" in t and "warehouse.dispatch_to_project" not in t
+    assert "warehouse.accept_delivery" in t and "warehouse.dispatch_to_project" in t
     for w in ("worker", "LEGACY_VIEWER"):
         assert not {a for a in role_actions(w) if a.startswith("warehouse.")}, w
     for r in (d, t):                                   # no money action rides along
@@ -381,7 +377,6 @@ def test_12_there_is_no_separate_manager_role_owner_is_the_manager():
     assert len(constants.ROLES) == 9 and "Worker" in constants.ROLES
 
 
-@pytest.mark.xfail(strict=True, reason="BOT5-19")
 @pytest.mark.parametrize("role", ["Worker", "Driver"])
 def test_13_the_worker_gets_the_site_but_not_the_owner_and_phone(monkeypatch, role):
     """Р184: «Работникът вижда адреса, описанието и бутона „Навигация“, но БЕЗ собственика и

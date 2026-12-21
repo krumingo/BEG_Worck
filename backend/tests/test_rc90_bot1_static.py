@@ -68,7 +68,6 @@ def test_the_four_forbidden_old_money_routes_of_the_technician_are_only_deprecat
 PORTAL_SCREENS = ["Today", "Report", "Hours", "Team", "QuickManagement", "SelectSite", "SiteMap", "Check", "Stats"]
 
 
-@pytest.mark.xfail(strict=True, reason="BOT1-11 FLOW-037 / WP-02: няма frontend/src/pages/portal/ (9 екрана на портала)")
 def test_portal_folder_has_the_nine_screens_of_wp02():
     folder = FE / "pages" / "portal"
     assert folder.is_dir()
@@ -77,18 +76,15 @@ def test_portal_folder_has_the_nine_screens_of_wp02():
         assert screen.lower() in names.lower(), screen
 
 
-@pytest.mark.xfail(strict=True, reason="BOT1-12 FLOW-037 / WP-02: App.js няма маршрути на портала (Днес / Отчет / Часове / Екип / Проверка …)")
 def test_app_js_routes_the_portal():
     app = text(FE / "App.js")
     assert re.search(r'path="/(portal|tech/(report|hours|team|check|stats|manage))', app)
 
 
-@pytest.mark.xfail(strict=True, reason="BOT1-13 FLOW-037 / WP-02: 4 бутона „Идва скоро“ още стоят в TechnicianDashboard.js")
 def test_technician_dashboard_has_no_coming_soon_buttons():
     assert "Идва скоро" not in text(FE / "pages" / "TechnicianDashboard.js")
 
 
-@pytest.mark.xfail(strict=True, reason="BOT1-14 FLOW-013/037 / WP-02: никой екран не вика /labor/day-report, /labor/team-report, /labor/quick-management — няма „Потвърждавам“ над 8 ч, ⚡ Управление, групов отчет")
 @pytest.mark.parametrize("endpoint", ["/labor/day-report", "/labor/team-report", "/labor/quick-management"])
 def test_a_frontend_screen_calls_the_new_report_endpoints(endpoint):
     assert any_file_contains(FE, endpoint, (".js", ".jsx"))
@@ -102,7 +98,6 @@ def test_project_has_site_description_and_coordinates_for_the_site_map():
     raise AssertionError("no coordinates / site description fields")
 
 
-@pytest.mark.xfail(strict=True, reason="BOT1-16 FLOW-037 / Р182: техникът и работникът още имат бутон „Моите пари“ (/tech/my-money) — върху rc90/int + WP-03; WP-01 не е в базата")
 def test_field_roles_have_no_money_button():
     page = text(FE / "pages" / "TechnicianDashboard.js")
     assert "/tech/my-money" not in page
