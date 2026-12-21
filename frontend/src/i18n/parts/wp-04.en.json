@@ -36,7 +36,10 @@
       "noOpenAdvance": "The worker has no open advance or loan"
     },
     "advance": {
-      "repayAboveRemaining": "Only {{amount}} € is owed — cannot repay more (R122)"
+      "repayAboveRemaining": "Only {{amount}} € is owed — cannot repay more (R122)",
+      "approvalsTitle": "Advances and loans above the company limit",
+      "approvalsHint": "Not given yet. Another person (Owner, Admin or Accountant) approves, then they are given from here.",
+      "giveApproved": "Give (approved)"
     },
     "slip": {
       "notFound": "Slip not found",
@@ -74,6 +77,9 @@
         "rejected": "rejected",
         "cancelled": "withdrawn"
       }
+    },
+    "payslips": {
+      "officeOnly": "Only the manager sees amounts. Ask the office about your payslip."
     }
   }
 }

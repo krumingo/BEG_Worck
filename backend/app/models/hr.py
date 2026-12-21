@@ -66,6 +66,8 @@ class AdvanceLoanCreate(BaseModel):
     installment_period: Optional[str] = None
     issued_date: Optional[str] = None
     note: Optional[str] = None
+    # BOT3-06 (Р118): the approval of a second person, when the amount is above the limit
+    approval_id: Optional[str] = None
 
 class PayrollRunCreate(BaseModel):
     period_type: str = "Monthly"

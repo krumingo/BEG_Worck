@@ -20,6 +20,8 @@ from ..models.overhead import (
     OverheadSnapshotCompute, OverheadAllocateRequest
 )
 from app.tenancy.data_access import TenantData
+from app.services.expense_amount import expense_amount
+from app.services.money_amount import is_number
 from app.services.overhead_lifecycle import (  # OH-01
     KeyedWrite, NOT_ARCHIVED, STATUS_ARCHIVED, audit_overhead_event, require_key,
     COMPUTE_LOCK, allocation_version_key, overhead_lock, period_key, period_lock,
@@ -337,6 +339,7 @@ async def create_overhead_cost(data: OverheadCostCreate, user: dict = Depends(re
     tenant = _tenant(user)
     if not check_overhead_access(user, write=True):
         raise HTTPException(status_code=403, detail="Access denied")
+    expense_amount(data.amount, data.name)             # BOT3-05: 422 before any write
     if data.frequency not in OVERHEAD_FREQUENCIES:
         raise HTTPException(status_code=400, detail="Invalid frequency")
     if data.allocation_type not in OVERHEAD_ALLOCATION_TYPES:
@@ -371,6 +374,11 @@ async def update_overhead_cost(cost_id: str, data: OverheadCostUpdate, user: dic
     existing = await tenant.overhead_costs.find_one({"id": cost_id, "org_id": user["org_id"]}, {"_id": 0})
     if not existing:
         raise HTTPException(status_code=404, detail="Cost not found")
+    # BOT3-05: an amount that is sent and changes must be valid (an explicit null is "missing");
+    # an old wrong amount sent back unchanged does not block the edit of another field.
+    if "amount" in data.model_fields_set and not (
+            is_number(data.amount) and data.amount == existing.get("amount")):
+        expense_amount(data.amount, data.name or existing.get("name") or "разход")
     updates = {k: v for k, v in data.model_dump().items() if v is not None}
     if "frequency" in updates and updates["frequency"] not in OVERHEAD_FREQUENCIES:
         raise HTTPException(status_code=400, detail="Invalid frequency")

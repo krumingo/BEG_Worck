@@ -2147,6 +2147,13 @@ async def get_pay_run_allocations(
 
 # ── Payment Slips ──────────────────────────────────────────────────
 
+def _require_slip_reader(user: dict) -> None:
+    """Payment slips are for the finance roles; the field roles do not see pay, not even
+    their own (Р182, BOT5-04). Before any read."""
+    if user["role"] not in ("Admin", "Owner", "Accountant"):
+        raise HTTPException(status_code=403, detail="Insufficient permissions")
+
+
 @router.get("/payment-slips")
 async def list_payment_slips(
     user: dict = Depends(get_current_user),
@@ -2157,11 +2164,7 @@ async def list_payment_slips(
 ):
     tenant = _tenant(user)
     org_id = user["org_id"]
-    # Сигурност: техникът вижда само своите фишове; платежни роли (Admin/Owner/Accountant) — всички; други — забранено.
-    if user["role"] == "Technician":
-        employee_id = user["id"]
-    elif user["role"] not in ("Admin", "Owner", "Accountant"):
-        raise HTTPException(status_code=403, detail="Insufficient permissions")
+    _require_slip_reader(user)
     q = {"org_id": org_id, "archived": {"$ne": True}}
     if employee_id:
         q["employee_id"] = employee_id
@@ -2178,24 +2181,20 @@ async def list_payment_slips(
 
 @router.get("/payment-slips/{slip_id}")
 async def get_payment_slip(slip_id: str, user: dict = Depends(get_current_user)):
+    _require_slip_reader(user)
     tenant = _tenant(user)
     slip = await tenant.payment_slips.find_one(
         {"id": slip_id, "org_id": user["org_id"]}, {"_id": 0}
     )
     if not slip:
         raise HTTPException(status_code=404, detail="Slip not found")
-    # Сигурност: техникът вижда само своя фиш; невалидни роли — забранено.
-    if user["role"] == "Technician":
-        if slip.get("employee_id") != user["id"]:
-            raise HTTPException(status_code=404, detail="Slip not found")
-    elif user["role"] not in ("Admin", "Owner", "Accountant"):
-        raise HTTPException(status_code=403, detail="Insufficient permissions")
     return await effective_slip_one(tenant, slip)
 
 
 @router.get("/payment-slips/{slip_id}/pdf")
 async def export_slip_pdf(slip_id: str, user: dict = Depends(get_current_user)):
     """Generate printable PDF payment slip."""
+    _require_slip_reader(user)                 # BOT5-04: had no role check at all
     tenant = _tenant(user)
     from fastapi.responses import StreamingResponse
     import io

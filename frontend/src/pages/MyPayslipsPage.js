@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { useAuth } from "@/contexts/AuthContext";
 import { useNavigate } from "react-router-dom";
 import API from "@/lib/api";
-import { isFieldRole } from "@/lib/financeAccess";
+import { canReadFinance, isFieldRole } from "@/lib/financeAccess";
 import { payTypeLabel } from "@/lib/payTypes";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -51,6 +51,8 @@ const STATUS_LABEL = {
 export default function MyPayslipsPage() {
   const { user } = useAuth();
   if (isFieldRole(user?.role)) return <FieldRolePayslipsNotice />;
+  // RC90 fix-04b (Р182): the server gives slips to Owner / Admin / Accountant only.
+  if (!canReadFinance(user?.role)) return <OfficePayslipsNotice />;
   return <MyPayslipsList />;
 }
 
@@ -63,6 +65,18 @@ function FieldRolePayslipsNotice() {
         <div className="flex items-center gap-2"><Receipt className="w-5 h-5 text-muted-foreground" /><h1 className="text-lg font-semibold">{t("wp01.payslips.fieldRoleTitle")}</h1></div>
         <p className="text-sm text-muted-foreground">{t("wp01.payslips.fieldRoleText")}</p>
         <Button onClick={() => navigate("/tech/my-money")} data-testid="payslips-open-hours">{t("wp01.payslips.openHours")}</Button>
+      </div>
+    </div>
+  );
+}
+
+function OfficePayslipsNotice() {
+  const { t } = useTranslation();
+  return (
+    <div className="p-8 max-w-[560px]" data-testid="payslips-office-only">
+      <div className="rounded-xl border border-border bg-card p-6 space-y-3">
+        <div className="flex items-center gap-2"><Receipt className="w-5 h-5 text-muted-foreground" /><h1 className="text-lg font-semibold">{t("wp01.payslips.fieldRoleTitle")}</h1></div>
+        <p className="text-sm text-muted-foreground">{t("wp04.payslips.officeOnly")}</p>
       </div>
     </div>
   );

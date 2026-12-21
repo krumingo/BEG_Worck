@@ -2,6 +2,7 @@ import { useEffect, useState, useCallback, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { useAuth } from "@/contexts/AuthContext";
 import API from "@/lib/api";
+import AdvanceApprovals from "@/components/AdvanceApprovals";
 import { apiErrorText, createKeyHolder, idempotencyHeaders } from "@/lib/idempotency";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -85,6 +86,7 @@ export default function AdvancesPage() {
   const [repayDialog, setRepayDialog] = useState(null);
   const [repayAmount, setRepayAmount] = useState("");
   const [repayAccount, setRepayAccount] = useState("");
+  const [approvalsKey, setApprovalsKey] = useState(0);   // BOT3-06: re-read the waiting advances
 
   const fetchData = useCallback(async () => {
     try {
@@ -130,7 +132,7 @@ export default function AdvancesPage() {
     }
     setSaving(true);
     try {
-      await API.post("/advances", {
+      const res = await API.post("/advances", {
         user_id: isGuest ? null : formUserId,
         guest_name: isGuest ? formGuestName.trim() : null,
         type: formType,
@@ -144,6 +146,12 @@ export default function AdvancesPage() {
       }, idempotencyHeaders(advanceKey.get()));
       advanceKey.settle();
       setDialogOpen(false);
+      // Р118: above the firm's limit nothing is given yet — it waits for the second person
+      if (res.status === 202 || res.data?.approval_required) {
+        setApprovalsKey((k) => k + 1);
+        alert(res.data?.message || t("wp04.pay.waitingApproval"));
+        return;
+      }
       await fetchData();
     } catch (err) {
       advanceKey.settle(err);
@@ -194,6 +202,8 @@ export default function AdvancesPage() {
           <Plus className="w-4 h-4 mr-2" /> {t("advances.newAdvance")}
         </Button>
       </div>
+
+      <AdvanceApprovals refreshKey={approvalsKey} onGiven={fetchData} formatCurrency={formatCurrency} />
 
       {/* Filters */}
       <div className="flex items-center gap-3 mb-6" data-testid="advances-filters">
