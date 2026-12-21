@@ -8,6 +8,7 @@ from app.db import db
 from app.deps.auth import get_current_user
 from app.permissions.money_write import require_finance_read
 from app.services.project_pnl import compute_project_pnl, compute_pnl_trend
+from app.services.project_status_flow import FIN_CLOSED
 from app.tenancy.data_access import TenantData
 
 
@@ -89,16 +90,21 @@ async def get_pnl_trend(
 
 @router.get("/org/pnl-overview")
 async def get_org_pnl_overview(
+    include_closed: bool = False,
     _sec02: dict = Depends(require_finance_read(
         "finance.org_pnl_overview.read", module=None, resource_type="org_pnl_overview")),  # SEC-02 (R20-1): before any read
     user: dict = Depends(get_current_user)):
-    """P&L overview for all projects in the organization."""
+    """P&L overview of the organization's open projects. RC90 WP-13 (FLOW-001 P-10): the
+    closed ones (Completed / FinanciallyClosed) are never dropped silently — ``closed_count``
+    says how many are not in the totals and ``include_closed=true`` adds them."""
     tenant = _tenant(user)
     org_id = user["org_id"]
+    closed = ["Completed", FIN_CLOSED]
+    closed_count = await tenant.projects.count_documents({"org_id": org_id, "status": {"$in": closed}})
     projects = await tenant.projects.find(
-        {"org_id": org_id, "status": {"$in": ["Active", "Draft", "Paused"]}},
+        {"org_id": org_id, "status": {"$in": ["Active", "Draft", "Paused"] + (closed if include_closed else [])}},
         {"_id": 0, "id": 1, "name": 1, "code": 1, "status": 1},
-    ).to_list(100)
+    ).to_list(None)
 
     results = []
     totals = {"budget": 0, "revenue": 0, "expense": 0, "profit": 0}
@@ -126,7 +132,8 @@ async def get_org_pnl_overview(
     totals = {k: round(v, 2) for k, v in totals.items()}
     totals["margin_pct"] = round(totals["profit"] / totals["revenue"] * 100, 1) if totals["revenue"] > 0 else 0
 
-    return {"projects": results, "totals": totals}
+    return {"projects": results, "totals": totals, "include_closed": include_closed,
+            "closed_count": closed_count}
 
 
 # ── Aggregated PnL + Profit Attribution ──
@@ -149,3 +156,62 @@ async def get_pnl_attribution(user: dict = Depends(get_current_user)):
     from app.services.pnl_aggregator import compute_org_profit_attribution
     return await compute_org_profit_attribution(user["org_id"])
 
+
+# ── RC90 WP-13: the object dashboard (Р102, Р103, Р105, Р106; FLOW-008) ──
+
+async def _project_or_404(tenant: TenantData, project_id: str) -> dict:
+    project = await tenant.projects.find_one({"id": project_id}, {"_id": 0})
+    if not project:
+        raise HTTPException(status_code=404, detail="Project not found")
+    return project
+
+
+@router.get("/projects/{project_id}/object-dashboard")
+async def get_object_dashboard(
+    project_id: str,
+    _sec02: dict = Depends(require_finance_read(
+        "finance.object_dashboard.read", module=None, resource_type="object_dashboard")),  # SEC-02 (R20-2): before any read
+    user: dict = Depends(get_current_user)):
+    """„Парични потоци“ (3 rows), invoices, labor, materials, advance, reasons „на минус“."""
+    from app.services.project_dashboard import object_dashboard
+    tenant = _tenant(user)
+    return await object_dashboard(tenant, user["org_id"], await _project_or_404(tenant, project_id))
+
+
+@router.get("/projects/{project_id}/object-dashboard/records")
+async def get_object_dashboard_records(
+    project_id: str,
+    figure: str,
+    activity: Optional[str] = None,
+    _sec02: dict = Depends(require_finance_read(
+        "finance.object_dashboard_records.read", module=None, resource_type="object_dashboard")),  # SEC-02 (R20-2): before any read
+    user: dict = Depends(get_current_user)):
+    """The records under one figure of the dashboard — their sum IS the figure."""
+    from app.services.project_dashboard import object_records
+    tenant = _tenant(user)
+    out = await object_records(tenant, user["org_id"], await _project_or_404(tenant, project_id),
+                               figure, activity)
+    if out is None:
+        raise HTTPException(status_code=404, detail="Няма такова число на таблото")
+    return out
+
+
+@router.get("/org/objects-cash")
+async def get_objects_cash(
+    _sec02: dict = Depends(require_finance_read(
+        "finance.objects_cash.read", module=None, resource_type="objects_cash")),  # SEC-02 (R20-1): before any read
+    user: dict = Depends(get_current_user)):
+    """Р105: every object's three numbers, „обекти на минус“ and the comparison with the cash."""
+    from app.services.project_dashboard import objects_cash
+    return await objects_cash(_tenant(user), user["org_id"])
+
+
+@router.get("/org/objects-cash/records")
+async def get_objects_cash_records(
+    kind: str,
+    _sec02: dict = Depends(require_finance_read(
+        "finance.objects_cash_records.read", module=None, resource_type="objects_cash")),  # SEC-02 (R20-1): before any read
+    user: dict = Depends(get_current_user)):
+    """The money movements without an object, of one kind."""
+    from app.services.project_dashboard import objects_cash
+    return await objects_cash(_tenant(user), user["org_id"], with_records=kind)

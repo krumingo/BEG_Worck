@@ -24,6 +24,8 @@ import PendingPaymentsCard from "@/components/PendingPaymentsCard";
 import { canReadFinance } from "@/lib/financeAccess";
 import UnclearStatusCard from "@/components/UnclearStatusCard";
 import FinancePulseCard from "@/components/FinancePulseCard";
+import AttentionCards from "@/components/AttentionCards";
+import ObjectsCash from "@/components/ObjectsCash";
 import ProfitAttributionWidget from "@/components/ProfitAttributionWidget";
 
 export default function DashboardPage() {
@@ -143,6 +145,10 @@ export default function DashboardPage() {
           </div>
         ))}
       </div>
+
+      {/* RC90 WP-13 (FLOW-015, FLOW-008): what waits for a person; objects on the minus */}
+      {(isManager || seesFinance) && <AttentionCards />}
+      {seesFinance && <ObjectsCash mode="negative" />}
 
       {/* FINANCE PULSE */}
       {seesFinance && <FinancePulseCard />}

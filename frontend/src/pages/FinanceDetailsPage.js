@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router-dom";
 import API from "@/lib/api";
+import { fetchAllPages } from "@/lib/pagedFetch";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -272,11 +273,11 @@ export default function FinanceDetailsPage() {
   const handleExport = useCallback(async () => {
     toast.info("Експортиране...");
     try {
-      const params = buildParams();
-      const res = await API.get(`/reports/finance-details/transactions?${params}&page=1&page_size=10000`);
-      
+      // RC90 WP-13: the server gives at most 100 rows a page (10000 was a 422) → page by page
+      const items = await fetchAllPages(API.get, "/reports/finance-details/transactions", {
+        params: Object.fromEntries(new URLSearchParams(buildParams())), maxPages: 1000 });
+
       // Convert to CSV
-      const items = res.data.items;
       const headers = ["Дата", "Тип", "Посока", "Сума", "Описание"];
       const rows = items.map(item => [
         item.date,

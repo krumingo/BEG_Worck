@@ -11,6 +11,7 @@ from app.deps.auth import get_current_user
 from app.deps.modules import require_m9
 from app.utils.audit import log_audit
 from app.permissions.money_write import require_money_write
+from app.permissions.money_input import money_value
 from ..models.overhead import (
     OVERHEAD_FREQUENCIES, OVERHEAD_ALLOCATION_TYPES, OVERHEAD_METHODS,
     OverheadCategoryCreate, OverheadCategoryUpdate,
@@ -46,6 +47,23 @@ def check_overhead_access(user: dict, write: bool = False) -> bool:
     only, for reads too. The former SiteManager read is removed; ``write`` is kept for the
     callers' signature (the write rule was already the same three roles)."""
     return user["role"] in ["Admin", "Owner", "Accountant"]
+
+
+def check_overhead_values(values: dict, before: Optional[dict] = None) -> None:
+    """BOT3-05 (CLAUDE.md §14 validation): an overhead is a cost — its amount is a finite
+    number > 0 in whole cents, the VAT is 0–100 %, an asset's life is at least one month;
+    422 before any write. On an edit only the fields that change are checked, so a legacy
+    value can still be corrected."""
+    before = before or {}
+    for field in ("amount", "purchase_cost"):
+        if field in values and values[field] != before.get(field):
+            money_value(values[field], field)
+    vat = values.get("vat_percent")
+    if vat is not None and vat != before.get("vat_percent") and not 0 <= vat <= 100:
+        raise HTTPException(status_code=422, detail="ДДС е между 0 и 100 %")
+    life = values.get("useful_life_months")
+    if life is not None and life != before.get("useful_life_months") and life <= 0:
+        raise HTTPException(status_code=422, detail="Срокът на ползване е поне 1 месец")
 
 
 # ── OH-01: archive instead of delete (CLAUDE.md §2.9, FLOW-024) ────
@@ -323,6 +341,7 @@ async def create_overhead_cost(data: OverheadCostCreate, user: dict = Depends(re
         raise HTTPException(status_code=400, detail="Invalid frequency")
     if data.allocation_type not in OVERHEAD_ALLOCATION_TYPES:
         raise HTTPException(status_code=400, detail="Invalid allocation type")
+    check_overhead_values(data.model_dump())
     now = datetime.now(timezone.utc).isoformat()
     doc = {
         "id": str(uuid.uuid4()),
@@ -357,6 +376,7 @@ async def update_overhead_cost(cost_id: str, data: OverheadCostUpdate, user: dic
         raise HTTPException(status_code=400, detail="Invalid frequency")
     if "allocation_type" in updates and updates["allocation_type"] not in OVERHEAD_ALLOCATION_TYPES:
         raise HTTPException(status_code=400, detail="Invalid allocation type")
+    check_overhead_values(updates, existing)
     updates["updated_at"] = datetime.now(timezone.utc).isoformat()
     # FG-87: the NEW date too — moving a cost into a computed period is an edit of a used cost
     usage = await _cost_usage(tenant, existing) or await _cost_usage(tenant, {**existing, **updates})
@@ -410,6 +430,7 @@ async def create_overhead_asset(data: OverheadAssetCreate, user: dict = Depends(
     tenant = _tenant(user)
     if not check_overhead_access(user, write=True):
         raise HTTPException(status_code=403, detail="Access denied")
+    check_overhead_values(data.model_dump())
     now = datetime.now(timezone.utc).isoformat()
     doc = {
         "id": str(uuid.uuid4()),
@@ -443,6 +464,7 @@ async def update_overhead_asset(asset_id: str, data: OverheadAssetUpdate, user: 
     if not existing:
         raise HTTPException(status_code=404, detail="Asset not found")
     updates = {k: v for k, v in data.model_dump().items() if v is not None}
+    check_overhead_values(updates, existing)
     updates["updated_at"] = datetime.now(timezone.utc).isoformat()
     return await _guarded_update(tenant, tenant.overhead_assets, user, "overhead_asset",
                                  existing, await _asset_usage(tenant, existing), updates)

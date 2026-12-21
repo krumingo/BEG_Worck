@@ -142,6 +142,7 @@ import MediaGalleryPage from "@/components/media/MediaGalleryPage";
 // === RC90 WP-12 IMPORTS END ===
 
 // === RC90 WP-13 IMPORTS BEGIN ===
+import StatisticsPage from "@/pages/StatisticsPage";
 // === RC90 WP-13 IMPORTS END ===
 
 // === RC90 WP-14 IMPORTS BEGIN ===
@@ -429,6 +430,7 @@ function AppRoutes() {
       {/* === RC90 WP-12 ROUTES END === */}
 
       {/* === RC90 WP-13 ROUTES BEGIN === */}
+      <Route path="/statistics" element={<FinanceRoute><StatisticsPage /></FinanceRoute>} />
       {/* === RC90 WP-13 ROUTES END === */}
 
       {/* === RC90 WP-14 ROUTES BEGIN === */}
