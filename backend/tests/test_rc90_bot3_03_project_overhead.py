@@ -158,7 +158,6 @@ def test_08_overhead_cost_input_and_roles(monkeypatch, backend, mode):
     run(monkeypatch, backend, mode, scenario, extra_routers=_routers())
 
 
-@pytest.mark.xfail(strict=True, reason="BOT3-05")
 def test_08b_overhead_cost_negative_amount_refused(monkeypatch, backend, mode):
     async def scenario(c, op):
         r = await c.post("/api/overhead/categories", json={"name": "Офис", "description": ""},

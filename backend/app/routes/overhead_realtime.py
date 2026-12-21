@@ -5,7 +5,6 @@ from fastapi import APIRouter, Depends, HTTPException
 from typing import Optional, List
 from datetime import datetime, timezone
 from pydantic import BaseModel
-import math
 import uuid
 
 from app.db import db
@@ -14,7 +13,7 @@ from app.deps.modules import require_m4
 from app.services.overhead_realtime import compute_realtime_overhead
 from app.tenancy.data_access import TenantData
 from app.permissions.money_write import require_money_write, require_finance_read
-from app.services.money_amount import is_number
+from app.services.expense_amount import expense_amount
 from app.services import leave_vocabulary                    # RC90 WP-04: one leave/sick dictionary
 
 
@@ -302,17 +301,7 @@ def _fixed_expenses_total(categories: list) -> float:
     for n, row in enumerate(categories, 1):
         row = row if isinstance(row, dict) else {}
         name = str(row.get("name") or row.get("category") or "ред %d" % n)
-        amount = row.get("amount")
-        if amount is None:
-            problem = "Въведете сума за „%s“"
-        elif not is_number(amount) or not math.isfinite(amount):
-            problem = "Сумата за „%s“ трябва да е число"
-        elif amount < 0:                               # BOT3-04: an expense is not negative
-            problem = "Сумата за „%s“ не може да е отрицателна"
-        else:
-            total += amount
-            continue
-        raise HTTPException(status_code=422, detail=problem % name)
+        total += expense_amount(row.get("amount"), name)   # BOT3-04: not negative either
     return round(total, 2)
 
 
