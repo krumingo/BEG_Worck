@@ -27,7 +27,12 @@ def err(status: int, code: str, message: str, **extra) -> HTTPException:
 def num(value: Any, field: str, *, allow_zero: bool = False) -> float:
     """A finite JSON number (> 0, or >= 0 with ``allow_zero``), else 422."""
     import math
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+    try:
+        ok = not isinstance(value, bool) and isinstance(value, (int, float)) \
+            and math.isfinite(value)
+    except OverflowError:                         # an integer too large for a number
+        ok = False
+    if not ok:
         raise err(422, "QTY_INVALID", "Полето %s трябва да е число" % field, field=field)
     if value < 0 or (value == 0 and not allow_zero):
         raise err(422, "QTY_INVALID", "Количеството (%s) трябва да е по-голямо от 0" % field,
@@ -37,6 +42,44 @@ def num(value: Any, field: str, *, allow_zero: bool = False) -> float:
 
 def r4(value: float) -> float:
     return round(float(value or 0), 4)
+
+
+# The body fields of requests and deliveries, by JSON shape (BOT2-12).
+_TEXT_FIELDS = frozenset((
+    "project_id", "request_id", "line_id", "claim_id", "driver_id", "vehicle_unit_id",
+    "warehouse_id", "supplier_id", "supplier_name", "type", "delivery_mode", "decision",
+    "status", "date", "needed_when", "needed_date", "stage_name", "notes", "note", "reason",
+    "source_channel", "source_offer_id", "source_offer_type", "item_id", "material_name",
+    "unit", "category", "linked_offer_line_id"))
+_TEXT_LISTS = frozenset(("line_ids", "file_ids"))
+
+
+def check_body(data: Any, where: str = "") -> None:
+    """A malformed body answers 422 with the field, never 500: ``null`` counts as absent;
+    unknown fields are ignored, as before."""
+    def bad(field, kind):
+        return err(422, "BODY_INVALID", "Полето %s трябва да е %s" % (where + field, kind),
+                   field=where + field)
+    for field, value in data.items():
+        if value is None:
+            continue
+        if field in _TEXT_FIELDS and not isinstance(value, str):
+            raise bad(field, "текст")
+        if field in _TEXT_LISTS and not (
+                isinstance(value, list) and all(isinstance(x, str) for x in value)):
+            raise bad(field, "списък от текстове")
+        if field == "lines":
+            if not (isinstance(value, list) and all(isinstance(x, dict) for x in value)):
+                raise bad(field, "списък от редове")
+            for i, line in enumerate(value):
+                check_body(line, "%slines[%d]." % (where, i))
+        if field == "source":
+            if not isinstance(value, dict):
+                raise bad(field, "обект")
+            check_body(value, where + "source.")
+        if field == "items" and not (isinstance(value, dict) and all(
+                x is None or isinstance(x, str) for x in value.values())):
+            raise bad(field, "ред → артикул")
 
 
 async def check_files(tenant, file_ids: List[str]) -> List[str]:

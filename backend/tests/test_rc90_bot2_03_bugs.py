@@ -233,7 +233,6 @@ def test_request_numbers_stay_unique_after_the_old_route(w):
 
 
 # ═══════════════ BOT2-12 — a malformed body answers 500 instead of 422
-@bug(12)
 @pytest.mark.parametrize("lines", ["лепило", [["лепило", 2]], [{"material_name": 5, "qty": 1}]])
 def test_malformed_lines_answer_422(w, lines):
     r = w.create(lines=lines)

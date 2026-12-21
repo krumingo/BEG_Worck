@@ -401,3 +401,59 @@ def test_only_live_files_of_the_company_are_photos_everywhere(w):
     assert code(w.post("tech", url, {"lines": [line], "file_ids": ["f-foreign"]})) == \
         "FILE_NOT_FOUND"
     _ok(w.post("tech", url, {"lines": [line], "file_ids": ["ph-1"]}))
+
+
+# ═══════════════ BOT2-12 — a malformed body is 422 with the field, never 500
+BAD_BODIES = [
+    ({"lines": "лепило"}, "lines"), ({"lines": [["лепило", 2]]}, "lines"),
+    ({"lines": [{"material_name": 5, "qty": 1}]}, "lines[0].material_name"),
+    ({"lines": [{"material_name": "x", "qty": 1, "unit": ["бр"]}]}, "lines[0].unit"),
+    ({"project_id": {"$ne": None}}, "project_id"), ({"needed_when": ["today"]}, "needed_when")]
+
+
+@pytest.mark.parametrize("extra,field", BAD_BODIES)
+def test_a_malformed_request_names_the_field(w, extra, field):
+    r = w.post("tech", "/material-requests", dict(
+        {"project_id": P1, "lines": [{"item_id": GLUE, "qty": 1}]}, **extra))
+    assert r.status_code == 422 and r.json()["detail"]["field"] == field, r.text
+    assert w.db.material_requests.count_documents({}) == 0
+
+
+def test_no_decision_or_trip_step_answers_500_to_a_malformed_body(w):
+    req = w.new_request()
+    base = "/material-requests/%s" % req["id"]
+    lid = req["lines"][0]["id"]
+    for who, url, body in [
+            ("owner", base + "/approve", {"source": "склад"}),
+            ("owner", base + "/approve", {"source": {"type": ["warehouse"]}}),
+            ("owner", base + "/approve", {"items": [["a", "b"]]}),
+            ("owner", base + "/approve", {"items": {lid: {"$ne": 1}}}),
+            ("owner", base + "/reject", {"reason": 5}),
+            ("tech", base + "/accept", {"lines": "всичко"})]:
+        r = w.post(who, url, body)
+        assert r.status_code == 422, (url, body, r.status_code)
+    r = w.http.put("/api" + base, headers=w.auth("tech"), json={"lines": [5]})
+    assert r.status_code == 422
+    _ok(w.approve(req))
+    tid = _ok(w.take(req))["trip"]["id"]
+    trip = "/deliveries/%s" % tid
+    for url, body in [
+            ("/deliveries/take", {"request_id": ["x"], "all": True}),
+            ("/deliveries/take", {"request_id": req["id"], "line_ids": [{"a": 1}]}),
+            (trip + "/release", {"request_id": 5, "line_id": 6}),
+            (trip + "/load", {"lines": ["x"]}),
+            (trip + "/load", {"request_id": req["id"], "line_id": lid, "status": {}}),
+            (trip + "/load", {"request_id": req["id"], "line_id": lid, "status": "ok",
+                              "qty": 10 ** 400}),
+            (trip + "/load", {"request_id": req["id"], "line_id": lid, "status": "dmg",
+                              "qty_bad": 1, "file_ids": "ph-1"}),
+            (trip + "/invoice", {"file_ids": [5]}),
+            ("/deliveries/day-close", {"date": 20261221})]:
+        r = w.post("drv", url, body)
+        assert r.status_code == 422, (url, body, r.status_code, r.text)
+    _ok(w.load_all(tid))
+    _ok(w.depart(tid))
+    _ok(w.unload(tid))
+    r = w.post("tech", "%s/stops/%s/accept" % (trip, P1), {"lines": {"0": 1}, "note": ["x"]})
+    assert r.status_code == 422
+    _ok(w.accept(tid, req, {0: 10}))

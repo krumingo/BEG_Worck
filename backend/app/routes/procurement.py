@@ -128,6 +128,7 @@ async def create_material_request(data: dict, request: Request,
     number and status "wait" at once — never a draft; Technician / Worker /
     SiteManager of the project, Owner / Admin. Idempotency-Key required."""
     tenant = _tenant(user)
+    wp05.check_body(data)                               # BOT2-12: 422, never 500
     await wp05_rq.precheck_create(tenant, user, data)   # 403/404 before 428
     op = wp05.KeyedOp(tenant, user, "material_request.create",
                       request.headers.get("Idempotency-Key"))
@@ -254,6 +255,7 @@ async def update_material_request(req_id: str, data: dict, request: Request,
     """RC90 WP-05 (FLOW-020): PUT no longer changes the status."""
     tenant = _tenant(user)
     await _visible_request(tenant, user, req_id)
+    wp05.check_body(data)
     op = wp05.KeyedOp(tenant, user, "material_request.update",
                       request.headers.get("Idempotency-Key"))
     return await op.run({"id": req_id, "body": data},
@@ -282,6 +284,7 @@ async def _visible_request(tenant, user: dict, req_id: str) -> dict:
 async def _decision(request: Request, user: dict, action: str, payload: dict, fn):
     tenant = _tenant(user)
     await _visible_request(tenant, user, payload["id"])
+    wp05.check_body(payload.get("body") or {})
     op = wp05.KeyedOp(tenant, user, action, request.headers.get("Idempotency-Key"))
     return await op.run(payload, lambda: fn(tenant, op))
 
