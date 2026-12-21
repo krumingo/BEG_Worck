@@ -1033,6 +1033,11 @@
    "finance.money_values.read"
   ],
   [
+   "PUT /api/alarms/{event_id}/assignee",
+   "R20-5M",
+   "finance.money_values.read"
+  ],
+  [
    "all_reports",
    "R20-5",
    "finance.money_values.read"
@@ -1060,7 +1065,7 @@
  ],
  "mongo": "local replica set (oplog)",
  "outbound_http": "closed local port",
- "seconds": 270.0,
+ "seconds": 296.2,
  "rows": [
   {
    "mode": "off",
@@ -24975,7 +24980,8 @@
    "target": null,
    "status": 200,
    "written": [
-    "op.alarm_events"
+    "op.alarm_events",
+    "op.notifications"
    ],
    "foreign_ids": false
   },
@@ -24989,7 +24995,8 @@
    "target": null,
    "status": 200,
    "written": [
-    "op.alarm_events"
+    "op.alarm_events",
+    "op.notifications"
    ],
    "foreign_ids": false
   },
@@ -25027,7 +25034,8 @@
    "target": null,
    "status": 200,
    "written": [
-    "op.alarm_events"
+    "op.alarm_events",
+    "op.notifications"
    ],
    "foreign_ids": false
   },
@@ -28848,11 +28856,9 @@
    "probe": "GET /api/clients/{client_id}/summary",
    "rule": "R20-5M",
    "target": null,
-   "status": 200,
+   "status": 403,
    "written": [],
-   "foreign_ids": false,
-   "money_keys": [],
-   "leaks_7777": false
+   "foreign_ids": false
   },
   {
    "mode": "off",
@@ -28862,11 +28868,9 @@
    "probe": "GET /api/clients/{client_id}/summary",
    "rule": "R20-5M",
    "target": null,
-   "status": 200,
+   "status": 403,
    "written": [],
-   "foreign_ids": false,
-   "money_keys": [],
-   "leaks_7777": false
+   "foreign_ids": false
   },
   {
    "mode": "off",
@@ -28876,11 +28880,9 @@
    "probe": "GET /api/clients/{client_id}/summary",
    "rule": "R20-5M",
    "target": null,
-   "status": 200,
+   "status": 403,
    "written": [],
-   "foreign_ids": false,
-   "money_keys": [],
-   "leaks_7777": false
+   "foreign_ids": false
   },
   {
    "mode": "off",
@@ -29164,6 +29166,102 @@
    "role": "viewer",
    "legacy_role": "Viewer",
    "probe": "PUT /api/alarms/{event_id}/reopen",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "owner",
+   "legacy_role": "Owner",
+   "probe": "PUT /api/alarms/{event_id}/assignee",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "admin",
+   "legacy_role": "Admin",
+   "probe": "PUT /api/alarms/{event_id}/assignee",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "requester",
+   "legacy_role": "SiteManager",
+   "probe": "PUT /api/alarms/{event_id}/assignee",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "technician",
+   "legacy_role": "Technician",
+   "probe": "PUT /api/alarms/{event_id}/assignee",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "accountant",
+   "legacy_role": "Accountant",
+   "probe": "PUT /api/alarms/{event_id}/assignee",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "warehousekeeper",
+   "legacy_role": "Warehousekeeper",
+   "probe": "PUT /api/alarms/{event_id}/assignee",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "driver",
+   "legacy_role": "Driver",
+   "probe": "PUT /api/alarms/{event_id}/assignee",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "A",
+   "role": "viewer",
+   "legacy_role": "Viewer",
+   "probe": "PUT /api/alarms/{event_id}/assignee",
    "rule": "R20-5M",
    "target": null,
    "status": 422,
@@ -54055,7 +54153,8 @@
    "target": null,
    "status": 200,
    "written": [
-    "op.alarm_events"
+    "op.alarm_events",
+    "op.notifications"
    ],
    "foreign_ids": false
   },
@@ -54069,7 +54168,8 @@
    "target": null,
    "status": 200,
    "written": [
-    "op.alarm_events"
+    "op.alarm_events",
+    "op.notifications"
    ],
    "foreign_ids": false
   },
@@ -54107,7 +54207,8 @@
    "target": null,
    "status": 200,
    "written": [
-    "op.alarm_events"
+    "op.alarm_events",
+    "op.notifications"
    ],
    "foreign_ids": false
   },
@@ -57928,11 +58029,9 @@
    "probe": "GET /api/clients/{client_id}/summary",
    "rule": "R20-5M",
    "target": null,
-   "status": 200,
+   "status": 403,
    "written": [],
-   "foreign_ids": false,
-   "money_keys": [],
-   "leaks_7777": false
+   "foreign_ids": false
   },
   {
    "mode": "off",
@@ -57942,11 +58041,9 @@
    "probe": "GET /api/clients/{client_id}/summary",
    "rule": "R20-5M",
    "target": null,
-   "status": 200,
+   "status": 403,
    "written": [],
-   "foreign_ids": false,
-   "money_keys": [],
-   "leaks_7777": false
+   "foreign_ids": false
   },
   {
    "mode": "off",
@@ -57956,11 +58053,9 @@
    "probe": "GET /api/clients/{client_id}/summary",
    "rule": "R20-5M",
    "target": null,
-   "status": 200,
+   "status": 403,
    "written": [],
-   "foreign_ids": false,
-   "money_keys": [],
-   "leaks_7777": false
+   "foreign_ids": false
   },
   {
    "mode": "off",
@@ -58244,6 +58339,102 @@
    "role": "viewer",
    "legacy_role": "Viewer",
    "probe": "PUT /api/alarms/{event_id}/reopen",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "owner",
+   "legacy_role": "Owner",
+   "probe": "PUT /api/alarms/{event_id}/assignee",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "admin",
+   "legacy_role": "Admin",
+   "probe": "PUT /api/alarms/{event_id}/assignee",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "requester",
+   "legacy_role": "SiteManager",
+   "probe": "PUT /api/alarms/{event_id}/assignee",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "technician",
+   "legacy_role": "Technician",
+   "probe": "PUT /api/alarms/{event_id}/assignee",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "accountant",
+   "legacy_role": "Accountant",
+   "probe": "PUT /api/alarms/{event_id}/assignee",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "warehousekeeper",
+   "legacy_role": "Warehousekeeper",
+   "probe": "PUT /api/alarms/{event_id}/assignee",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "driver",
+   "legacy_role": "Driver",
+   "probe": "PUT /api/alarms/{event_id}/assignee",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "off",
+   "tenant": "B",
+   "role": "viewer",
+   "legacy_role": "Viewer",
+   "probe": "PUT /api/alarms/{event_id}/assignee",
    "rule": "R20-5M",
    "target": null,
    "status": 422,
@@ -87001,7 +87192,8 @@
    "target": null,
    "status": 200,
    "written": [
-    "op.alarm_events"
+    "op.alarm_events",
+    "op.notifications"
    ],
    "foreign_ids": false
   },
@@ -87015,7 +87207,8 @@
    "target": null,
    "status": 200,
    "written": [
-    "op.alarm_events"
+    "op.alarm_events",
+    "op.notifications"
    ],
    "foreign_ids": false
   },
@@ -87053,7 +87246,8 @@
    "target": null,
    "status": 200,
    "written": [
-    "op.alarm_events"
+    "op.alarm_events",
+    "op.notifications"
    ],
    "foreign_ids": false
   },
@@ -90874,11 +91068,9 @@
    "probe": "GET /api/clients/{client_id}/summary",
    "rule": "R20-5M",
    "target": null,
-   "status": 200,
+   "status": 403,
    "written": [],
-   "foreign_ids": false,
-   "money_keys": [],
-   "leaks_7777": false
+   "foreign_ids": false
   },
   {
    "mode": "shadow",
@@ -90888,11 +91080,9 @@
    "probe": "GET /api/clients/{client_id}/summary",
    "rule": "R20-5M",
    "target": null,
-   "status": 200,
+   "status": 403,
    "written": [],
-   "foreign_ids": false,
-   "money_keys": [],
-   "leaks_7777": false
+   "foreign_ids": false
   },
   {
    "mode": "shadow",
@@ -90902,11 +91092,9 @@
    "probe": "GET /api/clients/{client_id}/summary",
    "rule": "R20-5M",
    "target": null,
-   "status": 200,
+   "status": 403,
    "written": [],
-   "foreign_ids": false,
-   "money_keys": [],
-   "leaks_7777": false
+   "foreign_ids": false
   },
   {
    "mode": "shadow",
@@ -91190,6 +91378,102 @@
    "role": "viewer",
    "legacy_role": "Viewer",
    "probe": "PUT /api/alarms/{event_id}/reopen",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "owner",
+   "legacy_role": "Owner",
+   "probe": "PUT /api/alarms/{event_id}/assignee",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "admin",
+   "legacy_role": "Admin",
+   "probe": "PUT /api/alarms/{event_id}/assignee",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "requester",
+   "legacy_role": "SiteManager",
+   "probe": "PUT /api/alarms/{event_id}/assignee",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "technician",
+   "legacy_role": "Technician",
+   "probe": "PUT /api/alarms/{event_id}/assignee",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "accountant",
+   "legacy_role": "Accountant",
+   "probe": "PUT /api/alarms/{event_id}/assignee",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "warehousekeeper",
+   "legacy_role": "Warehousekeeper",
+   "probe": "PUT /api/alarms/{event_id}/assignee",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "driver",
+   "legacy_role": "Driver",
+   "probe": "PUT /api/alarms/{event_id}/assignee",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "A",
+   "role": "viewer",
+   "legacy_role": "Viewer",
+   "probe": "PUT /api/alarms/{event_id}/assignee",
    "rule": "R20-5M",
    "target": null,
    "status": 422,
@@ -116081,7 +116365,8 @@
    "target": null,
    "status": 200,
    "written": [
-    "op.alarm_events"
+    "op.alarm_events",
+    "op.notifications"
    ],
    "foreign_ids": false
   },
@@ -116095,7 +116380,8 @@
    "target": null,
    "status": 200,
    "written": [
-    "op.alarm_events"
+    "op.alarm_events",
+    "op.notifications"
    ],
    "foreign_ids": false
   },
@@ -116133,7 +116419,8 @@
    "target": null,
    "status": 200,
    "written": [
-    "op.alarm_events"
+    "op.alarm_events",
+    "op.notifications"
    ],
    "foreign_ids": false
   },
@@ -119954,11 +120241,9 @@
    "probe": "GET /api/clients/{client_id}/summary",
    "rule": "R20-5M",
    "target": null,
-   "status": 200,
+   "status": 403,
    "written": [],
-   "foreign_ids": false,
-   "money_keys": [],
-   "leaks_7777": false
+   "foreign_ids": false
   },
   {
    "mode": "shadow",
@@ -119968,11 +120253,9 @@
    "probe": "GET /api/clients/{client_id}/summary",
    "rule": "R20-5M",
    "target": null,
-   "status": 200,
+   "status": 403,
    "written": [],
-   "foreign_ids": false,
-   "money_keys": [],
-   "leaks_7777": false
+   "foreign_ids": false
   },
   {
    "mode": "shadow",
@@ -119982,11 +120265,9 @@
    "probe": "GET /api/clients/{client_id}/summary",
    "rule": "R20-5M",
    "target": null,
-   "status": 200,
+   "status": 403,
    "written": [],
-   "foreign_ids": false,
-   "money_keys": [],
-   "leaks_7777": false
+   "foreign_ids": false
   },
   {
    "mode": "shadow",
@@ -120270,6 +120551,102 @@
    "role": "viewer",
    "legacy_role": "Viewer",
    "probe": "PUT /api/alarms/{event_id}/reopen",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "owner",
+   "legacy_role": "Owner",
+   "probe": "PUT /api/alarms/{event_id}/assignee",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "admin",
+   "legacy_role": "Admin",
+   "probe": "PUT /api/alarms/{event_id}/assignee",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "requester",
+   "legacy_role": "SiteManager",
+   "probe": "PUT /api/alarms/{event_id}/assignee",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "technician",
+   "legacy_role": "Technician",
+   "probe": "PUT /api/alarms/{event_id}/assignee",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "accountant",
+   "legacy_role": "Accountant",
+   "probe": "PUT /api/alarms/{event_id}/assignee",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "warehousekeeper",
+   "legacy_role": "Warehousekeeper",
+   "probe": "PUT /api/alarms/{event_id}/assignee",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "driver",
+   "legacy_role": "Driver",
+   "probe": "PUT /api/alarms/{event_id}/assignee",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "shadow",
+   "tenant": "B",
+   "role": "viewer",
+   "legacy_role": "Viewer",
+   "probe": "PUT /api/alarms/{event_id}/assignee",
    "rule": "R20-5M",
    "target": null,
    "status": 422,
@@ -149353,7 +149730,8 @@
    "target": null,
    "status": 200,
    "written": [
-    "op.alarm_events"
+    "op.alarm_events",
+    "op.notifications"
    ],
    "foreign_ids": false
   },
@@ -149367,7 +149745,8 @@
    "target": null,
    "status": 200,
    "written": [
-    "op.alarm_events"
+    "op.alarm_events",
+    "op.notifications"
    ],
    "foreign_ids": false
   },
@@ -149409,7 +149788,8 @@
    "target": null,
    "status": 200,
    "written": [
-    "op.alarm_events"
+    "op.alarm_events",
+    "op.notifications"
    ],
    "foreign_ids": false
   },
@@ -153240,11 +153620,9 @@
    "probe": "GET /api/clients/{client_id}/summary",
    "rule": "R20-5M",
    "target": null,
-   "status": 200,
+   "status": 403,
    "written": [],
-   "foreign_ids": false,
-   "money_keys": [],
-   "leaks_7777": false
+   "foreign_ids": false
   },
   {
    "mode": "enforce",
@@ -153254,11 +153632,9 @@
    "probe": "GET /api/clients/{client_id}/summary",
    "rule": "R20-5M",
    "target": null,
-   "status": 200,
+   "status": 403,
    "written": [],
-   "foreign_ids": false,
-   "money_keys": [],
-   "leaks_7777": false
+   "foreign_ids": false
   },
   {
    "mode": "enforce",
@@ -153268,11 +153644,9 @@
    "probe": "GET /api/clients/{client_id}/summary",
    "rule": "R20-5M",
    "target": null,
-   "status": 200,
+   "status": 403,
    "written": [],
-   "foreign_ids": false,
-   "money_keys": [],
-   "leaks_7777": false
+   "foreign_ids": false
   },
   {
    "mode": "enforce",
@@ -153556,6 +153930,102 @@
    "role": "viewer",
    "legacy_role": "Viewer",
    "probe": "PUT /api/alarms/{event_id}/reopen",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "owner",
+   "legacy_role": "Owner",
+   "probe": "PUT /api/alarms/{event_id}/assignee",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "admin",
+   "legacy_role": "Admin",
+   "probe": "PUT /api/alarms/{event_id}/assignee",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "requester",
+   "legacy_role": "SiteManager",
+   "probe": "PUT /api/alarms/{event_id}/assignee",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "technician",
+   "legacy_role": "Technician",
+   "probe": "PUT /api/alarms/{event_id}/assignee",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "accountant",
+   "legacy_role": "Accountant",
+   "probe": "PUT /api/alarms/{event_id}/assignee",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "warehousekeeper",
+   "legacy_role": "Warehousekeeper",
+   "probe": "PUT /api/alarms/{event_id}/assignee",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "driver",
+   "legacy_role": "Driver",
+   "probe": "PUT /api/alarms/{event_id}/assignee",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "A",
+   "role": "viewer",
+   "legacy_role": "Viewer",
+   "probe": "PUT /api/alarms/{event_id}/assignee",
    "rule": "R20-5M",
    "target": null,
    "status": 422,
@@ -178789,7 +179259,8 @@
    "target": null,
    "status": 200,
    "written": [
-    "op.alarm_events"
+    "op.alarm_events",
+    "op.notifications"
    ],
    "foreign_ids": false
   },
@@ -178803,7 +179274,8 @@
    "target": null,
    "status": 200,
    "written": [
-    "op.alarm_events"
+    "op.alarm_events",
+    "op.notifications"
    ],
    "foreign_ids": false
   },
@@ -178845,7 +179317,8 @@
    "target": null,
    "status": 200,
    "written": [
-    "op.alarm_events"
+    "op.alarm_events",
+    "op.notifications"
    ],
    "foreign_ids": false
   },
@@ -182676,11 +183149,9 @@
    "probe": "GET /api/clients/{client_id}/summary",
    "rule": "R20-5M",
    "target": null,
-   "status": 200,
+   "status": 403,
    "written": [],
-   "foreign_ids": false,
-   "money_keys": [],
-   "leaks_7777": false
+   "foreign_ids": false
   },
   {
    "mode": "enforce",
@@ -182690,11 +183161,9 @@
    "probe": "GET /api/clients/{client_id}/summary",
    "rule": "R20-5M",
    "target": null,
-   "status": 200,
+   "status": 403,
    "written": [],
-   "foreign_ids": false,
-   "money_keys": [],
-   "leaks_7777": false
+   "foreign_ids": false
   },
   {
    "mode": "enforce",
@@ -182704,11 +183173,9 @@
    "probe": "GET /api/clients/{client_id}/summary",
    "rule": "R20-5M",
    "target": null,
-   "status": 200,
+   "status": 403,
    "written": [],
-   "foreign_ids": false,
-   "money_keys": [],
-   "leaks_7777": false
+   "foreign_ids": false
   },
   {
    "mode": "enforce",
@@ -182992,6 +183459,102 @@
    "role": "viewer",
    "legacy_role": "Viewer",
    "probe": "PUT /api/alarms/{event_id}/reopen",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "owner",
+   "legacy_role": "Owner",
+   "probe": "PUT /api/alarms/{event_id}/assignee",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "admin",
+   "legacy_role": "Admin",
+   "probe": "PUT /api/alarms/{event_id}/assignee",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "requester",
+   "legacy_role": "SiteManager",
+   "probe": "PUT /api/alarms/{event_id}/assignee",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "technician",
+   "legacy_role": "Technician",
+   "probe": "PUT /api/alarms/{event_id}/assignee",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "accountant",
+   "legacy_role": "Accountant",
+   "probe": "PUT /api/alarms/{event_id}/assignee",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "warehousekeeper",
+   "legacy_role": "Warehousekeeper",
+   "probe": "PUT /api/alarms/{event_id}/assignee",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "driver",
+   "legacy_role": "Driver",
+   "probe": "PUT /api/alarms/{event_id}/assignee",
+   "rule": "R20-5M",
+   "target": null,
+   "status": 422,
+   "written": [],
+   "foreign_ids": false
+  },
+  {
+   "mode": "enforce",
+   "tenant": "B",
+   "role": "viewer",
+   "legacy_role": "Viewer",
+   "probe": "PUT /api/alarms/{event_id}/assignee",
    "rule": "R20-5M",
    "target": null,
    "status": 422,
@@ -188041,7 +188604,7 @@
    "status": 200,
    "legacy_role": "Admin",
    "user_id": "18e2072c-c072-5aa6-9d53-a81d983b56a4",
-   "expected_tenant": "30908856-386b-49b7-82dc-184bfc37bcd4",
+   "expected_tenant": "03449303-191e-490d-8909-c140e4259cab",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 6,
    "events": [
@@ -188050,13 +188613,13 @@
      "result": "success",
      "retention_class": "R1",
      "source_flow": "FLOW-023",
-     "tenant_id": "30908856-386b-49b7-82dc-184bfc37bcd4",
+     "tenant_id": "03449303-191e-490d-8909-c140e4259cab",
      "actor_id": "18e2072c-c072-5aa6-9d53-a81d983b56a4",
      "actor_type": "human",
      "entity_type": "price_modifiers_config",
      "entity_id": "pm01probe-A-pm-org",
      "scope_type": "company",
-     "scope_id": "30908856-386b-49b7-82dc-184bfc37bcd4",
+     "scope_id": "03449303-191e-490d-8909-c140e4259cab",
      "structured_diff": {
       "before": {
        "modifiers": {},
@@ -188072,7 +188635,7 @@
      "tool_or_endpoint": "PUT /api/price-modifiers/org",
      "idempotency_key": "sec02f-off-admin-org",
      "sequence": 17,
-     "integrity_hash": "bf523bed3ae79cb3cf1440e3d3b33df8910d7026216770a1d9afb7b732e63be8"
+     "integrity_hash": "ecfb4a531adb2bef87e00552aea912f417aa5af250ea19e6ac00a3b9a4efdf6c"
     }
    ]
   },
@@ -188083,7 +188646,7 @@
    "status": 200,
    "legacy_role": "Admin",
    "user_id": "18e2072c-c072-5aa6-9d53-a81d983b56a4",
-   "expected_tenant": "30908856-386b-49b7-82dc-184bfc37bcd4",
+   "expected_tenant": "03449303-191e-490d-8909-c140e4259cab",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 7,
    "events": [
@@ -188092,7 +188655,7 @@
      "result": "success",
      "retention_class": "R1",
      "source_flow": "FLOW-023",
-     "tenant_id": "30908856-386b-49b7-82dc-184bfc37bcd4",
+     "tenant_id": "03449303-191e-490d-8909-c140e4259cab",
      "actor_id": "18e2072c-c072-5aa6-9d53-a81d983b56a4",
      "actor_type": "human",
      "entity_type": "price_modifiers_config",
@@ -188117,7 +188680,7 @@
      "tool_or_endpoint": "PUT /api/price-modifiers/project/6bd62732-cb67-5522-8b76-c2efbe56ed29",
      "idempotency_key": "sec02f-off-admin-project",
      "sequence": 18,
-     "integrity_hash": "3624283ffdc561bedfe3d4eeecf49385265084ba54d1cffc02a247ac04adcfba"
+     "integrity_hash": "b3f412815ec7c3cf92a6a01dee44bf62cee35842ff1b5334601a1b7c74b67c73"
     }
    ]
   },
@@ -188128,7 +188691,7 @@
    "status": 403,
    "legacy_role": "Accountant",
    "user_id": "369712bd-f368-5d8d-bf43-0851f544db32",
-   "expected_tenant": "30908856-386b-49b7-82dc-184bfc37bcd4",
+   "expected_tenant": "03449303-191e-490d-8909-c140e4259cab",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 8,
    "events": []
@@ -188140,7 +188703,7 @@
    "status": 200,
    "legacy_role": "Accountant",
    "user_id": "369712bd-f368-5d8d-bf43-0851f544db32",
-   "expected_tenant": "30908856-386b-49b7-82dc-184bfc37bcd4",
+   "expected_tenant": "03449303-191e-490d-8909-c140e4259cab",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 9,
    "events": [
@@ -188149,7 +188712,7 @@
      "result": "success",
      "retention_class": "R1",
      "source_flow": "FLOW-023",
-     "tenant_id": "30908856-386b-49b7-82dc-184bfc37bcd4",
+     "tenant_id": "03449303-191e-490d-8909-c140e4259cab",
      "actor_id": "369712bd-f368-5d8d-bf43-0851f544db32",
      "actor_type": "human",
      "entity_type": "price_modifiers_config",
@@ -188175,7 +188738,7 @@
      "tool_or_endpoint": "PUT /api/price-modifiers/project/6bd62732-cb67-5522-8b76-c2efbe56ed29",
      "idempotency_key": "sec02f-off-accountant-project",
      "sequence": 19,
-     "integrity_hash": "6d8e06682e06bd8017b273a3780951835ddef8bc17fae0f2fdf7515cd93c8e4c"
+     "integrity_hash": "af283a5ee504b1819bfef02c6eb6366ca687abc8d3e35cd5bd92cb9ee38b4ba4"
     }
    ]
   },
@@ -188186,7 +188749,7 @@
    "status": 403,
    "legacy_role": "Viewer",
    "user_id": "97e68a39-31af-5487-ab45-b21e80bceddc",
-   "expected_tenant": "30908856-386b-49b7-82dc-184bfc37bcd4",
+   "expected_tenant": "03449303-191e-490d-8909-c140e4259cab",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 10,
    "events": []
@@ -188198,7 +188761,7 @@
    "status": 403,
    "legacy_role": "Viewer",
    "user_id": "97e68a39-31af-5487-ab45-b21e80bceddc",
-   "expected_tenant": "30908856-386b-49b7-82dc-184bfc37bcd4",
+   "expected_tenant": "03449303-191e-490d-8909-c140e4259cab",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 11,
    "events": []
@@ -188210,7 +188773,7 @@
    "status": 200,
    "legacy_role": "Admin",
    "user_id": "18e2072c-c072-5aa6-9d53-a81d983b56a4",
-   "expected_tenant": "30908856-386b-49b7-82dc-184bfc37bcd4",
+   "expected_tenant": "03449303-191e-490d-8909-c140e4259cab",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 12,
    "events": [
@@ -188219,13 +188782,13 @@
      "result": "success",
      "retention_class": "R1",
      "source_flow": "FLOW-023",
-     "tenant_id": "30908856-386b-49b7-82dc-184bfc37bcd4",
+     "tenant_id": "03449303-191e-490d-8909-c140e4259cab",
      "actor_id": "18e2072c-c072-5aa6-9d53-a81d983b56a4",
      "actor_type": "human",
      "entity_type": "price_modifiers_config",
      "entity_id": "pm01probe-A-pm-org",
      "scope_type": "company",
-     "scope_id": "30908856-386b-49b7-82dc-184bfc37bcd4",
+     "scope_id": "03449303-191e-490d-8909-c140e4259cab",
      "structured_diff": {
       "before": {
        "modifiers": {
@@ -188243,7 +188806,7 @@
      "tool_or_endpoint": "PUT /api/price-modifiers/org",
      "idempotency_key": "sec02f-shadow-admin-org",
      "sequence": 20,
-     "integrity_hash": "26e563e552e1bd2b74d64da341b4a0f813c94d8a2574bf033f82634176e0965f"
+     "integrity_hash": "8e23a3f1cca63a686e7d135439c3dbb35a37630237925b8e457d7f46d5d29f37"
     }
    ]
   },
@@ -188254,7 +188817,7 @@
    "status": 200,
    "legacy_role": "Admin",
    "user_id": "18e2072c-c072-5aa6-9d53-a81d983b56a4",
-   "expected_tenant": "30908856-386b-49b7-82dc-184bfc37bcd4",
+   "expected_tenant": "03449303-191e-490d-8909-c140e4259cab",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 13,
    "events": [
@@ -188263,7 +188826,7 @@
      "result": "success",
      "retention_class": "R1",
      "source_flow": "FLOW-023",
-     "tenant_id": "30908856-386b-49b7-82dc-184bfc37bcd4",
+     "tenant_id": "03449303-191e-490d-8909-c140e4259cab",
      "actor_id": "18e2072c-c072-5aa6-9d53-a81d983b56a4",
      "actor_type": "human",
      "entity_type": "price_modifiers_config",
@@ -188289,7 +188852,7 @@
      "tool_or_endpoint": "PUT /api/price-modifiers/project/6bd62732-cb67-5522-8b76-c2efbe56ed29",
      "idempotency_key": "sec02f-shadow-admin-project",
      "sequence": 21,
-     "integrity_hash": "102eff7da7abc56d30d3fbdfde606fd2d47ebdabadcde65b6f5d0938dc4b67d0"
+     "integrity_hash": "47b5d7d0ea7a6156ef132caff4ccf9f59fdb767c5430fd33513db6c2fe362141"
     }
    ]
   },
@@ -188300,7 +188863,7 @@
    "status": 403,
    "legacy_role": "Accountant",
    "user_id": "369712bd-f368-5d8d-bf43-0851f544db32",
-   "expected_tenant": "30908856-386b-49b7-82dc-184bfc37bcd4",
+   "expected_tenant": "03449303-191e-490d-8909-c140e4259cab",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 14,
    "events": []
@@ -188312,7 +188875,7 @@
    "status": 200,
    "legacy_role": "Accountant",
    "user_id": "369712bd-f368-5d8d-bf43-0851f544db32",
-   "expected_tenant": "30908856-386b-49b7-82dc-184bfc37bcd4",
+   "expected_tenant": "03449303-191e-490d-8909-c140e4259cab",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 15,
    "events": [
@@ -188321,7 +188884,7 @@
      "result": "success",
      "retention_class": "R1",
      "source_flow": "FLOW-023",
-     "tenant_id": "30908856-386b-49b7-82dc-184bfc37bcd4",
+     "tenant_id": "03449303-191e-490d-8909-c140e4259cab",
      "actor_id": "369712bd-f368-5d8d-bf43-0851f544db32",
      "actor_type": "human",
      "entity_type": "price_modifiers_config",
@@ -188347,7 +188910,7 @@
      "tool_or_endpoint": "PUT /api/price-modifiers/project/6bd62732-cb67-5522-8b76-c2efbe56ed29",
      "idempotency_key": "sec02f-shadow-accountant-project",
      "sequence": 22,
-     "integrity_hash": "ec3cbde1a6014c27753d8fab17aa69100a488022d6af203c7c5b78816efff584"
+     "integrity_hash": "c026bcfc068b5266b787fe48c73dbf0ab6b68b5054e0200d7b7453bf1764149e"
     }
    ]
   },
@@ -188358,7 +188921,7 @@
    "status": 403,
    "legacy_role": "Viewer",
    "user_id": "97e68a39-31af-5487-ab45-b21e80bceddc",
-   "expected_tenant": "30908856-386b-49b7-82dc-184bfc37bcd4",
+   "expected_tenant": "03449303-191e-490d-8909-c140e4259cab",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 16,
    "events": []
@@ -188370,7 +188933,7 @@
    "status": 403,
    "legacy_role": "Viewer",
    "user_id": "97e68a39-31af-5487-ab45-b21e80bceddc",
-   "expected_tenant": "30908856-386b-49b7-82dc-184bfc37bcd4",
+   "expected_tenant": "03449303-191e-490d-8909-c140e4259cab",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 17,
    "events": []
@@ -188382,7 +188945,7 @@
    "status": 200,
    "legacy_role": "Admin",
    "user_id": "18e2072c-c072-5aa6-9d53-a81d983b56a4",
-   "expected_tenant": "30908856-386b-49b7-82dc-184bfc37bcd4",
+   "expected_tenant": "03449303-191e-490d-8909-c140e4259cab",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 18,
    "events": [
@@ -188391,13 +188954,13 @@
      "result": "success",
      "retention_class": "R1",
      "source_flow": "FLOW-023",
-     "tenant_id": "30908856-386b-49b7-82dc-184bfc37bcd4",
+     "tenant_id": "03449303-191e-490d-8909-c140e4259cab",
      "actor_id": "18e2072c-c072-5aa6-9d53-a81d983b56a4",
      "actor_type": "human",
      "entity_type": "price_modifiers_config",
      "entity_id": "pm01probe-A-pm-org",
      "scope_type": "company",
-     "scope_id": "30908856-386b-49b7-82dc-184bfc37bcd4",
+     "scope_id": "03449303-191e-490d-8909-c140e4259cab",
      "structured_diff": {
       "before": {
        "modifiers": {
@@ -188415,7 +188978,7 @@
      "tool_or_endpoint": "PUT /api/price-modifiers/org",
      "idempotency_key": "sec02f-enforce-admin-org",
      "sequence": 23,
-     "integrity_hash": "55275092237b655024c6403103388cc5076ea5543132e2481466dab1c9b7f459"
+     "integrity_hash": "1ca2cced0eaa41a528cbffd48ba5f738c75bf52eec6a1c4e15b566cfcb788b85"
     }
    ]
   },
@@ -188426,7 +188989,7 @@
    "status": 200,
    "legacy_role": "Admin",
    "user_id": "18e2072c-c072-5aa6-9d53-a81d983b56a4",
-   "expected_tenant": "30908856-386b-49b7-82dc-184bfc37bcd4",
+   "expected_tenant": "03449303-191e-490d-8909-c140e4259cab",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 19,
    "events": [
@@ -188435,7 +188998,7 @@
      "result": "success",
      "retention_class": "R1",
      "source_flow": "FLOW-023",
-     "tenant_id": "30908856-386b-49b7-82dc-184bfc37bcd4",
+     "tenant_id": "03449303-191e-490d-8909-c140e4259cab",
      "actor_id": "18e2072c-c072-5aa6-9d53-a81d983b56a4",
      "actor_type": "human",
      "entity_type": "price_modifiers_config",
@@ -188461,7 +189024,7 @@
      "tool_or_endpoint": "PUT /api/price-modifiers/project/6bd62732-cb67-5522-8b76-c2efbe56ed29",
      "idempotency_key": "sec02f-enforce-admin-project",
      "sequence": 24,
-     "integrity_hash": "eca053c0fc90f028b3a2b5bad7206142c67bea72b0bc6f67dcfa1c8197567c1b"
+     "integrity_hash": "c7408b469d021dcd1bcc937651ad9f8a2a7d62a591e1d4d0837e733506461807"
     }
    ]
   },
@@ -188472,7 +189035,7 @@
    "status": 403,
    "legacy_role": "Accountant",
    "user_id": "369712bd-f368-5d8d-bf43-0851f544db32",
-   "expected_tenant": "30908856-386b-49b7-82dc-184bfc37bcd4",
+   "expected_tenant": "03449303-191e-490d-8909-c140e4259cab",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 20,
    "events": []
@@ -188484,7 +189047,7 @@
    "status": 200,
    "legacy_role": "Accountant",
    "user_id": "369712bd-f368-5d8d-bf43-0851f544db32",
-   "expected_tenant": "30908856-386b-49b7-82dc-184bfc37bcd4",
+   "expected_tenant": "03449303-191e-490d-8909-c140e4259cab",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 21,
    "events": [
@@ -188493,7 +189056,7 @@
      "result": "success",
      "retention_class": "R1",
      "source_flow": "FLOW-023",
-     "tenant_id": "30908856-386b-49b7-82dc-184bfc37bcd4",
+     "tenant_id": "03449303-191e-490d-8909-c140e4259cab",
      "actor_id": "369712bd-f368-5d8d-bf43-0851f544db32",
      "actor_type": "human",
      "entity_type": "price_modifiers_config",
@@ -188519,7 +189082,7 @@
      "tool_or_endpoint": "PUT /api/price-modifiers/project/6bd62732-cb67-5522-8b76-c2efbe56ed29",
      "idempotency_key": "sec02f-enforce-accountant-project",
      "sequence": 26,
-     "integrity_hash": "c129146a63a7a2e7840e5ede4467c69c8fb15f8d38c74e78815192228283ecb3"
+     "integrity_hash": "50392431ca76faa9ba555f0c7ae6ccdd1f02fd25ca08d4f1ff8f2aab9be5d03d"
     }
    ]
   },
@@ -188530,7 +189093,7 @@
    "status": 403,
    "legacy_role": "Viewer",
    "user_id": "97e68a39-31af-5487-ab45-b21e80bceddc",
-   "expected_tenant": "30908856-386b-49b7-82dc-184bfc37bcd4",
+   "expected_tenant": "03449303-191e-490d-8909-c140e4259cab",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 22,
    "events": []
@@ -188542,7 +189105,7 @@
    "status": 403,
    "legacy_role": "Viewer",
    "user_id": "97e68a39-31af-5487-ab45-b21e80bceddc",
-   "expected_tenant": "30908856-386b-49b7-82dc-184bfc37bcd4",
+   "expected_tenant": "03449303-191e-490d-8909-c140e4259cab",
    "project_id": "6bd62732-cb67-5522-8b76-c2efbe56ed29",
    "risk_pct": 23,
    "events": []
@@ -189938,7 +190501,8 @@
     "problem": 0,
     "critical": 0,
     "blocking": 0,
-    "total": 0
+    "total": 0,
+    "overdue": 0
    },
    "critical_list": [],
    "dashboard_by_severity": {
@@ -189975,7 +190539,8 @@
     "problem": 0,
     "critical": 0,
     "blocking": 0,
-    "total": 0
+    "total": 0,
+    "overdue": 0
    },
    "critical_list": [],
    "dashboard_by_severity": {
@@ -190010,7 +190575,8 @@
     "problem": 0,
     "critical": 0,
     "blocking": 0,
-    "total": 0
+    "total": 0,
+    "overdue": 0
    },
    "critical_list": [],
    "dashboard_by_severity": {
@@ -190045,7 +190611,8 @@
     "problem": 0,
     "critical": 1,
     "blocking": 0,
-    "total": 1
+    "total": 1,
+    "overdue": 0
    },
    "critical_list": [
     [
@@ -190097,7 +190664,8 @@
     "problem": 0,
     "critical": 1,
     "blocking": 0,
-    "total": 1
+    "total": 1,
+    "overdue": 0
    },
    "critical_list": [
     [
@@ -190146,7 +190714,8 @@
     "problem": 0,
     "critical": 1,
     "blocking": 0,
-    "total": 1
+    "total": 1,
+    "overdue": 0
    },
    "critical_list": [
     [
@@ -190190,7 +190759,8 @@
     "problem": 0,
     "critical": 1,
     "blocking": 0,
-    "total": 1
+    "total": 1,
+    "overdue": 0
    },
    "critical_list": [
     [
@@ -190234,7 +190804,8 @@
     "problem": 0,
     "critical": 1,
     "blocking": 0,
-    "total": 1
+    "total": 1,
+    "overdue": 0
    },
    "critical_list": [
     [
@@ -190286,7 +190857,8 @@
     "problem": 0,
     "critical": 0,
     "blocking": 0,
-    "total": 0
+    "total": 0,
+    "overdue": 0
    },
    "critical_list": [],
    "dashboard_by_severity": {
@@ -190323,7 +190895,8 @@
     "problem": 0,
     "critical": 0,
     "blocking": 0,
-    "total": 0
+    "total": 0,
+    "overdue": 0
    },
    "critical_list": [],
    "dashboard_by_severity": {
@@ -190358,7 +190931,8 @@
     "problem": 0,
     "critical": 0,
     "blocking": 0,
-    "total": 0
+    "total": 0,
+    "overdue": 0
    },
    "critical_list": [],
    "dashboard_by_severity": {
@@ -190393,7 +190967,8 @@
     "problem": 0,
     "critical": 1,
     "blocking": 0,
-    "total": 1
+    "total": 1,
+    "overdue": 0
    },
    "critical_list": [
     [
@@ -190445,7 +191020,8 @@
     "problem": 0,
     "critical": 1,
     "blocking": 0,
-    "total": 1
+    "total": 1,
+    "overdue": 0
    },
    "critical_list": [
     [
@@ -190494,7 +191070,8 @@
     "problem": 0,
     "critical": 1,
     "blocking": 0,
-    "total": 1
+    "total": 1,
+    "overdue": 0
    },
    "critical_list": [
     [
@@ -190538,7 +191115,8 @@
     "problem": 0,
     "critical": 1,
     "blocking": 0,
-    "total": 1
+    "total": 1,
+    "overdue": 0
    },
    "critical_list": [
     [
@@ -190582,7 +191160,8 @@
     "problem": 0,
     "critical": 1,
     "blocking": 0,
-    "total": 1
+    "total": 1,
+    "overdue": 0
    },
    "critical_list": [
     [
@@ -190634,7 +191213,8 @@
     "problem": 0,
     "critical": 0,
     "blocking": 0,
-    "total": 0
+    "total": 0,
+    "overdue": 0
    },
    "critical_list": [],
    "dashboard_by_severity": {
@@ -190671,7 +191251,8 @@
     "problem": 0,
     "critical": 0,
     "blocking": 0,
-    "total": 0
+    "total": 0,
+    "overdue": 0
    },
    "critical_list": [],
    "dashboard_by_severity": {
@@ -190706,7 +191287,8 @@
     "problem": 0,
     "critical": 0,
     "blocking": 0,
-    "total": 0
+    "total": 0,
+    "overdue": 0
    },
    "critical_list": [],
    "dashboard_by_severity": {
@@ -190741,7 +191323,8 @@
     "problem": 0,
     "critical": 1,
     "blocking": 0,
-    "total": 1
+    "total": 1,
+    "overdue": 0
    },
    "critical_list": [
     [
@@ -190793,7 +191376,8 @@
     "problem": 0,
     "critical": 1,
     "blocking": 0,
-    "total": 1
+    "total": 1,
+    "overdue": 0
    },
    "critical_list": [
     [
@@ -190842,7 +191426,8 @@
     "problem": 0,
     "critical": 1,
     "blocking": 0,
-    "total": 1
+    "total": 1,
+    "overdue": 0
    },
    "critical_list": [
     [
@@ -190886,7 +191471,8 @@
     "problem": 0,
     "critical": 1,
     "blocking": 0,
-    "total": 1
+    "total": 1,
+    "overdue": 0
    },
    "critical_list": [
     [
@@ -190930,7 +191516,8 @@
     "problem": 0,
     "critical": 1,
     "blocking": 0,
-    "total": 1
+    "total": 1,
+    "overdue": 0
    },
    "critical_list": [
     [
