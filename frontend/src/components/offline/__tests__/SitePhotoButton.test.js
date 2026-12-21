@@ -21,7 +21,12 @@ test("only images up to the server's 10 MB; the reason is on the screen", async 
   expect(screen.getByRole("alert").textContent).toMatch("Само снимка");
   await choose(photo("image/jpeg", 10 * 1024 * 1024 + 1));
   expect(screen.getAllByRole("alert")[0].textContent).toMatch("10 MB");
+  await choose(photo("video/mp4"));
+  expect(screen.getAllByRole("alert")[0].textContent).toMatch("Само снимка");
   expect(mockSend).not.toHaveBeenCalled();
+  mockSend.mockResolvedValueOnce({ queued: true, localId: "l0" });      // exactly 10 MB is allowed
+  await choose(photo("image/jpeg", 10 * 1024 * 1024));
+  await waitFor(() => expect(mockSend).toHaveBeenCalledTimes(1));
 });
 
 test("online: one upload to the object; offline: kept on the phone with its checksum", async () => {
@@ -31,7 +36,7 @@ test("online: one upload to the object; offline: kept on the phone with its chec
   await choose(photo());
   await screen.findByTestId("site-photo-button-row-ok");
   const [url, body] = mockUpload.mock.calls[0];
-  expect([url, body.get("context_type"), body.get("context_id")]).toEqual(["/media/upload", "project", "p1"]);
+  expect([url, body.get("context_type"), body.get("context_id"), body.get("file").name]).toEqual(["/media/upload", "project", "p1", "снимка.jpg"]);
   mockSend.mockResolvedValueOnce({ queued: true, localId: "l1" });
   await choose(photo());
   await waitFor(() => expect(screen.getByTestId("site-photo-button-row-queued").textContent).toContain("Записана на телефона"));

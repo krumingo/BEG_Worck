@@ -13,6 +13,7 @@ See ``app/services/media/registry.py`` for the fields.
 from fastapi import APIRouter, Body, Depends, Header, HTTPException, UploadFile, File, Form, Query
 from fastapi.responses import FileResponse
 from typing import Any, Dict, List, Optional
+import re
 import uuid
 from pathlib import Path
 
@@ -22,7 +23,7 @@ from app.db import db
 from app.tenancy import project_team
 from app.deps.auth import get_current_user, can_manage_project, can_read_project
 from app.deps.media_acl import (enforce_media_access, enforce_context_access, MEDIA_CONTEXT_TYPES,
-                                check_media_access, MEDIA_FINANCE_ROLES)
+                                check_media_access, sees_money_file)
 from app.services.media import registry as reg
 from app.services.media import storage
 from app.services.media import taxonomy as tx
@@ -369,14 +370,13 @@ async def project_gallery(
     user: dict = Depends(get_current_user),
 ):
     """Every photo / file of a project, whatever record brought it (project, report,
-    delivery, receipt, …). Receipt / invoice files only for a finance role or their uploader
-    (В8), also when the file is linked to the project itself. Archived files only for Admin/Owner and only on request."""
+    delivery, receipt, …). Receipt / invoice files only for a finance role, their uploader or
+    the buyer of that receipt (В8), also when the file is linked to the project itself. Archived files only for Admin/Owner and only on request."""
     if not await can_read_project(user, project_id):
         raise HTTPException(status_code=403, detail={"error_code": "PROJECT_ACCESS_DENIED",
                                                      "reason": "No access to this project"})
     tenant = _tenant(user)
     by_type = await reg.project_file_ids(tenant, project_id)
-    finance = user["role"] in MEDIA_FINANCE_ROLES
     via: Dict[str, List[str]] = {}
     for t, ids in by_type.items():
         for mid in ids:
@@ -390,7 +390,7 @@ async def project_gallery(
 
     visible = []
     for row in await reg.with_money(tenant, rows):
-        if row["_money"] and not finance and user["id"] not in reg.uploaders(row):
+        if row["_money"] and not sees_money_file(user, row):
             continue
         view = reg.file_view(row, full=user["role"] in ADMIN_ROLES)
         view["via"] = sorted(set(via.get(row["id"], [])))
@@ -618,12 +618,26 @@ async def get_media(media_id: str, user: dict = Depends(get_current_user)):
     return out
 
 
+async def _is_current_avatar(tenant: TenantData, filename: str) -> bool:
+    """Does somebody of this firm carry this file as their photo now? The address is kept as
+    ``/api/media/avatar/<name>`` or, by the older screens, ``/api/media/file/<name>`` (also
+    with the host in front); ``employee_profiles`` is the fallback of the technician screens."""
+    carries = {"avatar_url": {"$regex": "/%s$" % re.escape(filename)}}
+    for coll in ("users", "employee_profiles"):
+        if await tenant.collection(coll).find_one(carries, {"_id": 0, "org_id": 1}):
+            return True
+    return False
+
+
 @router.get("/media/avatar/{filename}")
 async def serve_avatar(filename: str):
     """Serve avatar/profile image without auth (public).
 
-    RC90 WP-10: unchanged on purpose — the tenant-bound avatar of #91 (FG-540) also moves
-    every avatar screen to an authenticated image; that is outside this package."""
+    fix-10b: only the photo somebody of that firm carries NOW (``avatar_url``). A replaced
+    photo, or any other photo, is not served here: it stays behind ``/media/file`` for its
+    uploader, the person and Admin/Owner. The address of the current photo is still open
+    without a login (FG-540, #91) — moving every avatar screen to an authenticated image is
+    outside this package."""
     file_path = storage.safe_path(filename)
     if file_path is None:
         raise HTTPException(status_code=400, detail="Invalid filename")
@@ -631,11 +645,12 @@ async def serve_avatar(filename: str):
     # receipts — a receipt / an invoice / a document is never an avatar
     owner, row = await resolve_owner_by_unique_key(
         db, "media_files", "stored_filename", filename, {"_id": 0})
-    if row:
-        row = (await reg.with_money(owner, [row]))[0]
-        mime = str(row.get("mime_type") or row.get("content_type") or "")
-        if row["_money"] or mime in tx.DOCUMENT_TYPES:
-            raise HTTPException(status_code=404, detail="File not found")
+    if not row or reg.is_archived(row) or not await _is_current_avatar(owner, filename):
+        raise HTTPException(status_code=404, detail="File not found")
+    row = (await reg.with_money(owner, [row]))[0]
+    mime = str(row.get("mime_type") or row.get("content_type") or "")
+    if row["_money"] or mime in tx.DOCUMENT_TYPES:
+        raise HTTPException(status_code=404, detail="File not found")
     if not file_path.exists():
         raise HTTPException(status_code=404, detail="File not found")
     return FileResponse(file_path, media_type="image/jpeg")

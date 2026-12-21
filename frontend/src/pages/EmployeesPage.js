@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
+import { useTranslation } from "react-i18next";
 import { useAuth } from "@/contexts/AuthContext";
 import API from "@/lib/api";
 import { canReadFinance } from "@/lib/financeAccess";
@@ -17,9 +18,10 @@ import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
 import {
-  Users, Plus, Loader2, Search, UserPlus, Camera, QrCode,
+  Users, Plus, Loader2, Search, UserPlus, Camera, QrCode, AlertTriangle, RefreshCw,
 } from "lucide-react";
 import ImageCropDialog from "@/components/ImageCropDialog";
+import { employeePhotoError, uploadEmployeePhoto } from "@/components/media/mediaApi";
 import { toast } from "sonner";
 
 const PAY_TYPES = [
@@ -45,6 +47,7 @@ function Avatar({ name, url, size = 32 }) {
 
 export default function EmployeesPage() {
   const navigate = useNavigate();
+  const { t } = useTranslation();
   const { user } = useAuth();
   const [employees, setEmployees] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -65,6 +68,9 @@ export default function EmployeesPage() {
   const [avatarFile, setAvatarFile] = useState(null); // File object for upload
   const [avatarPreview, setAvatarPreview] = useState(null); // data URL preview
   const [cropSrc, setCropSrc] = useState(null); // for ImageCropDialog
+  // fix-10b: the employee exists but the photo did not go through: {userId, name, file, preview, error}
+  const [photoLeft, setPhotoLeft] = useState(null);
+  const [retrying, setRetrying] = useState(false);
 
   const fetchData = useCallback(async () => {
     try {
@@ -90,6 +96,22 @@ export default function EmployeesPage() {
       f.hourly_rate = hours > 0 ? Math.round((parseFloat(f.daily_rate) || 0) / hours * 100) / 100 : 0;
     }
     setCreateForm(f);
+  };
+
+  const savePhoto = async (userId, file) => {
+    const avatarUrl = await uploadEmployeePhoto(userId, file);
+    await API.put(`/users/${userId}`, { avatar_url: avatarUrl });
+  };
+
+  const retryPhoto = async () => {
+    setRetrying(true);
+    try {
+      await savePhoto(photoLeft.userId, photoLeft.file);
+      toast.success(t("wp10.employeePhoto.saved"));
+      navigate(`/employees/${photoLeft.userId}`);
+    } catch (err) {
+      setPhotoLeft((p) => ({ ...p, error: employeePhotoError(err, t) }));
+    } finally { setRetrying(false); }
   };
 
   const handleCreate = async () => {
@@ -130,24 +152,26 @@ export default function EmployeesPage() {
         await API.post("/assets/qr/generate", { entity_type: "employee", entity_id: newUserId });
       } catch (e) { /* QR generation must never block employee creation */ }
 
-      // 3. Upload avatar if selected
+      // 3. Upload the photo if selected. The employee is already created: a failed photo
+      // is said and offered again, it never looks like a failed (or a full) success.
+      let left = null;
       if (avatarFile) {
         try {
-          const fd = new FormData();
-          fd.append("file", avatarFile);
-          fd.append("context_type", "avatar");
-          fd.append("context_id", newUserId);
-          const uploadRes = await API.post("/media/upload", fd, { headers: { "Content-Type": "multipart/form-data" } });
-          const url = uploadRes.data.url || uploadRes.data.file_url;
-          if (url) {
-            await API.put(`/users/${newUserId}`, { avatar_url: url });
-          }
-        } catch { /* avatar upload is optional */ }
+          await savePhoto(newUserId, avatarFile);
+        } catch (err) {
+          left = { userId: newUserId, name: `${createForm.first_name} ${createForm.last_name}`,
+                   file: avatarFile, preview: avatarPreview, error: employeePhotoError(err, t) };
+        }
       }
 
       setCreateOpen(false);
       setAvatarFile(null);
       setAvatarPreview(null);
+      if (left) {
+        setPhotoLeft(left);
+        fetchData();
+        return;
+      }
       toast.success("Служителят е създаден");
       navigate(`/employees/${newUserId}`);
     } catch (err) {
@@ -178,7 +202,7 @@ export default function EmployeesPage() {
           </Button>
         )}
         {isAdmin && (
-          <Button onClick={() => { setCreateForm({ first_name: "", middle_name: "", last_name: "", email: "", phone: "", role: "Technician", password: "", position: "", pay_type: "Monthly", monthly_salary: 0, daily_rate: 0, hourly_rate: 0, working_days: 22, hours_day: 8, akord_note: "" }); setCreateOpen(true); }} data-testid="new-employee-btn">
+          <Button onClick={() => { setCreateForm({ first_name: "", middle_name: "", last_name: "", email: "", phone: "", role: "Technician", password: "", position: "", pay_type: "Monthly", monthly_salary: 0, daily_rate: 0, hourly_rate: 0, working_days: 22, hours_day: 8, akord_note: "" }); setAvatarFile(null); setAvatarPreview(null); setCreateOpen(true); }} data-testid="new-employee-btn">
             <UserPlus className="w-4 h-4 mr-1" /> Нов служител
           </Button>
         )}
@@ -232,6 +256,35 @@ export default function EmployeesPage() {
           </TableBody>
         </Table>
       </div>
+
+      {/* fix-10b: created, but without the photo */}
+      <Dialog open={!!photoLeft} onOpenChange={(open) => { if (!open && !retrying) setPhotoLeft(null); }}>
+        <DialogContent className="sm:max-w-[440px] bg-card border-border" data-testid="photo-left-dialog">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <AlertTriangle className="w-5 h-5 text-amber-400" /> {t("wp10.employeePhoto.title")}
+            </DialogTitle>
+          </DialogHeader>
+          {photoLeft && (
+            <div className="flex gap-4 items-center" role="alert">
+              {photoLeft.preview && <img src={photoLeft.preview} alt="" className="w-16 h-16 rounded-full object-cover flex-shrink-0" />}
+              <div>
+                <p className="text-sm">{t("wp10.employeePhoto.createdWithout", { name: photoLeft.name })}</p>
+                <p className="text-sm text-red-400 mt-1" data-testid="photo-left-error">{photoLeft.error}</p>
+              </div>
+            </div>
+          )}
+          <DialogFooter>
+            <Button variant="outline" disabled={retrying} onClick={() => navigate(`/employees/${photoLeft.userId}`)} data-testid="photo-left-skip">
+              {t("wp10.employeePhoto.skip")}
+            </Button>
+            <Button disabled={retrying} onClick={retryPhoto} data-testid="photo-left-retry">
+              {retrying ? <Loader2 className="w-4 h-4 animate-spin mr-1" /> : <RefreshCw className="w-4 h-4 mr-1" />}
+              {t("wp10.employeePhoto.retry")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Create Employee Dialog */}
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>

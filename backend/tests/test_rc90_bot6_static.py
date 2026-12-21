@@ -66,7 +66,6 @@ def test_the_project_page_links_to_the_gallery_of_that_project():
     assert re.search(r"/photos\?project=|ProjectGallery|components/media", page)
 
 
-@pytest.mark.xfail(strict=True, reason="BOT6-07")
 def test_every_screen_that_uploads_a_file_uses_the_shared_uploader():
     """WP-10: «общ компонент за качване, който ползват WP-02/06/08». Screens that still build
     their own FormData and POST to /media/upload or /ocr-invoice/upload."""

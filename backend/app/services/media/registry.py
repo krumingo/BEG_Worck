@@ -138,21 +138,28 @@ async def with_money(tenant: TenantData, rows: Iterable[Dict[str, Any]],
     BOT6-02: a receipt names its photo in ``media_id``; that IS a link of the file to the
     receipt, so it is read as one more relation (``derived``) when the row has no stored
     one. The photo of every receipt, old ones too, is then seen in the receipt and is „in
-    use“ (Р83). Nothing is written."""
+    use“ (Р83). Nothing is written.
+
+    fix-10b: ``_buyers`` — the buyers of the receipts that hold the file (``buyer_user_id``,
+    WP-07). The office may photograph the receipt for the buyer; the buyer still reads it.
+    See ``sees_money_file``."""
     rows = [dict(r) for r in rows]
     ids = [r["id"] for r in rows if r.get("id")]
     held: Set[str] = set()
     kw = {} if session is None else {"session": session}
     receipts: Dict[str, List[Dict[str, Any]]] = {}
+    buyers: Dict[str, Set[str]] = {}
     if ids:
         for coll in tx.MONEY_HOLDERS:
             async for doc in tenant.collection(coll).find(
                     {"media_id": {"$in": ids}},
                     {"_id": 0, "id": 1, "media_id": 1, "project_id": 1, "created_by": 1,
-                     "created_at": 1}, **kw):
+                     "created_at": 1, "buyer_user_id": 1}, **kw):
                 held.add(doc["media_id"])
                 if coll == "ocr_invoice_intake":
                     receipts.setdefault(doc["media_id"], []).append(doc)
+                    if doc.get("buyer_user_id"):
+                        buyers.setdefault(doc["media_id"], set()).add(doc["buyer_user_id"])
     for r in rows:
         extra = [{"type": "ocrIntake", "id": d["id"], "project_id": d.get("project_id"),
                   "linked_by": d.get("created_by"), "linked_at": d.get("created_at"),
@@ -160,6 +167,7 @@ async def with_money(tenant: TenantData, rows: Iterable[Dict[str, Any]],
                  for d in receipts.get(r.get("id"), []) if not has_active(r, "ocrIntake", d["id"])]
         if extra:
             r["relations"] = list(r.get("relations") or []) + extra
+        r["_buyers"] = buyers.get(r.get("id"), set())
         r["_money"] = (r.get("id") in held or r.get("category") in tx.MONEY_CATEGORIES
                        or r.get("context_type") in tx.MONEY_CONTEXTS
                        or any(x.get("type") in tx.MONEY_RELATIONS for x in active_relations(r)))

@@ -9,6 +9,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import API from "@/lib/api";
+import { fileProblem, uploadFile } from "@/components/media/mediaApi";
 import { createIdempotencyHolder, idempotencyHeaders, apiErrorText } from "@/lib/idempotency";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -85,17 +86,15 @@ export default function MaterialWastePanel({ projectId }) {
   const handleAdd = async () => {
     if (!form.item_id || !form.qty) { toast.error(t("materialWaste.fillRequired")); return; }
     if (!evidence) { toast.error(t("materialWaste.evidenceRequired")); return; }
+    const problem = fileProblem(evidence, { accept: "file" });
+    if (problem) { toast.error(problem); return; }
     setSaving(true);
     let err = null;
     try {
       let fileId = uploaded && uploaded.file === evidence ? uploaded.id : null;
       if (!fileId) {
-        const fd = new FormData();
-        fd.append("file", evidence);
-        fd.append("context_type", "project");
-        fd.append("context_id", projectId);
-        const up = await API.post("/media/upload", fd, { headers: { "Content-Type": "multipart/form-data" } });
-        fileId = up.data.id;
+        const up = await uploadFile(evidence, { contextType: "project", contextId: projectId, category: "defect" });
+        fileId = up.id;
         setUploaded({ file: evidence, id: fileId });
       }
       const reason = (WASTE_TYPES.find(w => w.value === form.waste_type) || {}).label || form.waste_type;

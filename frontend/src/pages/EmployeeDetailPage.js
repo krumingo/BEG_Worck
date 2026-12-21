@@ -28,6 +28,7 @@ import {
   FileText, DollarSign, Banknote, AlertTriangle, Briefcase, Check, Eye, Wrench, Award,
 } from "lucide-react";
 import ImageCropDialog from "@/components/ImageCropDialog";
+import { employeePhotoError, uploadEmployeePhoto } from "@/components/media/mediaApi";
 import PayslipDialog from "@/components/PayslipDialog";
 import RateHistoryPanel from "@/components/RateHistoryPanel";   // RC90 WP-04 (FLOW-002)
 import AdminResetPasswordModal from "@/components/AdminResetPasswordModal";
@@ -989,16 +990,10 @@ export default function EmployeeDetailPage() {
         imageSrc={cropSrc}
         onCropComplete={async (blob) => {
           try {
-            const fd = new FormData();
-            fd.append("file", blob, "avatar.jpg");
-            fd.append("context_type", "profile");
-            fd.append("context_id", userId);
-            const res = await API.post("/media/upload", fd, { headers: { "Content-Type": "multipart/form-data" } });
-            const storedFilename = res.data.url.split("/").pop();
-            const avatarUrl = `/api/media/avatar/${storedFilename}`;
+            const avatarUrl = await uploadEmployeePhoto(userId, blob);
             await API.put(`/employees/${userId}/basic`, { avatar_url: avatarUrl });
             fetchData();
-          } catch (err) { alert("Грешка при запис на снимка"); }
+          } catch (err) { toast.error(`${t("wp10.employeePhoto.notSaved")}: ${employeePhotoError(err, t)}`); }
         }}
       />
 

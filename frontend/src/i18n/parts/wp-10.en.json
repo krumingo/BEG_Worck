@@ -31,6 +31,17 @@
       "archivedDuplicate": "The same photo is archived — the Owner can restore it",
       "failed": "The file was not uploaded"
     },
+    "employeePhoto": {
+      "title": "The photo was not uploaded",
+      "createdWithout": "{{name}} was created, but the photo was not uploaded.",
+      "retry": "Try again",
+      "skip": "Continue without a photo",
+      "saved": "The photo is uploaded",
+      "notSaved": "The photo was not changed",
+      "noConnection": "No connection to the server",
+      "noRight": "Only the Owner or an Admin uploads a photo of another employee",
+      "serverError": "The server refused the photo"
+    },
     "gallery": {
       "loadFailed": "Photos did not load",
       "pickProject": "Choose a project",

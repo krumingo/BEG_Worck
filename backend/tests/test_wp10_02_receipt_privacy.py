@@ -71,7 +71,10 @@ def test_an_ordinary_photo_stays_open_for_the_team(monkeypatch, tmp_path):
         row = (await c.get("/api/media/%s" % mid, headers=headers("tech2"))).json()
         assert not [k for k in list(row) + list(g["items"][0]) if k.startswith("_")]
         me = (await upload(c, "tech2", photo(), context_type="profile", context_id="tech2")).json()
-        assert (await c.get(me["url"].replace("/file/", "/avatar/"))).status_code == 200
+        face = me["url"].replace("/file/", "/avatar/")        # fix-10b: public only while it is carried
+        assert (await c.get(face)).status_code == 404
+        await op.users.update_one({"id": "tech2"}, {"$set": {"avatar_url": face}})
+        assert (await c.get(face)).status_code == 200
     run(monkeypatch, tmp_path, scenario)
 
 
