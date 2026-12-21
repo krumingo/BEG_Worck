@@ -324,7 +324,7 @@ describe("Шофьор: Днес и Свободни (Р189, Р190, Р192)", () 
     { id: "l2", material_name: "Профил", unit: "бр", qty_open: 5, stage: "load", assigned_driver_id: "d2", delivery_id: "x" },
     { id: "l3", material_name: "Лепило", unit: "чувал", qty_open: 2, stage: "load", assigned_driver_id: "d1", delivery_id: null }] }];
 
-  test("only the big cards; no 'Започвам работа'; a card of another package says it is not ready", async () => {
+  test("only the big cards; no 'Започвам работа'; the cards of the other packages open their screens", async () => {
     routes["/deliveries/my"] = my(trip());
     routes["/deliveries/pool"] = pool;
     await open(<DriverTodayScreen />, DRIVER, "tile-trip");
@@ -332,7 +332,8 @@ describe("Шофьор: Днес и Свободни (Р189, Р190, Р192)", () 
     expect(screen.getByTestId("tile-pool")).toHaveTextContent("2");             // one free + one the owner gave him
     expect(document.body.textContent).not.toMatch(/Започвам|€/);
     await tap("tile-problem");
-    expect(screen.getByTestId("soon-problem")).toHaveTextContent("още не е готово");
+    expect(screen.queryByTestId("soon-problem")).toBeNull();                    // WP-16 is in the build
+    expect(mockNavigate).toHaveBeenCalledWith("/portal/problem", { state: { from: "/portal/driver" } });
     await tap("tile-car");                                                      // WP-11 (FIX-11) is in the build
     expect(mockNavigate).toHaveBeenCalledWith("/portal/car", { state: { from: "/portal/driver" } });
     await tap("tile-trip");
