@@ -11,6 +11,7 @@ from app.db import db
 from app.services.invoice_line_lock import (
     InvoiceLineAllocationLocked, run_transaction, write_unless_linked,
 )
+from app.services.act_invoice import refuse_if_from_act
 from app.services.invoice_state import NOT_DRAFT, STATUS_CHANGED, claim_invoice
 
 # WHFIX81-06 — an invoice with money paid on it is an official record: its
@@ -509,8 +510,9 @@ async def create_invoice_line(data: InvoiceLineCreate, user: dict = Depends(requ
     # FG-140: the Draft status is decided in the transaction (CAS on the
     # invoice); the line and the header totals are written in it.
     async def _body(session):
-        await claim_invoice(tenant, data.invoice_id, session=session, allowed=("Draft",),
-                            code=NOT_DRAFT)
+        claimed = await claim_invoice(tenant, data.invoice_id, session=session, allowed=("Draft",),
+                                      code=NOT_DRAFT)
+        await refuse_if_from_act(tenant, claimed, session=session)      # BOT4-17
         await tenant.invoice_lines.insert_one(dict(line), session=session)
         await _apply_header(tenant, user, data.invoice_id, session)
         await recalculate_invoice_totals(tenant, data.invoice_id, session=session)
@@ -600,8 +602,9 @@ async def create_invoice_lines_bulk(data: InvoiceLineBulkCreate, user: dict = De
     
     if created_lines:
         async def _body(session):                                  # FG-140
-            await claim_invoice(tenant, invoice_id, session=session, allowed=("Draft",),
-                                code=NOT_DRAFT)
+            claimed = await claim_invoice(tenant, invoice_id, session=session, allowed=("Draft",),
+                                          code=NOT_DRAFT)
+            await refuse_if_from_act(tenant, claimed, session=session)      # BOT4-17
             await tenant.invoice_lines.insert_many([dict(l) for l in created_lines],
                                                    session=session)
             await _apply_header(tenant, user, invoice_id, session)
@@ -689,8 +692,9 @@ async def update_invoice_line(line_id: str, data: InvoiceLineUpdate, user: dict 
             # transaction under the per-line lock — from the CURRENT row.
             # FG-140: the invoice is claimed as Draft in the same transaction
             # and the header totals are written in it.
-            await claim_invoice(tenant, line["invoice_id"], session=session,
-                                allowed=("Draft",), code=NOT_DRAFT)
+            claimed = await claim_invoice(tenant, line["invoice_id"], session=session,
+                                          allowed=("Draft",), code=NOT_DRAFT)
+            await refuse_if_from_act(tenant, claimed, session=session)      # BOT4-17
             current = await tenant.invoice_lines.find_one({"id": line_id}, {"_id": 0},
                                                           session=session)
             if not current:
@@ -884,8 +888,9 @@ async def delete_invoice_line(line_id: str, user: dict = Depends(require_m5)):
 
     async def _write(session):
         # FG-140: Draft decided in the transaction; header written in it.
-        await claim_invoice(tenant, invoice_id, session=session, allowed=("Draft",),
-                            code=NOT_DRAFT)
+        claimed = await claim_invoice(tenant, invoice_id, session=session, allowed=("Draft",),
+                                      code=NOT_DRAFT)
+        await refuse_if_from_act(tenant, claimed, session=session)      # BOT4-17
         await tenant.invoice_lines.delete_one({"id": line_id}, session=session)
         await recalculate_invoice_totals(tenant, invoice_id, session=session)
         await _refresh_dq(tenant, user, invoice_id, session)

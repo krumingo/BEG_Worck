@@ -101,7 +101,6 @@ def test_03_invoice_from_act_keeps_the_other_deductions(monkeypatch):
 
 
 @real
-@pytest.mark.xfail(strict=True, reason="BOT4-17")
 def test_04_invoice_from_act_cannot_be_edited_away_from_the_act(monkeypatch):
     async def sc(c, op):
         act = await accepted_act(c, 40)

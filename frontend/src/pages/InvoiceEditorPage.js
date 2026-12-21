@@ -298,6 +298,13 @@ export default function InvoiceEditorPage() {
     setLines(updated);
   };
 
+  // BOT4-17: a refusal comes as {error_code, message} — show the text, not "[object Object]"
+  const errText = (err, fallback) => {
+    const d = err.response?.data?.detail;
+    return d?.message || (typeof d === "string" ? d : fallback);
+  };
+  const fromAct = !isNew && !!invoice?.act_id;
+
   const handleSave = async () => {
     if (!invoiceNo.trim()) { alert(t("validation.required")); return; }
     if (!issueDate || !dueDate) { alert(t("validation.required")); return; }
@@ -330,10 +337,11 @@ export default function InvoiceEditorPage() {
           counterparty_address: counterpartyAddress || null, counterparty_mol: counterpartyMol || null,
           counterparty_email: counterpartyEmail || null, counterparty_phone: counterpartyPhone || null,
           project_id: projectId || null, issue_date: issueDate, due_date: dueDate,
-          vat_percent: vatPercent, notes: notes || null,
+          ...(fromAct ? {} : { vat_percent: vatPercent }), notes: notes || null,
           ...(canBeAdvance && isAdvance !== !!invoice?.is_advance ? { is_advance: isAdvance } : {}),
         });
-        await API.put(`/finance/invoices/${invoiceId}/lines`, {
+        // BOT4-17: the lines of an invoice made from an act are the act's lines (server: 409)
+        if (!fromAct) await API.put(`/finance/invoices/${invoiceId}/lines`, {
           lines: lines.map((l) => ({
             description: l.description || "", unit: l.unit || "pcs",
             qty: parseFloat(l.qty) || 0, unit_price: parseFloat(l.unit_price) || 0,
@@ -345,7 +353,7 @@ export default function InvoiceEditorPage() {
         setEditing(false);
       }
     } catch (err) {
-      alert(err.response?.data?.detail || t("toast.saveFailed"));
+      alert(errText(err, t("toast.saveFailed")));
     } finally { setSaving(false); }
   };
 
@@ -356,7 +364,7 @@ export default function InvoiceEditorPage() {
       await API.post(`/finance/invoices/${invoiceId}/send`);
       await fetchData();
     } catch (err) {
-      alert(err.response?.data?.detail || t("toast.sendFailed"));
+      alert(errText(err, t("toast.sendFailed")));
     } finally { setSaving(false); }
   };
 
@@ -367,7 +375,7 @@ export default function InvoiceEditorPage() {
       await API.post(`/finance/invoices/${invoiceId}/cancel`);
       await fetchData();
     } catch (err) {
-      alert(err.response?.data?.detail || t("toast.saveFailed"));
+      alert(errText(err, t("toast.saveFailed")));
     } finally { setSaving(false); }
   };
 
@@ -377,7 +385,7 @@ export default function InvoiceEditorPage() {
       await API.delete(`/finance/invoices/${invoiceId}`);
       navigate("/finance/invoices");
     } catch (err) {
-      alert(err.response?.data?.detail || t("toast.deleteFailed"));
+      alert(errText(err, t("toast.deleteFailed")));
     }
   };
 
@@ -436,6 +444,7 @@ export default function InvoiceEditorPage() {
   const canEdit = canManage && (!invoice || !["Paid", "Cancelled"].includes(invoice.status));
   const isAdmin = ["Admin", "Owner"].includes(user?.role);
   const locked = !(canEdit && (isNew || editing));
+  const linesLocked = locked || fromAct;
   const canSend = isDraft && !isNew && canManage;
   const canDeleteDraft = isDraft && !isNew && canManage;
   const canCancel = invoice && ["Sent", "PartiallyPaid", "Overdue"].includes(invoice.status) && canManage;
@@ -717,7 +726,7 @@ export default function InvoiceEditorPage() {
               <div className="space-y-2">
                 <Label>{t("offers.vatPercent")}</Label>
                 <Input type="number" value={vatPercent} onChange={(e) => setVatPercent(parseFloat(e.target.value) || 0)}
-                  disabled={locked} className="bg-background" data-testid="vat-input" />
+                  disabled={linesLocked} className="bg-background" data-testid="vat-input" />
               </div>
               {canBeAdvance && (
                 <div className="space-y-2">
@@ -738,12 +747,17 @@ export default function InvoiceEditorPage() {
               <h2 className="text-sm font-semibold text-foreground flex items-center gap-2">
                 <Calculator className="w-4 h-4 text-primary" /> {t("finance.lineItems")} ({lines.length})
               </h2>
-              {!locked && (
+              {!linesLocked && (
                 <Button size="sm" onClick={addLine} data-testid="add-line-btn">
                   <Plus className="w-4 h-4 mr-1" /> {t("finance.addLine")}
                 </Button>
               )}
             </div>
+            {fromAct && (
+              <p className="px-4 py-2 text-xs text-muted-foreground" data-testid="from-act-note">
+                {t("wp07.invoice.fromAct")} {invoice.act_number || ""}
+              </p>
+            )}
             <div className="overflow-x-auto">
               <table className="w-full text-sm" data-testid="lines-table">
                 <thead className="bg-muted/50">
@@ -754,7 +768,7 @@ export default function InvoiceEditorPage() {
                     <th className="text-right p-3 text-xs uppercase text-muted-foreground font-medium w-[120px]">{t("finance.unitPrice")}</th>
                     <th className="text-right p-3 text-xs uppercase text-muted-foreground font-medium w-[150px]">Отстъпка</th>
                     <th className="text-right p-3 text-xs uppercase text-muted-foreground font-medium w-[120px]">{t("common.total")}</th>
-                    {!locked && <th className="w-[50px]"></th>}
+                    {!linesLocked && <th className="w-[50px]"></th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
@@ -765,10 +779,10 @@ export default function InvoiceEditorPage() {
                       <tr key={line.id || idx} className="hover:bg-muted/30" data-testid={`line-row-${idx}`}>
                         <td className="p-2">
                           <Input value={line.description} onChange={(e) => updateLine(idx, "description", e.target.value)}
-                            placeholder={t("finance.itemDescription")} disabled={locked} className="bg-background h-9 text-sm" />
+                            placeholder={t("finance.itemDescription")} disabled={linesLocked} className="bg-background h-9 text-sm" />
                         </td>
                         <td className="p-2">
-                          <Select value={line.unit} onValueChange={(v) => updateLine(idx, "unit", v)} disabled={locked}>
+                          <Select value={line.unit} onValueChange={(v) => updateLine(idx, "unit", v)} disabled={linesLocked}>
                             <SelectTrigger className="bg-background h-9 text-xs"><SelectValue /></SelectTrigger>
                             <SelectContent>
                               {UNITS.map((u) => <SelectItem key={u} value={u}>{t(`units.${u}`)}</SelectItem>)}
@@ -778,21 +792,21 @@ export default function InvoiceEditorPage() {
                         <td className="p-2">
                           <Input type="number" min="0" step="0.01" value={line.qty}
                             onChange={(e) => updateLine(idx, "qty", e.target.value)}
-                            disabled={locked} className="bg-background h-9 text-sm text-right font-mono" />
+                            disabled={linesLocked} className="bg-background h-9 text-sm text-right font-mono" />
                         </td>
                         <td className="p-2">
                           <Input type="number" min="0" step="0.01" value={line.unit_price}
                             onChange={(e) => updateLine(idx, "unit_price", e.target.value)}
-                            disabled={locked} className="bg-background h-9 text-sm text-right font-mono" />
+                            disabled={linesLocked} className="bg-background h-9 text-sm text-right font-mono" />
                         </td>
                         <td className="p-2">
                           <div className="flex gap-1">
                             <Input type="number" min="0" step="0.01" value={line.discount_value ?? ""}
                               onChange={(e) => updateLine(idx, "discount_value", e.target.value)}
-                              disabled={locked} placeholder="0"
+                              disabled={linesLocked} placeholder="0"
                               className="bg-background h-9 text-sm text-right font-mono"
                               data-testid={`line-discount-input-${idx}`} />
-                            <select value={line.discount_type || "percent"} disabled={locked}
+                            <select value={line.discount_type || "percent"} disabled={linesLocked}
                               onChange={(e) => updateLine(idx, "discount_type", e.target.value)}
                               className="rounded-md border border-border bg-background px-1 text-xs"
                               data-testid={`line-discount-type-${idx}`}>
@@ -810,7 +824,7 @@ export default function InvoiceEditorPage() {
                             </div>
                           )}
                         </td>
-                        {!locked && (
+                        {!linesLocked && (
                           <td className="p-2">
                             <Button variant="ghost" size="sm" onClick={() => removeLine(idx)} className="text-destructive hover:text-destructive">
                               <Trash2 className="w-4 h-4" />
@@ -951,9 +965,9 @@ export default function InvoiceEditorPage() {
                 <span className="text-xs text-muted-foreground">Отстъпка за цялата фактура</span>
                 <div className="flex gap-1">
                   <Input type="number" min="0" step="0.01" value={invDiscValue} placeholder="0"
-                    onChange={(e) => setInvDiscValue(e.target.value)} disabled={locked}
+                    onChange={(e) => setInvDiscValue(e.target.value)} disabled={linesLocked}
                     className="bg-background h-8 text-sm text-right font-mono" data-testid="invoice-discount-input" />
-                  <select value={invDiscType} onChange={(e) => setInvDiscType(e.target.value)} disabled={locked}
+                  <select value={invDiscType} onChange={(e) => setInvDiscType(e.target.value)} disabled={linesLocked}
                     className="rounded-md border border-border bg-background px-1 text-xs"
                     data-testid="invoice-discount-type">
                     <option value="percent">%</option>
