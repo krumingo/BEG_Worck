@@ -4,10 +4,10 @@
  */
 import { useState, useEffect, useCallback } from "react";
 import { useTranslation } from "react-i18next";
-import { useNavigate } from "react-router-dom";
+import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
 import API from "@/lib/api";
-import { sendOrQueue, STATUS, ONLINE_ONLY_MESSAGE } from "@/lib/offline";
+import { sendOrQueue, STATUS } from "@/lib/offline";
 import SitePhotoButton from "@/components/offline/SitePhotoButton";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -21,10 +21,13 @@ import {
   Building2, Clock, Users, Plus, Loader2, Check, Camera, Package,
   FileText, ArrowLeft, Send, Save, AlertTriangle, Trash2, Copy, UserPlus,
   MapPin, Phone, Pencil, Eye, Mail, ChevronDown, CornerDownRight,
-  QrCode, Truck, Bell, Calendar, Wallet,
+  QrCode, Truck, Bell, Calendar,
 } from "lucide-react";
 import { toast } from "sonner";
 import { toastLaborConflict, apiErrorText } from "@/lib/laborConflict";
+import { PORTAL, PORTAL_HOME_ROLES, quickLink } from "@/lib/portal/registry";
+import { refusalText } from "@/lib/portal/api";
+import { ReasonSheet } from "@/pages/portal/ui";
 
 // FG-665: the reason for removing a presence someone else marked (the server voids it)
 export function askRemovalReason(prompt = (typeof window !== "undefined" ? window.prompt : null)) {
@@ -43,7 +46,18 @@ export function refusedReasonText(r) {
   return "присъствието се ползва";
 }
 
+// RC90 WP-02 (FLOW-037): the phone of a field role opens on the portal home; this panel (roster,
+// offline report, site details) stays reachable from the tile „Още“ → /tech?panel=1.
 export default function TechnicianDashboard() {
+  const { user } = useAuth();
+  const { search } = useLocation();
+  if (PORTAL_HOME_ROLES.includes(user?.role) && !new URLSearchParams(search).has("panel")) {
+    return <Navigate to={PORTAL.home} replace />;
+  }
+  return <TechnicianPanel />;
+}
+
+function TechnicianPanel() {
   const { t } = useTranslation();
   const { user } = useAuth();
   const navigate = useNavigate();
@@ -63,7 +77,6 @@ export default function TechnicianDashboard() {
   const [siteMachines, setSiteMachines] = useState({}); // { project_id: [units] }
   const [pendingCustody, setPendingCustody] = useState([]); // вещи, дадени на мен, чакащи приемане
   const [canIntake, setCanIntake] = useState(false);
-  const [canSeeOwnPay, setCanSeeOwnPay] = useState(false);
 
   // Roster
   const [roster, setRoster] = useState([]);
@@ -104,7 +117,9 @@ export default function TechnicianDashboard() {
   const [siteDetail, setSiteDetail] = useState(null);
 
   // Quick actions
-  const [quickScreen, setQuickScreen] = useState(null); // quickSmr | photoInvoice
+  const [quickScreen, setQuickScreen] = useState(null); // quickSmr
+
+  const openPortal = (to) => navigate(to, { state: { from: "/tech?panel=1" } });
 
   const loadSites = useCallback(async () => {
     try {
@@ -145,15 +160,23 @@ export default function TechnicianDashboard() {
   }, []);
   useEffect(() => { loadPendingCustody(); }, [loadPendingCustody]);
   useEffect(() => { API.get("/assets/intake/can-submit").then((r) => setCanIntake(!!r.data?.allowed)).catch(() => {}); }, []);
-  useEffect(() => { API.get("/settings/workers-see-pay").then((r) => setCanSeeOwnPay(!!r.data?.enabled)).catch(() => {}); }, []);
 
-  const actCustody = async (custodyId, action) => {
+  // A refusal carries its reason (WP-11: {reason, kind}); „Приемам“ needs no body.
+  const [declining, setDeclining] = useState(null);   // the custody record being refused
+  const [declineReason, setDeclineReason] = useState("");
+  const [custodyBusy, setCustodyBusy] = useState(false);
+  const closeDecline = () => { setDeclining(null); setDeclineReason(""); };
+  const actCustody = async (custodyId, action, body) => {
+    setCustodyBusy(true);
     try {
-      await API.post(`/assets/custody/${custodyId}/${action}`);
+      await API.post(`/assets/custody/${custodyId}/${action}`, body);
+      closeDecline();
       toast.success(action === "accept" ? "Прието" : "Отказано");
       loadPendingCustody();
-    } catch {
-      toast.error("Грешка, опитай пак");
+    } catch (err) {
+      toast.error(refusalText(err, t));
+    } finally {
+      setCustodyBusy(false);
     }
   };
 
@@ -354,14 +377,6 @@ export default function TechnicianDashboard() {
     try { await API.post("/technician/quick-smr", { project_id: selectedSite.project_id, smr_type: qSmr, description: qDesc, qty: parseFloat(qQty) || 1 }); toast.success(t("technician.smrCreated")); setQuickScreen(null); } catch (err) { toast.error("Error"); }
   };
 
-  const submitPhoto = async (e) => {
-    const file = e.target.files?.[0]; if (!file) return;
-    // R61-1: an invoice is money — never queued; without a connection: „Това изисква интернет“.
-    if (typeof navigator !== "undefined" && navigator.onLine === false) { toast.error(ONLINE_ONLY_MESSAGE); return; }
-    try { const fd = new FormData(); fd.append("file", file); fd.append("project_id", selectedSite.project_id); fd.append("description", "Фактура от терена"); await API.post("/technician/photo-invoice", fd, { headers: { "Content-Type": "multipart/form-data" } }); toast.success(t("technician.invoiceUploaded")); setQuickScreen(null); } catch (err) { toast.error(!err.response ? ONLINE_ONLY_MESSAGE : "Error"); }
-    e.target.value = "";
-  };
-
   if (loading) return <div className="flex items-center justify-center h-screen"><Loader2 className="w-8 h-8 animate-spin text-primary" /></div>;
 
   const allSugg = showAll ? [...suggestions.recent, ...suggestions.all.filter(a => !suggestions.recent.find(r => r.worker_id === a.worker_id))] : suggestions.recent;
@@ -397,13 +412,6 @@ export default function TechnicianDashboard() {
     </div>
   );
 
-  if (quickScreen === "photoInvoice") return (
-    <div className="p-4 max-w-lg mx-auto space-y-4">
-      <div className="flex items-center gap-3"><Button variant="ghost" size="sm" onClick={() => setQuickScreen(null)}><ArrowLeft className="w-4 h-4" /></Button><h1 className="text-lg font-bold">{t("technician.photoInvoice")}</h1></div>
-      <div className="border-2 border-dashed border-border rounded-xl p-12 text-center"><Camera className="w-12 h-12 mx-auto mb-3 text-muted-foreground" /><input type="file" accept="image/*" capture="environment" onChange={submitPhoto} className="block mx-auto" /></div>
-    </div>
-  );
-
   // ════════════════════════════════════════════════════════════
   // MY DAY
   // ════════════════════════════════════════════════════════════
@@ -422,13 +430,16 @@ export default function TechnicianDashboard() {
         <button onClick={() => setPortalTab("sites")} className={`flex-1 py-2 rounded-lg text-sm font-semibold transition-all ${portalTab === "sites" ? "bg-card border border-border" : "text-muted-foreground"}`}>Обекти</button>
       </div>
       {portalTab === "personal" && (<>
+      <ReasonSheet open={!!declining} title={t("wp02.custody.decline")} label={t("wp02.check.reason")} action={t("wp02.custody.confirm")} tone="danger"
+        value={declineReason} onChange={setDeclineReason} busy={custodyBusy} onClose={closeDecline}
+        onConfirm={() => actCustody(declining.id, "decline", { reason: declineReason.trim(), kind: "refused" })} />
       {pendingCustody.map((pc) => (
         <div key={pc.id} className="rounded-2xl border border-amber-500/60 bg-amber-500/10 p-4" data-testid={`custody-${pc.id}`}>
           <p className="font-semibold text-sm flex items-center gap-2"><Package className="w-4 h-4 text-amber-400" />{pc.unit_name}</p>
           <p className="text-[11px] text-muted-foreground mt-0.5">{pc.given_by_name} ти я дава{pc.note ? ` · ${pc.note}` : ""}</p>
           <div className="flex gap-2 mt-3">
             <Button onClick={() => actCustody(pc.id, "accept")} className="flex-1 h-9 rounded-xl text-sm font-semibold bg-emerald-600 hover:bg-emerald-700"><Check className="w-4 h-4 mr-1" />Приемам</Button>
-            <Button variant="outline" onClick={() => actCustody(pc.id, "decline")} className="flex-1 h-9 rounded-xl text-sm">Отказвам</Button>
+            <Button variant="outline" data-testid={`decline-${pc.id}`} onClick={() => setDeclining(pc)} className="flex-1 h-9 rounded-xl text-sm">Отказвам</Button>
           </div>
         </div>
       ))}
@@ -453,14 +464,13 @@ export default function TechnicianDashboard() {
       <div>
         <h2 className="text-sm font-semibold text-muted-foreground uppercase tracking-wider mb-2">Бързи действия</h2>
         <div className="grid grid-cols-3 gap-2">
-          <button onClick={() => sites.length === 1 ? openObject(sites[0]) : toast.info("Избери обект по-долу")} className="rounded-2xl border border-border bg-card p-3 flex flex-col items-center gap-1.5 active:scale-95 transition-all"><Users className="w-5 h-5 text-violet-400" /><span className="text-[10px] text-center leading-tight">Отчети персонал</span></button>
-          <button onClick={() => toast.info("Идва скоро")} className="rounded-2xl border border-border bg-card p-3 flex flex-col items-center gap-1.5 active:scale-95 transition-all"><FileText className="w-5 h-5 text-blue-400" /><span className="text-[10px] text-center leading-tight">Сканирай фактура</span></button>
+          <button data-testid="qa-team" onClick={() => openPortal(PORTAL.team)} className="rounded-2xl border border-border bg-card p-3 flex flex-col items-center gap-1.5 active:scale-95 transition-all"><Users className="w-5 h-5 text-violet-400" /><span className="text-[10px] text-center leading-tight">Отчети персонал</span></button>
+          <button data-testid="qa-invoice" onClick={() => openPortal(quickLink("invoice", sites.length === 1 ? sites[0].project_id : null))} className="rounded-2xl border border-border bg-card p-3 flex flex-col items-center gap-1.5 active:scale-95 transition-all"><FileText className="w-5 h-5 text-blue-400" /><span className="text-[10px] text-center leading-tight">Сканирай фактура</span></button>
           <button onClick={() => navigate("/tech/tools")} className="rounded-2xl border border-border bg-card p-3 flex flex-col items-center gap-1.5 active:scale-95 transition-all"><Package className="w-5 h-5 text-emerald-400" /><span className="text-[10px] text-center leading-tight">Вземи/Дай инструмент</span></button>
           {canIntake && (<button onClick={() => navigate("/assets/batch-intake")} className="rounded-2xl border border-border bg-card p-3 flex flex-col items-center gap-1.5 active:scale-95 transition-all" data-testid="qa-batch-intake"><Camera className="w-5 h-5 text-amber-400" /><span className="text-[10px] text-center leading-tight">Заскладяване</span></button>)}
-          {canSeeOwnPay && (<button onClick={() => navigate("/tech/my-money")} className="rounded-2xl border border-border bg-card p-3 flex flex-col items-center gap-1.5 active:scale-95 transition-all" data-testid="qa-my-money"><Wallet className="w-5 h-5 text-amber-400" /><span className="text-[10px] text-center leading-tight">Моите пари</span></button>)}
-          <button onClick={() => toast.info("Идва скоро")} className="rounded-2xl border border-border bg-card p-3 flex flex-col items-center gap-1.5 active:scale-95 transition-all"><Truck className="w-5 h-5 text-amber-400" /><span className="text-[10px] text-center leading-tight">Заявка за курс</span></button>
-          <button onClick={() => toast.info("Идва скоро")} className="rounded-2xl border border-border bg-card p-3 flex flex-col items-center gap-1.5 active:scale-95 transition-all"><Trash2 className="w-5 h-5 text-red-400" /><span className="text-[10px] text-center leading-tight">Извозване отпадък</span></button>
-          <button onClick={() => toast.info("Идва скоро")} className="rounded-2xl border border-border bg-card p-3 flex flex-col items-center gap-1.5 active:scale-95 transition-all"><AlertTriangle className="w-5 h-5 text-red-400" /><span className="text-[10px] text-center leading-tight">Докладвай проблем</span></button>
+          <button data-testid="qa-trip" onClick={() => openPortal(quickLink("trip", sites.length === 1 ? sites[0].project_id : null))} className="rounded-2xl border border-border bg-card p-3 flex flex-col items-center gap-1.5 active:scale-95 transition-all"><Truck className="w-5 h-5 text-amber-400" /><span className="text-[10px] text-center leading-tight">Заявка за курс</span></button>
+          <button data-testid="qa-waste" onClick={() => openPortal(quickLink("waste", sites.length === 1 ? sites[0].project_id : null))} className="rounded-2xl border border-border bg-card p-3 flex flex-col items-center gap-1.5 active:scale-95 transition-all"><Trash2 className="w-5 h-5 text-red-400" /><span className="text-[10px] text-center leading-tight">Извозване отпадък</span></button>
+          <button data-testid="qa-problem" onClick={() => openPortal(quickLink("problem", sites.length === 1 ? sites[0].project_id : null))} className="rounded-2xl border border-border bg-card p-3 flex flex-col items-center gap-1.5 active:scale-95 transition-all"><AlertTriangle className="w-5 h-5 text-red-400" /><span className="text-[10px] text-center leading-tight">Докладвай проблем</span></button>
         </div>
       </div>
       {myTools.length > 0 && (
@@ -675,7 +685,7 @@ export default function TechnicianDashboard() {
         <div className="grid grid-cols-3 gap-3">
           <Button onClick={startReport} className="h-16 rounded-2xl flex-col text-xs font-semibold"><FileText className="w-5 h-5 mb-1" />Отчет за деня</Button>
           <Button variant="outline" onClick={() => { setQSmr(""); setQuickScreen("quickSmr"); }} className="h-16 rounded-2xl flex-col text-xs"><AlertTriangle className="w-5 h-5 mb-1 text-orange-400" />Ново СМР</Button>
-          <Button variant="outline" onClick={() => setQuickScreen("photoInvoice")} className="h-16 rounded-2xl flex-col text-xs"><Camera className="w-5 h-5 mb-1 text-blue-400" />Снимай фактура</Button>
+          <Button variant="outline" data-testid="site-invoice" onClick={() => openPortal(quickLink("invoice", selectedSite?.project_id))} className="h-16 rounded-2xl flex-col text-xs"><Camera className="w-5 h-5 mb-1 text-blue-400" />Снимай фактура</Button>
           <SitePhotoButton projectId={selectedSite?.project_id} allowed={selectedSite?.can_upload_photo !== false} />
         </div>
 

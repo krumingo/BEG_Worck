@@ -54,6 +54,8 @@ export const ROUTE_TEMPLATES = [
   // === RC90 WP-01 END ===
 
   // === RC90 WP-02 BEGIN ===
+  "/portal", "/portal/report", "/portal/hours", "/portal/team", "/portal/management", "/portal/projects",
+  "/portal/projects/:projectId", "/portal/check", "/portal/stats", "/portal/people", "/portal/*",
   // === RC90 WP-02 END ===
 
   // === RC90 WP-03 BEGIN ===

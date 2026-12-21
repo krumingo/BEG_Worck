@@ -114,6 +114,17 @@ import PlatformMobileSettingsPage from "@/pages/PlatformMobileSettingsPage";
 // === RC90 WP-01 IMPORTS END ===
 
 // === RC90 WP-02 IMPORTS BEGIN ===
+import PortalTodayPage from "@/pages/portal/TodayPage";
+import PortalReportPage from "@/pages/portal/ReportPage";
+import PortalHoursPage from "@/pages/portal/HoursPage";
+import PortalTeamPage from "@/pages/portal/TeamPage";
+import PortalQuickManagementPage from "@/pages/portal/QuickManagementPage";
+import PortalSelectSitePage from "@/pages/portal/SelectSitePage";
+import PortalSiteMapPage from "@/pages/portal/SiteMapPage";
+import PortalCheckPage from "@/pages/portal/CheckPage";
+import PortalStatsPage from "@/pages/portal/StatsPage";
+import PortalPeoplePage from "@/pages/portal/PeoplePage";
+import PortalNotReadyPage from "@/pages/portal/NotReadyPage";
 // === RC90 WP-02 IMPORTS END ===
 
 // === RC90 WP-03 IMPORTS BEGIN ===
@@ -401,6 +412,18 @@ function AppRoutes() {
       {/* === RC90 WP-01 ROUTES END === */}
 
       {/* === RC90 WP-02 ROUTES BEGIN === */}
+      <Route path="/portal" element={<CompanyProtectedRoute><PortalTodayPage /></CompanyProtectedRoute>} />
+      <Route path="/portal/report" element={<CompanyProtectedRoute><PortalReportPage /></CompanyProtectedRoute>} />
+      <Route path="/portal/hours" element={<CompanyProtectedRoute><PortalHoursPage /></CompanyProtectedRoute>} />
+      <Route path="/portal/team" element={<CompanyProtectedRoute><PortalTeamPage /></CompanyProtectedRoute>} />
+      <Route path="/portal/management" element={<CompanyProtectedRoute><PortalQuickManagementPage /></CompanyProtectedRoute>} />
+      <Route path="/portal/projects" element={<CompanyProtectedRoute><PortalSelectSitePage /></CompanyProtectedRoute>} />
+      <Route path="/portal/projects/:projectId" element={<CompanyProtectedRoute><PortalSiteMapPage /></CompanyProtectedRoute>} />
+      <Route path="/portal/check" element={<CompanyProtectedRoute><PortalCheckPage /></CompanyProtectedRoute>} />
+      <Route path="/portal/stats" element={<CompanyProtectedRoute><PortalStatsPage /></CompanyProtectedRoute>} />
+      <Route path="/portal/people" element={<CompanyProtectedRoute><PortalPeoplePage /></CompanyProtectedRoute>} />
+      {/* lowest rank: a package's own /portal/... route wins (lib/portal/registry.js) */}
+      <Route path="/portal/*" element={<CompanyProtectedRoute><PortalNotReadyPage /></CompanyProtectedRoute>} />
       {/* === RC90 WP-02 ROUTES END === */}
 
       {/* === RC90 WP-03 ROUTES BEGIN === */}

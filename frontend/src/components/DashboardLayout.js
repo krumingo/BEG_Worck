@@ -173,6 +173,7 @@ const NAV_GROUPS = [
   // === RC90 WP-01 NAV END ===
 
   // === RC90 WP-02 NAV BEGIN ===
+  { id: "portal", to: "/portal", icon: ClipboardPen, labelKey: "nav.portal", standalone: true },
   // === RC90 WP-02 NAV END ===
 
   // === RC90 WP-03 NAV BEGIN ===

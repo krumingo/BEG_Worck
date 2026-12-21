@@ -1,35 +1,41 @@
 /**
  * RC90 WP-01 — lib/roleTabs.js: one registry of the phone tabs per role.
- * The Worker sees Днес / Отчет / Часове / Инструменти (+ profile) — master plan WP-01;
- * a role no block names keeps its legacy set; the package blocks are intact.
+ * RC90 WP-02 replaced the Worker set of WP-01 with the canon's Днес / Отчет / Проекти / Часове
+ * (Р192, FLOW-037), gave the Technician the same and the manager Табло / Проекти / Хора /
+ * Проверка; a role no block names keeps its legacy set; the package blocks are intact.
  */
 import fs from "fs";
 import path from "path";
 import { roleTabsFor, rolesWithPortalTabs, ROLE_TAB_LAYERS, MAX_TABS } from "@/lib/roleTabs";
 import bg from "@/i18n/bg.json";
 import wp01bg from "@/i18n/parts/wp-01.bg.json";
+import wp02bg from "@/i18n/parts/wp-02.bg.json";
 import { mergeDeep } from "@/i18n/parts";
 
 const LEGACY = [{ to: "/my-day", labelKey: "nav.requests" }, { to: "/profile", labelKey: "nav.profile" }];
 const paths = (tabs) => tabs.map((t) => t.to);
 
-test("Worker: Днес / Отчет / Часове / Инструменти and the profile sheet", () => {
-  const tabs = roleTabsFor("Worker", LEGACY);
-  expect(paths(tabs)).toEqual(["/my-day", "/tech", "/tech/my-money", "/tech/tools", "/profile"]);
+test.each(["Worker", "Technician"])("%s: Днес / Отчет / Проекти / Часове and the profile sheet", (role) => {
+  const tabs = roleTabsFor(role, LEGACY);
+  expect(paths(tabs)).toEqual(["/portal", "/portal/report", "/portal/projects", "/portal/hours", "/profile"]);
   expect(tabs.map((t) => t.labelKey)).toEqual(
-    ["nav.portalToday", "nav.portalReport", "nav.portalHours", "nav.portalTools", "nav.profile"]);
-  expect(tabs.find((t) => t.to === "/tech").end).toBe(true);
+    ["nav.portalToday", "nav.portalReport", "nav.portalProjects", "nav.portalHours", "nav.profile"]);
+  expect(tabs.find((t) => t.to === "/portal").end).toBe(true);
   for (const t of tabs) expect(typeof t.icon === "function" || typeof t.icon === "object").toBe(true);
 });
 
-test("every label of the Worker tabs exists in Bulgarian (base + part)", () => {
-  const merged = mergeDeep(bg, wp01bg);
+test.each(["Owner", "Admin", "SiteManager"])("%s: Табло / Проекти / Хора / Проверка and the profile sheet", (role) => {
+  expect(paths(roleTabsFor(role, LEGACY))).toEqual(["/portal", "/portal/projects", "/portal/people", "/portal/check", "/profile"]);
+});
+
+test("every label of the portal tabs exists in Bulgarian (base + parts)", () => {
+  const merged = mergeDeep(bg, wp01bg, wp02bg);
   const get = (key) => key.split(".").reduce((o, k) => (o ? o[k] : undefined), merged);
-  for (const t of roleTabsFor("Worker", [])) expect(typeof get(t.labelKey)).toBe("string");
+  for (const role of ["Worker", "Owner"]) for (const t of roleTabsFor(role, [])) expect(typeof get(t.labelKey)).toBe("string");
   expect(get("nav.portalHours")).toBe("Часове");
 });
 
-test.each(["Technician", "Driver", "Admin", "Owner", "SiteManager", "Accountant", "Warehousekeeper", "Viewer"])(
+test.each(["Driver", "Accountant", "Warehousekeeper", "Viewer"])(
   "%s keeps its legacy tabs untouched", (role) => {
     expect(roleTabsFor(role, LEGACY)).toBe(LEGACY);
   });

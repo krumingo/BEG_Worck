@@ -111,9 +111,10 @@ test.each(["Admin", "Owner"])("%s keeps every entry", (role) => {
   }
 });
 
-test("mobile tabs: the review-reports tab only for roles the server lets read it", () => {
-  expect(has(renderAs("Accountant", "/").tabs, "/review-reports")).toBe(false);
-  expect(has(renderAs("Technician", "/tech").tabs, "/review-reports")).toBe(false);
-  expect(has(renderAs("SiteManager", "/").tabs, "/review-reports")).toBe(true);
-  expect(has(renderAs("Admin", "/").tabs, "/review-reports")).toBe(true);
+// RC90 WP-02: the phone's review tab is „Проверка“ of the portal (it replaced /review-reports).
+test("mobile tabs: the review tab only for roles the server lets approve", () => {
+  for (const [role, sees] of [["Accountant", false], ["Technician", false], ["Worker", false], ["Driver", false], ["SiteManager", true], ["Admin", true], ["Owner", true]]) {
+    const { tabs } = renderAs(role, "/");
+    expect([role, has(tabs, "/portal/check"), has(tabs, "/review-reports")]).toEqual([role, sees, false]);
+  }
 });
