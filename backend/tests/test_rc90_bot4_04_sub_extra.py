@@ -122,7 +122,6 @@ def test_08_two_drafts_cannot_overwrite_each_others_certified_quantity(monkeypat
     run(monkeypatch, sc)
 
 
-@pytest.mark.xfail(strict=True, reason="BOT4-26")
 def test_09_same_line_twice_in_one_act_cannot_exceed_the_assigned_qty(monkeypatch):
     async def sc(c, op):
         line = {"package_line_id": "bot4-pl", "current_certified_qty": 70}

@@ -517,6 +517,7 @@ async def create_subcontractor_act(data: dict, user: dict = Depends(require_m2))
         raise HTTPException(status_code=422, detail={
             "error_code": "ACT_LINES_REQUIRED", "message": "Актът има поне един ред"})
     act_lines = []
+    in_this_act: dict = {}      # BOT4-26: the same line twice counts together
     for al in data["lines"]:
         pl_id = al.get("package_line_id")
         # BOT4-24 (FLOW-021): only a line of THIS package; an unknown or foreign line refuses
@@ -528,7 +529,9 @@ async def create_subcontractor_act(data: dict, user: dict = Depends(require_m2))
                 "error_code": "ACT_LINE_NOT_IN_PACKAGE", "package_line_id": pl_id,
                 "message": "Редът не е от този пакет"})
         current_qty = _act_qty(al.get("current_certified_qty"))
-        remaining = pl.get("remaining_qty", 0)
+        earlier = in_this_act.get(pl_id, 0.0)
+        in_this_act[pl_id] = earlier + current_qty
+        remaining = pl.get("remaining_qty", 0) - earlier
         if current_qty > remaining + 0.01:
             raise HTTPException(status_code=400, detail=f"Certification exceeds remaining: {pl.get('activity_name','')} remaining={remaining}, requested={current_qty}")
 
@@ -538,9 +541,9 @@ async def create_subcontractor_act(data: dict, user: dict = Depends(require_m2))
             "activity_name": pl.get("activity_name", ""),
             "unit": pl.get("unit", ""),
             "assigned_qty": pl.get("assigned_qty", 0),
-            "previously_certified_qty": pl.get("certified_qty", 0),
+            "previously_certified_qty": round(pl.get("certified_qty", 0) + earlier, 2),
             "current_certified_qty": current_qty,
-            "total_certified_qty": round(pl.get("certified_qty", 0) + current_qty, 2),
+            "total_certified_qty": round(pl.get("certified_qty", 0) + earlier + current_qty, 2),
             "subcontract_unit_price": pl.get("subcontract_unit_price", 0),
             "current_certified_total": round(current_qty * pl.get("subcontract_unit_price", 0), 2),
             "remaining_qty": round(remaining - current_qty, 2),
