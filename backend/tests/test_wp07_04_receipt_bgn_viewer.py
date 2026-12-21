@@ -1,5 +1,6 @@
 """RC90 fix-07 · BOT3-07 (FLOW-006): a receipt in BGN is counted in EUR at 1,95583; what is
-written on it (currency, prices, total) is kept."""
+written on it (currency, prices, total) is kept.
+BOT3-01 (FLOW-002): the Viewer reads and writes nothing in the receipts."""
 import random
 
 import pytest
@@ -78,3 +79,29 @@ def test_04_the_eur_total_is_the_bgn_total_to_the_cent():
     assert exact >= 490, exact
     same = [{"qty": 1, "unit_price": 5, "vat_percent": 20}]
     assert euro_lines(same, "EUR") is same and euro_lines(same, None) is same
+
+
+def test_05_the_viewer_makes_changes_and_sends_no_receipt(monkeypatch, backend, mode):
+    async def scenario(c, op):
+        d = await draft(c, "worker-a", lines=[line(allocations=[proj(PRJX, 10)])])
+        # a receipt of a person who was made Viewer afterwards: read only
+        await op.ocr_invoice_intake.update_one({"id": d["id"]}, {"$set": {"buyer_user_id": "viewer-a"}})
+        await op.ocr_invoice_intake.insert_one({"id": "ocr-v", "org_id": ORG_A, "created_by": "viewer-a",
+                                                "status": "uploaded", "media_id": "media-1"})
+        before = await op.ocr_invoice_intake.find({}, {"_id": 0}).sort("id", 1).to_list(None)
+        files = await op.media_files.count_documents({})
+        url, h = "/api/receipts", hdr("viewer-a")
+        for r in (await c.post(url, headers=h, json={"paid_with": "own"}),
+                  await c.post(url + "/photo", headers=hdr("viewer-a"),
+                               files={"file": ("a.png", b"\x89PNG\r\n\x1a\n1234", "image/png")}),
+                  await c.post(url + "/from-intake/ocr-v", headers=hdr("viewer-a"), json={}),
+                  await c.put(url + "/" + d["id"], headers=hdr("viewer-a"), json={"note": "x"}),
+                  await c.post(url + "/%s/submit" % d["id"], headers=hdr("viewer-a"))):
+            assert r.status_code == 403 and r.json()["detail"]["error_code"] == "RECEIPT_READ_ONLY", r.text
+        assert await op.ocr_invoice_intake.find({}, {"_id": 0}).sort("id", 1).to_list(None) == before
+        assert await op.media_files.count_documents({}) == files
+        assert (await c.get(url + "/" + d["id"], headers=hdr("viewer-a"))).status_code == 200
+        # everybody else still buys
+        for who in ("worker-a", "tech-a", "acct-a"):
+            await draft(c, who, lines=[line(allocations=[proj(PRJX, 10)])])
+    run(monkeypatch, backend, mode, scenario)

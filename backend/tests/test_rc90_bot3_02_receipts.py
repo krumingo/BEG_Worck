@@ -362,7 +362,6 @@ def test_15_technician_own_purchase_self_confirmed_office_still_approves(monkeyp
     run(monkeypatch, backend, mode, scenario)
 
 
-@pytest.mark.xfail(strict=True, reason="BOT3-01")
 def test_16_viewer_cannot_create_a_receipt(monkeypatch, backend, mode):
     """Viewer (само четене) не пише. API-документът казва «всеки» — но Viewer не е купувач."""
     async def scenario(c, op):

@@ -103,6 +103,12 @@ def refuse(status: int, code: str, message: str, **extra) -> HTTPException:
                                                      **extra})
 
 
+def refuse_viewer(user: dict) -> None:
+    """BOT3-01 (FLOW-002): the Viewer only reads — no receipt is made, changed or sent."""
+    if user.get("role") == "Viewer":
+        raise refuse(403, "RECEIPT_READ_ONLY", "Ролята „Наблюдател“ само чете — не въвежда бонове")
+
+
 def is_finance(user: dict) -> bool:
     return user.get("role") in FINANCE_ROLES
 
@@ -673,6 +679,7 @@ def _detected_lines(detected: Optional[dict]) -> List[dict]:
 
 async def create_draft(tenant, actor: dict, body: dict, *, intake: Optional[dict] = None) -> dict:
     """A new receipt draft (or an existing OCR intake taken into the receipt flow)."""
+    refuse_viewer(actor)
     office = is_finance(actor)
     buyer_id = actor["id"]
     if body.get("buyer_user_id") and body["buyer_user_id"] != actor["id"]:
@@ -732,6 +739,7 @@ async def update_draft(tenant, actor: dict, doc: dict, body: dict) -> dict:
     draft / returned; the office also after it was sent (e.g. the lines of an unreadable
     photo, Р194(2)) — a sent receipt's Draft invoice is re-synced, its checks of a changed
     allocation fall back to ⏳ by themselves."""
+    refuse_viewer(actor)
     if not _may_edit(actor, doc):
         raise refuse(403 if doc.get("buyer_user_id") != actor["id"] and not is_finance(actor) else 409,
                      "RECEIPT_NOT_EDITABLE", "Бонът не може да се поправя сега",
@@ -770,6 +778,7 @@ async def update_draft(tenant, actor: dict, doc: dict, body: dict) -> dict:
 async def submit(tenant, actor: dict, doc: dict, key: str) -> dict:
     """„Изпрати“ — the draft goes to the site check and the office. Unreadable photo:
     sent as it is („Изпрати така — Крум ще провери“)."""
+    refuse_viewer(actor)
     if doc.get("buyer_user_id") != actor["id"] and not is_finance(actor):
         raise refuse(403, "NOT_BUYER", "Само купувачът изпраща своя бон")
     if doc.get("status") not in (STATUS_DRAFT, STATUS_RETURNED):

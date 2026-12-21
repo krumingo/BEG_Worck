@@ -6,7 +6,7 @@ is thin: who may call, the Idempotency-Key (R29, the finance ``_once`` registry)
 answer. The flow that used to stop in ``pending_expenses`` is here — this module never
 writes ``pending_expenses`` (FLOW-006 status: „разход от снимка спира в pending_expenses“).
 
-Receipts (any signed-in person of the firm snaps his own; the office decides):
+Receipts (any signed-in person of the firm snaps his own, the Viewer only reads; the office decides):
   POST /receipts                                   draft (JSON; manual entry, Р94)
   POST /receipts/photo                             draft from one photo (multipart)
   POST /receipts/from-intake/{intake_id}           an OCR intake taken into the flow
@@ -122,6 +122,7 @@ async def receipt_from_photo(file: UploadFile = File(...), project_id: str = For
     """📷 one button (Р196(1)): the original photo is kept first (CLAUDE.md §4), then the
     draft. Reading the photo is WP-09; until then the fields stay empty (manual, Р94)."""
     from app.routes.ocr_invoice import upload_invoice
+    rc.refuse_viewer(user)                      # before the file is kept
     intake = await upload_invoice(file=file, project_id=project_id, supplier_id=None, user=user)
     tenant = _tenant(user)
     raw = await tenant.ocr_invoice_intake.find_one({"id": intake["id"]}, {"_id": 0})
@@ -133,6 +134,7 @@ async def receipt_from_photo(file: UploadFile = File(...), project_id: str = For
 @router.post("/receipts/from-intake/{intake_id}", status_code=201)
 async def receipt_from_intake(intake_id: str, data: Dict[str, Any] = Body(default={}),
                               user: dict = Depends(get_current_user)):
+    rc.refuse_viewer(user)
     tenant = _tenant(user)
     intake = await tenant.ocr_invoice_intake.find_one({"id": intake_id}, {"_id": 0})
     if not intake or (intake.get("created_by") != user["id"] and not rc.is_finance(user)):

@@ -25,7 +25,7 @@
 
 | Метод | Път | Кой | Тяло / бележка |
 |---|---|---|---|
-| POST | `/api/receipts` | всеки | `Idempotency-Key`. `doc_kind` goods/fuel/vehicle, `doc_subkind`, `document_type` invoice/cash_receipt, `paid_with` accountable/own/card/bank, `supplier_name`, `supplier_eik`, `receipt_no`, `receipt_date`, `currency` (EUR/BGN; бон в BGN се брои в евро по 1,95583 — виж „Бон в левове“), `project_id` (целият бон за един обект), `vehicle_id`, `media_id`, `unreadable`, `total_amount`, `note`, `buyer_user_id` (само офисът), `lines[]` |
+| POST | `/api/receipts` | всеки служител; Viewer → 403 `RECEIPT_READ_ONLY` | `Idempotency-Key`. `doc_kind` goods/fuel/vehicle, `doc_subkind`, `document_type` invoice/cash_receipt, `paid_with` accountable/own/card/bank, `supplier_name`, `supplier_eik`, `receipt_no`, `receipt_date`, `currency` (EUR/BGN; бон в BGN се брои в евро по 1,95583 — виж „Бон в левове“), `project_id` (целият бон за един обект), `vehicle_id`, `media_id`, `unreadable`, `total_amount`, `note`, `buyer_user_id` (само офисът), `lines[]` |
 | POST | `/api/receipts/photo` | всеки | multipart `file`, `project_id` — пази оригинала, после чернова |
 | POST | `/api/receipts/from-intake/{intake_id}` | авторът / офисът | OCR чернова → бон; `detected_data.items` (WP-09) стават редове с `confidence` |
 | GET | `/api/receipts/my?status=` | всеки | своите бонове със сумите; Worker — без ДДС |
