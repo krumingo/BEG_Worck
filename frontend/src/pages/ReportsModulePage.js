@@ -3,6 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useAuth } from "@/contexts/AuthContext";
 import { filedStamp } from "@/lib/filedStamp";
+import { reportStatus } from "@/lib/reportStatus";
 import API from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -25,7 +26,6 @@ import DailyReportDialog from "@/components/DailyReportDialog";
 const DS_LABELS = { WORKING: "На работа", LEAVE: "Отпуск", ABSENT_UNEXCUSED: "Самоотлъчка", SICK: "Болен" };
 const DS_COLORS = { WORKING: "bg-emerald-500/15 text-emerald-400", LEAVE: "bg-blue-500/15 text-blue-400", ABSENT_UNEXCUSED: "bg-red-500/15 text-red-400", SICK: "bg-orange-500/15 text-orange-400" };
 const AS_LABELS = { DRAFT: "Чернова", SUBMITTED: "Изпратен", APPROVED: "Одобрен", REJECTED: "Отхвърлен" };
-const AS_COLORS = { DRAFT: "bg-gray-500/15 text-gray-400", SUBMITTED: "bg-blue-500/15 text-blue-400", APPROVED: "bg-green-700/30 text-green-300 border-green-600/40", REJECTED: "bg-red-500/15 text-red-400" };
 const PT_LABELS = { Monthly: "Месечно", Akord: "Акорд", Hourly: "Почасово", Daily: "Дневно" };
 const DAYS_BG = ["Нд", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"];
 
@@ -181,9 +181,9 @@ export default function ReportsModulePage() {
                   <TableRow key={i} className="cursor-pointer hover:bg-muted/30" onClick={() => { setDetailId(r.id); setDetailOpen(true); }} data-testid={`report-row-${i}`}>
                     <TableCell>
                       <div className="flex items-center gap-1">
-                        <Badge variant="outline" className={`text-[9px] ${AS_COLORS[r.approval_status]}`}>
-                          {r.approval_status === "APPROVED" && <Check className="w-2.5 h-2.5 mr-0.5" />}
-                          {AS_LABELS[r.approval_status]}
+                        <Badge variant="outline" className={`text-[9px] ${reportStatus(r.approval_status).cls}`} data-testid={`report-status-${i}`}>
+                          {reportStatus(r.approval_status).key === "APPROVED" && <Check className="w-2.5 h-2.5 mr-0.5" />}
+                          {reportStatus(r.approval_status).label}
                         </Badge>
                         <Badge variant="outline" className={`text-[9px] ${DS_COLORS[r.day_status]}`}>{DS_LABELS[r.day_status]}</Badge>
                       </div>
