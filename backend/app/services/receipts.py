@@ -39,7 +39,14 @@ from typing import Any, Dict, Iterable, List, Optional
 
 from fastapi import HTTPException
 
+from app.services.ai_proposal import BGN_PER_EUR     # the one fixed official rate (1,95583)
+
 FLOW = "receipt"
+
+#: BOT3-07 (FLOW-006): the ledger, the project cost and the accountable accounts are in EUR.
+#: A receipt in BGN is kept as written (``currency``, ``lines``, ``totals``) and counted in
+#: EUR: ``totals_eur``, the invoice, its lines and the payment.
+LEDGER_CURRENCY = "EUR"
 
 STATUS_DRAFT = "draft"
 STATUS_SUBMITTED = "submitted"
@@ -252,6 +259,33 @@ def draft_totals(lines: List[dict]) -> dict:
     return {"subtotal": ex, "vat_amount": round(inc - ex, 2), "total": inc}
 
 
+def euro_lines(lines: List[dict], currency: Optional[str]) -> List[dict]:
+    """The lines with their prices in EUR (BOT3-07). BGN: each price / 1,95583; what the
+    rounding of the lines leaves over goes to the biggest ones, so the receipt is worth its
+    BGN total / 1,95583 to the cent — what the person really paid."""
+    if currency != "BGN":
+        return lines
+    out = [dict(l, unit_price=round(float(l["unit_price"]) / BGN_PER_EUR, 6),
+                original_unit_price=l["unit_price"]) if l.get("unit_price") else dict(l)
+           for l in lines]
+    target = round(draft_totals(lines)["total"] / BGN_PER_EUR, 2)
+    for ln in sorted((l for l in out if l.get("unit_price")), key=lambda l: -line_totals(l)["ex"]):
+        diff = round(target - draft_totals(out)["total"], 2)
+        if not diff:
+            break
+        ex = line_totals(ln)["ex"] + round(diff / (1 + float(ln.get("vat_percent") or 0) / 100), 2)
+        if ex > 0:
+            ln["unit_price"] = round(ex / float(ln["qty"]), 6)
+    return out
+
+
+def money_fields(lines: List[dict], currency: Optional[str]) -> dict:
+    """``totals`` as written on the receipt, ``totals_eur`` as counted, and the rate used."""
+    return {"totals": draft_totals(lines),
+            "totals_eur": draft_totals(euro_lines(lines, currency)) if currency else None,
+            "fx_rate": BGN_PER_EUR if currency == "BGN" else None}
+
+
 # ═══════════════════════════════════════════════════════════════════ reads
 
 async def get_receipt(tenant, receipt_id: str) -> dict:
@@ -270,15 +304,16 @@ async def receipts_of_buyer(tenant, buyer_id: Optional[str]) -> List[dict]:
 
 def receipt_total(doc: dict, *, with_vat: bool = True) -> float:
     """The money the person paid (with VAT — the worker sees the same one number, only
-    without the VAT split, Р198)."""
-    t = doc.get("totals") or draft_totals(doc.get("lines") or [])
+    without the VAT split, Р198), in EUR (BOT3-07)."""
+    t = doc.get("totals_eur") or draft_totals(euro_lines(doc.get("lines") or [], doc.get("currency")))
     return t["total"]
 
 
 async def project_amounts(tenant, doc: dict, *, with_vat: bool = True) -> Dict[str, float]:
     """{project_id: the receipt's amount on it} — from its invoice lines (inc VAT, the
     money the person paid), else from the draft lines."""
-    lines = await _invoice_line_docs(tenant, doc) or doc.get("lines") or []
+    lines = await _invoice_line_docs(tenant, doc) or \
+        euro_lines(doc.get("lines") or [], doc.get("currency"))
     out: Dict[str, float] = {}
     for ln in lines:
         t = line_totals(ln)
@@ -307,7 +342,7 @@ async def _media_url(tenant, media_id: Optional[str]) -> Optional[str]:
 
 
 _MONEY_LINE_KEYS = ("unit_price", "line_total_ex_vat", "vat_amount", "line_total_inc_vat",
-                    "totals")
+                    "totals", "totals_eur")
 _VAT_KEYS = ("vat_percent", "vat_amount", "line_total_ex_vat", "subtotal")
 
 
@@ -331,8 +366,9 @@ def view_for(doc: dict, viewer: dict) -> dict:
     if doc.get("buyer_user_id") == viewer.get("id"):
         if viewer.get("role") == "Worker":
             out = _strip(doc, _VAT_KEYS)
-            if isinstance(doc.get("totals"), dict):
-                out["totals"] = {"total": doc["totals"].get("total")}
+            for f in ("totals", "totals_eur"):
+                if isinstance(doc.get(f), dict):
+                    out[f] = {"total": doc[f].get("total")}
             return out
         return doc
     return _strip(doc, _MONEY_LINE_KEYS + ("total_amount", "payment_id", "obligation"))
@@ -415,7 +451,7 @@ async def validate_for_submit(tenant, doc: dict, actor: dict) -> None:
                                                                    {"_id": 0, "id": 1}):
             raise refuse(422, "HOLDER_NOT_FOUND", "Няма такъв човек за инструмента",
                          field="lines[%d].holder_user_id" % i)
-    totals = draft_totals(lines)
+    totals = draft_totals(euro_lines(lines, doc.get("currency")))      # the cap is in EUR
     if doc.get("document_type") == DOCUMENT_CASH_RECEIPT:
         # Р59: a cash receipt without a counterparty — with the file; Р202: no cap unless
         # the firm set one
@@ -454,10 +490,15 @@ async def sync_invoice(tenant, actor: dict, doc: dict) -> str:
         datetime.strptime(issue, "%Y-%m-%d") + timedelta(days=14)).strftime("%Y-%m-%d"))
     invoice_no = _invoice_no(doc)
     vat_rates = [float(l.get("vat_percent") or 0) for l in doc["lines"]]
+    in_bgn = doc.get("currency") == "BGN"
     header = {
         "invoice_no": invoice_no, "counterparty_name": doc.get("supplier_name") or "Касов бон",
         "counterparty_eik": doc.get("supplier_eik"), "supplier_counterparty_id": doc.get("supplier_id"),
-        "issue_date": issue, "due_date": due, "currency": doc.get("currency") or "EUR",
+        "issue_date": issue, "due_date": due, "currency": LEDGER_CURRENCY,
+        # BOT3-07: what the receipt says, when it is not in EUR (None otherwise)
+        "original_currency": doc["currency"] if in_bgn else None,
+        "original_total": draft_totals(doc["lines"])["total"] if in_bgn else None,
+        "fx_rate": BGN_PER_EUR if in_bgn else None,
         "vat_percent": max(set(vat_rates), key=vat_rates.count) if vat_rates else 20.0,
         "project_id": doc.get("project_id"),
         "notes": "Бон %s — %s" % (doc["id"], doc.get("note") or ""),
@@ -474,7 +515,7 @@ async def sync_invoice(tenant, actor: dict, doc: dict) -> str:
             "counterparty_eik": doc.get("supplier_eik"),
             "counterparty_name": doc.get("supplier_name")}, exclude_id=inv_id)
     line_docs = []
-    for i, ln in enumerate(doc["lines"]):
+    for i, ln in enumerate(euro_lines(doc["lines"], doc.get("currency"))):
         ld = {"id": ln["id"], "org_id": tenant.org_id, "invoice_id": None, "line_no": i + 1,
               "description": ln["description"], "unit": ln.get("unit"), "qty": ln["qty"],
               "unit_price": ln["unit_price"], "vat_percent": ln.get("vat_percent") or 0,
@@ -485,6 +526,7 @@ async def sync_invoice(tenant, actor: dict, doc: dict) -> str:
                                 and doc.get("doc_kind") == DOC_GOODS else "Other"),
               "line_kind": ln.get("line_kind"), "request_id": ln.get("request_id"),
               "holder_user_id": ln.get("holder_user_id"),
+              "original_unit_price": ln.get("original_unit_price"),            # BGN (BOT3-07)
               "source_intake_id": doc["id"], "scan_line_ref": None, "notes": None,
               "created_at": now, "updated_at": now}
         ld = compute_allocation_stats(compute_line_totals(ld))
@@ -659,7 +701,7 @@ async def create_draft(tenant, actor: dict, body: dict, *, intake: Optional[dict
         "org_id": tenant.org_id, "flow": FLOW, "status": STATUS_DRAFT,
         "buyer_user_id": buyer_id, "buyer_role": (await tenant.users.get(
             buyer_id, {"_id": 0, "role": 1}) or {}).get("role"),
-        "lines": lines, "totals": draft_totals(lines),
+        "lines": lines, **money_fields(lines, header.get("currency")),
         "linked_supplier_invoice_id": None, "linked_expense_id": None,
         "settlement_id": None, "history": [{"at": now, "by": actor["id"], "event": "created"}],
         "created_by": (intake or {}).get("created_by") or actor["id"],
@@ -700,7 +742,8 @@ async def update_draft(tenant, actor: dict, doc: dict, body: dict) -> dict:
     header = await _header(tenant, actor, body, doc)
     lines = await _lines(body, doc, office=office, header=header, buyer_id=doc["buyer_user_id"])
     now = _now()
-    update = {**header, "lines": lines, "totals": draft_totals(lines), "updated_at": now}
+    update = {**header, "lines": lines, **money_fields(lines, header.get("currency")),
+              "updated_at": now}
     if doc.get("status") == STATUS_SUBMITTED and office:
         update["office_entered"] = True
         if lines:
