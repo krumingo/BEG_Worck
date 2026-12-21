@@ -57,6 +57,10 @@ def test_01_exactly_zero_is_fine_below_zero_is_recorded_and_warns(monkeypatch, b
         w = cash(p, -0.01)
         assert w["account_name"] in w["message"] and w["payment_id"] == p["id"]
         assert await on_screen(c) == -0.01                            # същото число като на екрана
+        from app.services.accountable import balance_of               # и като в алармата на WP-16
+        desk = await op.financial_accounts.find_one({"id": CASH_A})
+        rows = await op.finance_payments.find({"account_id": CASH_A}).to_list(None)
+        assert balance_of(desk, rows) == -0.01
         assert await op.finance_payments.count_documents({"org_id": ORG_A}) == 3
         (e,) = await events(op)
         assert (e["entity_id"], e["actor_id"], e["source_flow"]) == (p["id"], "acct-a", "FLOW-006")
@@ -159,6 +163,8 @@ def test_08_a_persons_accountable_cash_below_zero_is_not_a_desk(monkeypatch, bac
             c, "/finance/payments", direction="Outflow", amount=50, date="2026-12-21", method="BankTransfer",
             account_id=issued["account_id"], counterparty_name="Магазин Тест")
         assert await on_screen(c, issued["account_id"]) == -30
+        # и „вече на минус“ не предупреждава
+        assert "payment_warnings" not in await pay(c, 5, issued["account_id"])
         assert await events(op) == []
     run(monkeypatch, backend, mode, scenario)
 

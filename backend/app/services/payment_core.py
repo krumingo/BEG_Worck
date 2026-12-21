@@ -77,7 +77,7 @@ from zoneinfo import ZoneInfo
 from fastapi import HTTPException
 from pymongo.errors import DuplicateKeyError
 
-from app.models.finance import ACCOUNT_KIND_ACCOUNTABLE
+from app.services.accountable import balance_of, is_accountable
 from app.services.invoice_state import PAYMENT_LOCK_STALE_SECONDS, ROW_LOCK_FIELD
 from app.services.payment_state import (
     ALLOCATION_CANCELLED, PAYMENT_REVERSAL, PAYMENT_REVERSED, SOURCE_MODULE_REVERSAL_REQUIRED,
@@ -417,21 +417,18 @@ CASH_VIEW_ROLES = frozenset({"Owner", "Admin", "Accountant"})
 
 
 async def account_balance(tenant: TenantData, account: dict) -> float:
-    """The balance of a cash / bank account, computed from the ledger: opening + active
-    Inflow − active Outflow. The one the accounts screen shows and Р206 warns about."""
-    totals = {}
-    for direction in ("Inflow", "Outflow"):
-        rows = await tenant.finance_payments.aggregate([
-            {"$match": active_payments({"account_id": account["id"], "direction": direction})},
-            {"$group": {"_id": None, "total": {"$sum": "$amount"}}}]).to_list(1)
-        totals[direction] = rows[0]["total"] if rows else 0
-    opening = account.get("opening_balance", account.get("balance", 0)) or 0
-    return round(opening + totals["Inflow"] - totals["Outflow"], 2)
+    """The balance of a cash / bank account from the ledger, by the one rule
+    ``accountable.balance_of`` (opening + active Inflow − active Outflow) — the one the
+    accounts screen shows and Р206 warns about; the database only adds up each direction."""
+    sums = await tenant.finance_payments.aggregate([
+        {"$match": active_payments({"account_id": account["id"]})},
+        {"$group": {"_id": "$direction", "amount": {"$sum": "$amount"}}}]).to_list(None)
+    return balance_of(account, [{"direction": s["_id"], "amount": s["amount"]} for s in sums])
 
 
 def is_cash_desk(account: Optional[dict]) -> bool:
-    return bool(account) and account.get("kind") != ACCOUNT_KIND_ACCOUNTABLE \
-        and (account.get("type") or account.get("account_type")) == "Cash"
+    """A real cash desk — the same distinction as the WP-16 alarm ``cash_negative``."""
+    return bool(account) and account.get("type") == "Cash" and not is_accountable(account)
 
 
 async def _cash_negative_warning(ctx: PaymentContext, row: dict) -> Optional[dict]:
