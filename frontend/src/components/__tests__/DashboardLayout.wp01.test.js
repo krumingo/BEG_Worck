@@ -1,7 +1,8 @@
 /**
  * RC90 WP-01 — the phone tabs come from lib/roleTabs.js through the TABS block of
- * DashboardLayout: the Worker gets Днес / Отчет / Часове / Инструменти (+ profile) and no
- * money entry; every other role keeps its old tabs.
+ * DashboardLayout. RC90 WP-02 set the canon's tabs (Р192, FLOW-037): Днес / Отчет / Проекти /
+ * Часове for the Worker and the Technician, Табло / Проекти / Хора / Проверка for the manager,
+ * no money entry; every other role keeps its old tabs.
  */
 import React from "react";
 import { render, screen } from "@testing-library/react";
@@ -48,24 +49,26 @@ const hrefs = (el) => [...el.querySelectorAll("a")].map((a) => a.getAttribute("h
 
 test("Worker: the four portal tabs and the profile sheet", () => {
   const tabs = tabsAs("Worker");
-  expect(hrefs(tabs)).toEqual(["/my-day", "/tech", "/tech/my-money", "/tech/tools"]);
+  expect(hrefs(tabs)).toEqual(["/portal", "/portal/report", "/portal/projects", "/portal/hours"]);
   expect(tabs.querySelector('[data-testid="tab-portalHours"]')).not.toBeNull();
   expect(tabs.querySelector('[data-testid="tab-profile"]')).not.toBeNull();
   expect(tabs.textContent).not.toMatch(/€|EUR|nav\.(myPay|money|myPayslips)/);
 });
 
-test("Worker on /tech/tools: only Инструменти is active, not Отчет (/tech is exact)", () => {
-  const tabs = tabsAs("Worker", "/tech/tools");
+test("Worker on /portal/hours: only Часове is active, not Днес (/portal is exact)", () => {
+  const tabs = tabsAs("Worker", "/portal/hours");
   const active = [...tabs.querySelectorAll("a")].filter((a) => a.className.includes("text-primary"))
     .map((a) => a.getAttribute("href"));
-  expect(active).toEqual(["/tech/tools"]);
+  expect(active).toEqual(["/portal/hours"]);
 });
 
-test("Technician keeps the old tabs (the portal is WP-02)", () => {
-  expect(hrefs(tabsAs("Technician"))).toEqual(["/my-day", "/attendance-history"]);
+test("Technician has the same portal tabs", () => {
+  expect(hrefs(tabsAs("Technician"))).toEqual(["/portal", "/portal/report", "/portal/projects", "/portal/hours"]);
 });
 
-test("Driver and Admin keep the old tabs", () => {
-  expect(hrefs(tabsAs("Driver"))).toEqual(["/my-day", "/attendance-history"]);
-  expect(hrefs(tabsAs("Admin", "/"))).toEqual(["/", "/review-reports", "/attendance-history"]);
+test("the manager has the portal board; the Driver has the WP-06 portal tabs", () => {
+  expect(hrefs(tabsAs("Driver"))).toEqual(["/portal/driver", "/portal/driver/pool", "/portal/trip", "/portal/driver/invoices"]);
+  for (const role of ["Admin", "Owner", "SiteManager"]) {
+    expect(hrefs(tabsAs(role, "/"))).toEqual(["/portal", "/portal/projects", "/portal/people", "/portal/check"]);
+  }
 });

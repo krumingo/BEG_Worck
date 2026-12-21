@@ -18,6 +18,7 @@ import { useCallback, useEffect, useState } from "react";
 import API from "@/lib/api";
 import { toast } from "sonner";
 import { useAuth } from "@/contexts/AuthContext";
+import { SiteReceiptChecks } from "@/pages/portal/receipts";
 
 const OFFICE_ROLES = ["Owner", "Admin", "Accountant"];
 const TECH_ROLES = ["SiteManager", "Technician"];
@@ -244,6 +245,9 @@ export default function MaterialMatchingPage() {
     <div className="p-4 md:p-6 max-w-3xl mx-auto space-y-8" data-testid="material-matching-page">
       <h1 className="text-xl font-bold">Стока на обекта ↔ фактура</h1>
       {OFFICE_ROLES.includes(role) && <OfficeInbox />}
+      {/* RC90 WP-08: the receipts sent from the phone are checked line by line on the same screen */}
+      {OFFICE_ROLES.includes(role) && <a className="inline-block text-sm underline" href="/finance/receipts" data-testid="to-receipts-inbox">🧾 Бонове от хората</a>}
+      {TECH_ROLES.includes(role) && <SiteReceiptChecks hideEmpty />}
       {TECH_ROLES.includes(role) && <TechnicianChecks />}
       {!OFFICE_ROLES.includes(role) && !TECH_ROLES.includes(role) && (
         <p className="text-sm text-muted-foreground">Няма задачи за вашата роля.</p>

@@ -1,4 +1,4 @@
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { useAuth } from "@/contexts/AuthContext";
 import { canWriteClients } from "@/lib/screenAccess";
@@ -35,9 +35,11 @@ import {
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { Plus, Pencil, Trash2, Users, Building2, BarChart3, Link, UserPlus } from "lucide-react";
-import { useNavigate } from "react-router-dom";
+import { Plus, Pencil, Trash2, Users, Building2, BarChart3, Link, UserPlus, Combine, History } from "lucide-react";
+import { useNavigate, useLocation } from "react-router-dom";
 import { toast } from "sonner";
+import CounterpartyMergeDialog from "@/components/CounterpartyMergeDialog"; // RC90 WP-15
+import { apiErrorText } from "@/lib/idempotency";
 
 const COUNTERPARTY_TYPES = ["supplier", "client", "both", "person"];
 
@@ -52,6 +54,11 @@ export default function CounterpartiesPage() {
   const [editingItem, setEditingItem] = useState(null);
   const [refreshKey, setRefreshKey] = useState(0);
   const [linkingItem, setLinkingItem] = useState(null);
+  // RC90 WP-15: null | { history: null } (duplicates) | { history: row }; ?duplicates=1 is the
+  // link of the data-quality problem „Един ЕИК при няколко контрагента“
+  const { search } = useLocation();
+  const [mergeView, setMergeView] = useState(() => (canWrite && new URLSearchParams(search).get("duplicates")
+    ? { history: null } : null));
 
   const handleAutoLinkClient = async (row) => {
     try {
@@ -166,7 +173,7 @@ export default function CounterpartiesPage() {
       setDeleteOpen(false);
       setRefreshKey((k) => k + 1);
     } catch (err) {
-      toast.error(err.response?.data?.detail || t("common.error"));
+      toast.error(apiErrorText(err, t("common.error")));
     }
   };
 
@@ -182,7 +189,7 @@ export default function CounterpartiesPage() {
       setModalOpen(false);
       setRefreshKey((k) => k + 1);
     } catch (err) {
-      toast.error(err.response?.data?.detail || t("common.error"));
+      toast.error(apiErrorText(err, t("common.error")));
     }
   };
 
@@ -202,10 +209,16 @@ export default function CounterpartiesPage() {
           </div>
         </div>
         {canWrite && (
-        <Button onClick={handleCreate} data-testid="create-counterparty-btn">
-          <Plus className="w-4 h-4 mr-2" />
-          {t("common.create")}
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" onClick={() => setMergeView({ history: null })} data-testid="counterparty-duplicates-btn">
+            <Combine className="w-4 h-4 mr-2" />
+            {t("wp15.merge.title")}
+          </Button>
+          <Button onClick={handleCreate} data-testid="create-counterparty-btn">
+            <Plus className="w-4 h-4 mr-2" />
+            {t("common.create")}
+          </Button>
+        </div>
         )}
       </div>
 
@@ -238,6 +251,10 @@ export default function CounterpartiesPage() {
               <BarChart3 className="w-4 h-4 text-primary" />
             </Button>
             {canWrite && (<>
+            <Button variant="ghost" size="icon" onClick={() => setMergeView({ history: row })}
+              title={t("wp15.merge.historyTitle")} data-testid={`merge-history-btn-${row.id}`}>
+              <History className="w-4 h-4" />
+            </Button>
             <Button variant="ghost" size="icon" onClick={() => handleEdit(row)}>
               <Pencil className="w-4 h-4" />
             </Button>
@@ -248,6 +265,11 @@ export default function CounterpartiesPage() {
           </div>
         )}
       />
+
+      {mergeView && (
+        <CounterpartyMergeDialog history={mergeView.history} onClose={() => setMergeView(null)}
+          onChanged={() => setRefreshKey((k) => k + 1)} />
+      )}
 
       {/* Create/Edit Modal */}
       <CounterpartyModal
@@ -295,8 +317,9 @@ function CounterpartyModal({ open, onOpenChange, item, onSave }) {
     active: true,
   });
 
-  // Reset form when modal opens
-  useState(() => {
+  // Reset form when modal opens (RC90 WP-15: was useState — it ran once, so „Редакция“ opened
+  // an empty form and a save would have cleared the ЕИК of the record)
+  useEffect(() => {
     if (open) {
       if (item) {
         setForm({

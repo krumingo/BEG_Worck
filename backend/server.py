@@ -426,6 +426,9 @@ api_router.include_router(ai_receipts_router)
 # === RC90 WP-10 ROUTERS END ===
 
 # === RC90 WP-11 ROUTERS BEGIN ===
+# RC90 WP-11: company vehicles — plate, km, oil change (Р193) — app/routes/assets_vehicles.py
+from app.routes.assets_vehicles import router as rc90_vehicles_router
+api_router.include_router(rc90_vehicles_router)
 # === RC90 WP-11 ROUTERS END ===
 
 # === RC90 WP-12 ROUTERS BEGIN ===
@@ -438,6 +441,10 @@ api_router.include_router(ai_receipts_router)
 # === RC90 WP-14 ROUTERS END ===
 
 # === RC90 WP-15 ROUTERS BEGIN ===
+from app.routes.dq import router as dq_router
+from app.routes.audit_view import router as audit_view_router
+api_router.include_router(dq_router)
+api_router.include_router(audit_view_router)
 # === RC90 WP-15 ROUTERS END ===
 
 # === RC90 WP-16 ROUTERS BEGIN ===
@@ -688,6 +695,10 @@ async def startup():
     # === RC90 WP-10 STARTUP END ===
 
     # === RC90 WP-11 STARTUP BEGIN ===
+    # asset_custody: one responsible + one open handover per asset; unique plate and receipt
+    # line; a failure is an ALARM in the log, never a failed start
+    from app.services.assets.indexes import ensure_asset_indexes_for_installation
+    await ensure_asset_indexes_for_installation(db, _oh01_registry.system_db)
     # === RC90 WP-11 STARTUP END ===
 
     # === RC90 WP-12 STARTUP BEGIN ===

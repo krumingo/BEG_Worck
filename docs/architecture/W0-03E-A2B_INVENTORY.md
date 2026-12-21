@@ -21,12 +21,12 @@ Every org-keyed collection is backfilled to the resolved tenant when ownerless (
 | `asset_counters` | asset types / items / units | `org_id` | BACKFILL_TO_RESOLVED_TENANT / BLOCK on conflict | (TenantData / none) |
 | `asset_custody` | asset types / items / units | `org_id` | BACKFILL_TO_RESOLVED_TENANT / BLOCK on conflict | (TenantData / none) |
 | `asset_intake_pending` | asset types / items / units | `org_id` | BACKFILL_TO_RESOLVED_TENANT / BLOCK on conflict | (TenantData / none) |
-| `asset_item_types` | asset types / items / units | `org_id` | BACKFILL_TO_RESOLVED_TENANT / BLOCK on conflict | app/routes/assets_intake_pending.py:120 |
-| `asset_items` | asset types / items / units | `org_id` | BACKFILL_TO_RESOLVED_TENANT / BLOCK on conflict | app/routes/assets_intake_pending.py:131 |
+| `asset_item_types` | asset types / items / units | `org_id` | BACKFILL_TO_RESOLVED_TENANT / BLOCK on conflict | (TenantData / none) |
+| `asset_items` | asset types / items / units | `org_id` | BACKFILL_TO_RESOLVED_TENANT / BLOCK on conflict | (TenantData / none) |
 | `asset_movements` | asset types / items / units | `org_id` | BACKFILL_TO_RESOLVED_TENANT / BLOCK on conflict | (TenantData / none) |
 | `asset_qr_codes` | asset types / items / units | `org_id` | BACKFILL_TO_RESOLVED_TENANT / BLOCK on conflict | (TenantData / none) |
 | `asset_repairs` | asset types / items / units | `org_id` | BACKFILL_TO_RESOLVED_TENANT / BLOCK on conflict | (TenantData / none) |
-| `asset_units` | asset types / items / units | `org_id` | BACKFILL_TO_RESOLVED_TENANT / BLOCK on conflict | app/routes/assets_intake_pending.py:154 |
+| `asset_units` | asset types / items / units | `org_id` | BACKFILL_TO_RESOLVED_TENANT / BLOCK on conflict | (TenantData / none) |
 | `attendance_entries` | users / persons / employee_profiles / attendance | `org_id` | BACKFILL_TO_RESOLVED_TENANT / BLOCK on conflict | (TenantData / none) |
 | `audit_logs` | audit / business history | `org_id` | BACKFILL_TO_RESOLVED_TENANT / BLOCK on conflict | app/routes/platform.py:322<br>app/utils/audit.py:88 |
 | `billing_checkout_sessions` | tenant settings / counters / subscription | `org_id` | BACKFILL_TO_RESOLVED_TENANT / BLOCK on conflict | (TenantData / none) |
@@ -173,12 +173,12 @@ _No report given (`--report`)._
 
 ## 3. Residual debt — raw tenant-owned access without a literal tenant filter
 
-Outside the W0-03E protected surface (W0-03 contract §6 kept these modules out of W0-03E). Under colliding ids these are cross-tenant reads/writes. The routes on the Issue #38 matrix (project/team, finance, offers, reports, payments, Master/legacy reads, warehouses, items) were fixed where the matrix exercises them; the rest is listed here as debt for the decision that authorizes a REAL second tenant. Reads: 6, writes: 1.
+Outside the W0-03E protected surface (W0-03 contract §6 kept these modules out of W0-03E). Under colliding ids these are cross-tenant reads/writes. The routes on the Issue #38 matrix (project/team, finance, offers, reports, payments, Master/legacy reads, warehouses, items) were fixed where the matrix exercises them; the rest is listed here as debt for the decision that authorizes a REAL second tenant. Reads: 6, writes: 0.
 
 | module | unscoped reads | unscoped writes |
 |---|---|---|
 | `app/routes/activity_budgets.py` | 1 | 0 |
-| `app/routes/assets_intake_pending.py` | 1 | 1 |
+| `app/routes/assets_intake_pending.py` | 1 | 0 |
 | `app/routes/auth.py` | 1 | 0 |
 | `app/tenancy/data_access.py` | 1 | 0 |
 | `app/tenancy/identity.py` | 1 | 0 |
@@ -188,8 +188,7 @@ Outside the W0-03E protected surface (W0-03 contract §6 kept these modules out 
 
 ```
 app/routes/activity_budgets.py:82 activity_budgets.find in list_activity_budgets()
-app/routes/assets_intake_pending.py:183 asset_intake_pending.find_one in approve_intake()
-app/routes/assets_intake_pending.py:189 asset_intake_pending.update_one in approve_intake()
+app/routes/assets_intake_pending.py:245 asset_intake_pending.find_one in approve_intake()
 app/routes/auth.py:115 users.find in login()
 app/tenancy/data_access.py:465 offers.find in resolve_review_token()
 app/tenancy/identity.py:72 users.find in users_with_email()

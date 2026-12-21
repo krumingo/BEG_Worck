@@ -1,1 +1,195 @@
-{}
+{
+  "nav": {
+    "statistics": "Statistics"
+  },
+  "wp13": {
+    "loadFailed": "The data did not load. Try again.",
+    "noRecords": "No records",
+    "records": "Records: {{count}}",
+    "hours": "h",
+    "budget": "Labor and materials budget",
+    "budgetFromOffer": "The budget comes from the accepted offer — the project has no activity budget of its own.",
+    "closed": "The project is financially closed. The numbers stay for reference.",
+    "cash": {
+      "title": "Cash flow",
+      "hint": "Incl. VAT. Click a number to see its records.",
+      "split": "advance {{advance}} · on invoices {{invoices}}",
+      "notDue": "Next, not due yet:",
+      "ordered": "Ordered, not delivered: {{count}} lines (a request has no price)",
+      "toCompletion": "Forecast to completion (contract − labor and materials budget)",
+      "noBudget": "Forecast to completion: none — enter an activity budget."
+    },
+    "invoices": {
+      "title": "Invoices to the client",
+      "partialNote": "paid {{paid}} · left {{left}}"
+    },
+    "advance": {
+      "title": "Advance",
+      "hint": "Operating cover = advance received − costs paid − unpaid debts."
+    },
+    "labor": {
+      "title": "Labor per activity",
+      "activity": "Activity",
+      "budget": "Budget",
+      "paid": "Paid",
+      "approved": "Approved",
+      "reported": "Reported",
+      "left": "Left"
+    },
+    "materials": {
+      "title": "Materials",
+      "left": "{{left}} of {{budget}} left in the budget"
+    },
+    "result": {
+      "title": "Result (profit)",
+      "hint": "Excl. VAT. Not mixed with the cash above.",
+      "revenue": "revenue",
+      "expense": "expense",
+      "profit": "profit"
+    },
+    "pending": {
+      "title": "Pending items"
+    },
+    "negative": {
+      "title": "The project is negative",
+      "list": "Negative projects: {{count}}",
+      "unknown": "No reason found in the records."
+    },
+    "reason": {
+      "no_advance": "No advance received",
+      "client_unpaid": "Client invoices unpaid",
+      "materials_prepaid": "Materials bought in advance",
+      "labor_high": "Labor over the budget",
+      "subcontractor_advance": "Advance to a subcontractor",
+      "acting_late": "Labor after the last act",
+      "invoices_unallocated": "Invoices not allocated"
+    },
+    "recon": {
+      "title": "All projects against the cash",
+      "hint": "Incl. VAT. The difference is the money outside the projects — click a line to see it.",
+      "object": "Project",
+      "available": "Available",
+      "to_pay": "To pay",
+      "left_after_all": "Left",
+      "total": "All projects",
+      "cash": "Cash + bank by the ledger",
+      "difference": "Difference — money outside the projects",
+      "closed": "closed"
+    },
+    "outside": {
+      "opening": "Opening balances",
+      "client": "Client invoices without a project",
+      "supplier": "Supplier invoices outside the projects",
+      "salary": "Wages outside the projects",
+      "advance_loan": "Advances and loans to people",
+      "transfer": "Transfers",
+      "subcontractor": "Subcontractors",
+      "contract": "Contract payments",
+      "other": "Other costs",
+      "unallocated": "Payments not allocated"
+    },
+    "attention": {
+      "title": "Needs action",
+      "unreported_days": "Unreported days (last {{days}} days)",
+      "reports_to_approve": "Reports to approve",
+      "late_reports": "Late reports, waiting for the office",
+      "requests_waiting": "Material requests to decide",
+      "deliveries_to_accept": "Deliveries not accepted",
+      "receipts_waiting": "Receipts to check",
+      "tools_without_place": "Tools without a place",
+      "who": "Who has not reported",
+      "state": {
+        "none": "no report",
+        "draft": "draft, not sent",
+        "returned": "returned",
+        "late_pending": "late, waiting for the office"
+      }
+    },
+    "stats": {
+      "title": "Statistics",
+      "date": "As of",
+      "company": "Company",
+      "projects": "Projects",
+      "recon": "Cash check",
+      "people": "Field people",
+      "notWorkday": "Not a working day — nobody has to report.",
+      "reported": "reported",
+      "not_reported": "not reported",
+      "vacation": "on leave",
+      "sick": "sick",
+      "absence": "absent",
+      "rest": "rest",
+      "finance": "Finance",
+      "turnover": "Turnover incl. VAT",
+      "invoiced": "invoiced",
+      "received": "received",
+      "day": "Day",
+      "week": "Week",
+      "month": "Month",
+      "cash": "Cash available",
+      "invPaid": "Invoices paid ({{count}})",
+      "invUnpaid": "Invoices unpaid ({{count}})",
+      "overdue": "overdue {{count}}: {{amount}}",
+      "salaries": "Wages paid this month",
+      "salariesUnpaid": "labor unpaid: {{amount}}",
+      "profit": "Profit of the open projects",
+      "closedCount": "without {{count}} closed projects",
+      "pdReported": "Person-days reported",
+      "pdLeft": "Person-days left",
+      "noPlan": "no schedule",
+      "deadline": "Deadline",
+      "wd": "working days",
+      "late": "overdue",
+      "peopleNeeded": "People needed to the deadline",
+      "requests": "Requests: waiting / open",
+      "orders": "Lines on order",
+      "machines": "Machines on site",
+      "laborMoney": "Labor: paid / unpaid",
+      "materialsMoney": "Materials: paid / unpaid"
+    },
+    "fig": {
+      "contract": "Contract (accepted offers, incl. VAT)",
+      "client_paid": "Paid by the client",
+      "client_paid_advance": "Paid as advance",
+      "client_paid_invoices": "Paid on invoices",
+      "contract_left": "Left on the contract",
+      "labor_paid": "Labor paid",
+      "labor_unpaid": "Labor done, unpaid",
+      "labor_reported": "Labor reported, awaiting approval",
+      "labor_clock": "Old clock records",
+      "materials_paid": "Materials paid",
+      "materials_delivered_paid": "Delivered and paid",
+      "materials_delivered_unpaid": "Materials delivered, unpaid",
+      "materials_waiting_paid": "Paid, not accepted yet",
+      "materials_waiting_unpaid": "To be delivered, unpaid",
+      "materials_ordered": "Ordered, not delivered",
+      "materials_from_stock": "From stock (cost, not a payment)",
+      "receipts_without_price": "Received materials without a price",
+      "other_paid": "Other paid",
+      "other_unpaid": "Other debts",
+      "available": "Available",
+      "to_pay": "To be paid",
+      "left_after_all": "Left after paying everything",
+      "invoiced": "Invoiced",
+      "invoices_paid": "Issued and paid",
+      "invoices_partial": "Partly paid",
+      "invoices_waiting": "Issued, awaiting payment",
+      "client_awaiting": "Unpaid by the client",
+      "client_overdue": "Overdue client invoices",
+      "to_invoice": "To be invoiced",
+      "acted": "Acted (excl. VAT)",
+      "acts_not_invoiced": "Accepted acts without an invoice (excl. VAT)",
+      "advance_received": "Advance received",
+      "advance_offset": "Advance deducted",
+      "advance_left": "Advance not deducted",
+      "advance_unpaid": "Advance requested, unpaid",
+      "advance_coverage": "Operating cover",
+      "advance_planned_on_acts": "Advance on the acts (excl. VAT)",
+      "retention_due": "Retentions due",
+      "retention_future": "Retentions due later",
+      "subcontractor_advance_open": "Subcontractor advance not deducted",
+      "invoices_to_allocate": "Invoices not allocated",
+      "expenses_pending": "Expenses awaiting approval"
+    }
+  }
+}

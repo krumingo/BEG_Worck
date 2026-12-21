@@ -375,7 +375,6 @@
 | app/routes/clients.py:delete_client | DELETE /clients/{client_id} | clients | update_one(id) | TenantData org_id (session) | scoped@base | SAFE |
 | app/routes/counterparties.py:update_counterparty | PUT /counterparties/{counterparty_id} | counterparties | get(id = counterparty_id) | TenantData org_id (session) | BARE@base | FIXED |
 | app/routes/counterparties.py:update_counterparty | PUT /counterparties/{counterparty_id} | counterparties | update_one(id) | TenantData org_id (session) | BARE@base | FIXED |
-| app/routes/counterparties.py:update_counterparty | PUT /counterparties/{counterparty_id} | counterparties | find_one(eik, id) | TenantData org_id (session) | BARE@base | FIXED |
 | app/routes/counterparties.py:delete_counterparty | DELETE /counterparties/{counterparty_id} | counterparties | get(id = counterparty_id) | TenantData org_id (session) | scoped@base | SAFE |
 | app/routes/counterparties.py:delete_counterparty | DELETE /counterparties/{counterparty_id} | invoices | count(supplier_counterparty_id) | TenantData org_id (session) | BARE@base | FIXED |
 | app/routes/counterparties.py:delete_counterparty | DELETE /counterparties/{counterparty_id} | counterparties | delete_one(id) | TenantData org_id (session) | scoped@base | SAFE |
@@ -415,4 +414,4 @@
 | app/routes/warehouses.py:dev_reset_warehouses | POST /dev/reset-warehouses | warehouses | delete_one(id) | TenantData org_id (session) | scoped@base | SAFE |
 | app/routes/warehouses.py:dev_reset_warehouses | POST /dev/reset-warehouses | warehouses | find((tenant only)) | TenantData org_id (session) | scoped@base | SAFE |
 
-Totals: 414 accesses — FIXED 128, SAFE 286
+Totals: 413 accesses — FIXED 127, SAFE 286

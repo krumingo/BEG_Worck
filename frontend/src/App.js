@@ -114,6 +114,17 @@ import PlatformMobileSettingsPage from "@/pages/PlatformMobileSettingsPage";
 // === RC90 WP-01 IMPORTS END ===
 
 // === RC90 WP-02 IMPORTS BEGIN ===
+import PortalTodayPage from "@/pages/portal/TodayPage";
+import PortalReportPage from "@/pages/portal/ReportPage";
+import PortalHoursPage from "@/pages/portal/HoursPage";
+import PortalTeamPage from "@/pages/portal/TeamPage";
+import PortalQuickManagementPage from "@/pages/portal/QuickManagementPage";
+import PortalSelectSitePage from "@/pages/portal/SelectSitePage";
+import PortalSiteMapPage from "@/pages/portal/SiteMapPage";
+import PortalCheckPage from "@/pages/portal/CheckPage";
+import PortalStatsPage from "@/pages/portal/StatsPage";
+import PortalPeoplePage from "@/pages/portal/PeoplePage";
+import PortalNotReadyPage from "@/pages/portal/NotReadyPage";
 // === RC90 WP-02 IMPORTS END ===
 
 // === RC90 WP-03 IMPORTS BEGIN ===
@@ -126,9 +137,21 @@ import PlatformMobileSettingsPage from "@/pages/PlatformMobileSettingsPage";
 // === RC90 WP-05 IMPORTS END ===
 
 // === RC90 WP-06 IMPORTS BEGIN ===
+import RequestsPage from "@/pages/RequestsPage";
+import MyRequestsScreen from "@/pages/portal/requests/MyRequestsScreen";
+import NewRequestScreen from "@/pages/portal/requests/NewRequestScreen";
+import RequestScreen from "@/pages/portal/requests/RequestScreen";
+import DeliveriesScreen from "@/pages/portal/delivery/DeliveriesScreen";
+import DriverTodayScreen from "@/pages/portal/driver/DriverTodayScreen";
+import DriverPoolScreen from "@/pages/portal/driver/DriverPoolScreen";
+import DriverTripScreen from "@/pages/portal/driver/DriverTripScreen";
+import { DriverHistoryScreen, DriverHoursScreen, DriverInvoicesScreen } from "@/pages/portal/driver/DriverListScreens";
 // === RC90 WP-06 IMPORTS END ===
 
 // === RC90 WP-08 IMPORTS BEGIN ===
+import ReceiptsInboxPage from "@/pages/ReceiptsInboxPage";
+import { AccountableMoneyPage, MyReceiptsPage, NewReceiptPage } from "@/pages/portal/receipts/pages";
+import { SiteReceiptChecks } from "@/pages/portal/receipts";
 // === RC90 WP-08 IMPORTS END ===
 
 // === RC90 WP-10 IMPORTS BEGIN ===
@@ -136,18 +159,22 @@ import MediaGalleryPage from "@/components/media/MediaGalleryPage";
 // === RC90 WP-10 IMPORTS END ===
 
 // === RC90 WP-11 IMPORTS BEGIN ===
+import AssetsVehiclesPage from "@/pages/AssetsVehiclesPage";
 // === RC90 WP-11 IMPORTS END ===
 
 // === RC90 WP-12 IMPORTS BEGIN ===
 // === RC90 WP-12 IMPORTS END ===
 
 // === RC90 WP-13 IMPORTS BEGIN ===
+import StatisticsPage from "@/pages/StatisticsPage";
 // === RC90 WP-13 IMPORTS END ===
 
 // === RC90 WP-14 IMPORTS BEGIN ===
 // === RC90 WP-14 IMPORTS END ===
 
 // === RC90 WP-15 IMPORTS BEGIN ===
+import DataQualityPage from "@/pages/DataQualityPage";
+import AuditEventsPage from "@/pages/AuditEventsPage";
 // === RC90 WP-15 IMPORTS END ===
 
 // === RC90 WP-16 IMPORTS BEGIN ===
@@ -401,6 +428,18 @@ function AppRoutes() {
       {/* === RC90 WP-01 ROUTES END === */}
 
       {/* === RC90 WP-02 ROUTES BEGIN === */}
+      <Route path="/portal" element={<CompanyProtectedRoute><PortalTodayPage /></CompanyProtectedRoute>} />
+      <Route path="/portal/report" element={<CompanyProtectedRoute><PortalReportPage /></CompanyProtectedRoute>} />
+      <Route path="/portal/hours" element={<CompanyProtectedRoute><PortalHoursPage /></CompanyProtectedRoute>} />
+      <Route path="/portal/team" element={<CompanyProtectedRoute><PortalTeamPage /></CompanyProtectedRoute>} />
+      <Route path="/portal/management" element={<CompanyProtectedRoute><PortalQuickManagementPage /></CompanyProtectedRoute>} />
+      <Route path="/portal/projects" element={<CompanyProtectedRoute><PortalSelectSitePage /></CompanyProtectedRoute>} />
+      <Route path="/portal/projects/:projectId" element={<CompanyProtectedRoute><PortalSiteMapPage /></CompanyProtectedRoute>} />
+      <Route path="/portal/check" element={<CompanyProtectedRoute><PortalCheckPage /></CompanyProtectedRoute>} />
+      <Route path="/portal/stats" element={<CompanyProtectedRoute><PortalStatsPage /></CompanyProtectedRoute>} />
+      <Route path="/portal/people" element={<CompanyProtectedRoute><PortalPeoplePage /></CompanyProtectedRoute>} />
+      {/* lowest rank: a package's own /portal/... route wins (lib/portal/registry.js) */}
+      <Route path="/portal/*" element={<CompanyProtectedRoute><PortalNotReadyPage /></CompanyProtectedRoute>} />
       {/* === RC90 WP-02 ROUTES END === */}
 
       {/* === RC90 WP-03 ROUTES BEGIN === */}
@@ -413,9 +452,25 @@ function AppRoutes() {
       {/* === RC90 WP-05 ROUTES END === */}
 
       {/* === RC90 WP-06 ROUTES BEGIN === */}
+      <Route path="/requests" element={<AdminRoute><RequestsPage /></AdminRoute>} />
+      <Route path="/portal/requests" element={<CompanyProtectedRoute><MyRequestsScreen /></CompanyProtectedRoute>} />
+      <Route path="/portal/requests/new" element={<CompanyProtectedRoute><NewRequestScreen /></CompanyProtectedRoute>} />
+      <Route path="/portal/requests/:requestId" element={<CompanyProtectedRoute><RequestScreen /></CompanyProtectedRoute>} />
+      <Route path="/portal/delivery" element={<CompanyProtectedRoute><DeliveriesScreen /></CompanyProtectedRoute>} />
+      <Route path="/portal/trip" element={<CompanyProtectedRoute><DriverTripScreen /></CompanyProtectedRoute>} />
+      <Route path="/portal/driver" element={<CompanyProtectedRoute><DriverTodayScreen /></CompanyProtectedRoute>} />
+      <Route path="/portal/driver/pool" element={<CompanyProtectedRoute><DriverPoolScreen /></CompanyProtectedRoute>} />
+      <Route path="/portal/driver/invoices" element={<CompanyProtectedRoute><DriverInvoicesScreen /></CompanyProtectedRoute>} />
+      <Route path="/portal/driver/hours" element={<CompanyProtectedRoute><DriverHoursScreen /></CompanyProtectedRoute>} />
+      <Route path="/portal/driver/history" element={<CompanyProtectedRoute><DriverHistoryScreen /></CompanyProtectedRoute>} />
       {/* === RC90 WP-06 ROUTES END === */}
 
       {/* === RC90 WP-08 ROUTES BEGIN === */}
+      <Route path="/portal/receipts" element={<CompanyProtectedRoute><MyReceiptsPage /></CompanyProtectedRoute>} />
+      <Route path="/portal/receipts/new" element={<CompanyProtectedRoute><NewReceiptPage /></CompanyProtectedRoute>} />
+      <Route path="/portal/receipts/checks" element={<CompanyProtectedRoute><SiteReceiptChecks /></CompanyProtectedRoute>} />
+      <Route path="/portal/money" element={<CompanyProtectedRoute><AccountableMoneyPage /></CompanyProtectedRoute>} />
+      <Route path="/finance/receipts" element={<FinanceRoute><ReceiptsInboxPage /></FinanceRoute>} />
       {/* === RC90 WP-08 ROUTES END === */}
 
       {/* === RC90 WP-10 ROUTES BEGIN === */}
@@ -423,18 +478,22 @@ function AppRoutes() {
       {/* === RC90 WP-10 ROUTES END === */}
 
       {/* === RC90 WP-11 ROUTES BEGIN === */}
+      <Route path="/assets/vehicles" element={<AdminRoute><AssetsVehiclesPage /></AdminRoute>} />
       {/* === RC90 WP-11 ROUTES END === */}
 
       {/* === RC90 WP-12 ROUTES BEGIN === */}
       {/* === RC90 WP-12 ROUTES END === */}
 
       {/* === RC90 WP-13 ROUTES BEGIN === */}
+      <Route path="/statistics" element={<FinanceRoute><StatisticsPage /></FinanceRoute>} />
       {/* === RC90 WP-13 ROUTES END === */}
 
       {/* === RC90 WP-14 ROUTES BEGIN === */}
       {/* === RC90 WP-14 ROUTES END === */}
 
       {/* === RC90 WP-15 ROUTES BEGIN === */}
+      <Route path="/data-quality" element={<CompanyProtectedRoute><DataQualityPage /></CompanyProtectedRoute>} />
+      <Route path="/audit" element={<CompanyProtectedRoute><AuditEventsPage /></CompanyProtectedRoute>} />
       {/* === RC90 WP-15 ROUTES END === */}
 
       {/* === RC90 WP-16 ROUTES BEGIN === */}

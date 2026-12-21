@@ -1,1 +1,250 @@
-{}
+{
+  "nav": {
+    "dataControl": "Data control",
+    "dataQuality": "Data quality",
+    "audit": "Audit"
+  },
+  "wp15": {
+    "reason": "Reason",
+    "project": "Project",
+    "from": "From",
+    "to": "To",
+    "dq": {
+      "title": "Data quality",
+      "subtitle": "What is missing or does not match in the records, and who fixes it",
+      "assignee": "Responsible",
+      "nobody": "none",
+      "pick": "Choose a person…",
+      "due": "Due",
+      "overdue": "overdue",
+      "worker": "Worker",
+      "until": "Ignore until",
+      "permanent": "permanently",
+      "ignoreHint": "Without a date the problem is ignored permanently. The record is not changed.",
+      "fix": "Open to correct",
+      "kind": "Kind of problem",
+      "allKinds": "All kinds",
+      "showClosed": "Show resolved and ignored",
+      "empty": "No open problems",
+      "emptyMine": "No problems are assigned to you",
+      "count": {
+        "open": "Open",
+        "overdue": "Overdue",
+        "unassigned": "Unassigned",
+        "ignored": "Ignored"
+      },
+      "severity": {
+        "critical": "Critical",
+        "problem": "Problem",
+        "warning": "Warning"
+      },
+      "status": {
+        "new": "New",
+        "in_progress": "In progress",
+        "waiting_info": "Waiting for information",
+        "waiting_decision": "Waiting for a decision",
+        "resolved": "Resolved",
+        "ignored": "Ignored"
+      },
+      "action": {
+        "assign": "Assign",
+        "ignore": "Ignore",
+        "resolve": "Resolved",
+        "reopen": "Reopen"
+      },
+      "done": {
+        "assign": "Assigned",
+        "ignore": "Ignored with a reason",
+        "resolve": "Marked as resolved",
+        "reopen": "Reopened"
+      }
+    },
+    "audit": {
+      "title": "Audit",
+      "subtitle": "Who changed what and when. Personal numbers, IBANs and phones are hidden.",
+      "all": "All",
+      "areaLabel": "Area",
+      "resultLabel": "Result",
+      "search": "Show",
+      "more": "Show more",
+      "empty": "No recorded events",
+      "changes": "Changes",
+      "result": {
+        "success": "Success",
+        "denied": "Denied",
+        "failure": "Failed"
+      },
+      "actor": {
+        "human": "Person",
+        "ai": "AI",
+        "system": "System"
+      },
+      "area": {
+        "finance": "Finance",
+        "client_act": "Acts",
+        "offers": "Offers",
+        "project": "Projects",
+        "warehouse": "Warehouse",
+        "delivery_trip": "Deliveries",
+        "material_request": "Material requests",
+        "attendance": "Attendance",
+        "labor_quantity": "Labour quantities",
+        "pay_run": "Pay runs",
+        "counterparty": "Counterparties",
+        "dq": "Data quality",
+        "media": "Photos and files",
+        "user": "Users",
+        "audit": "Audit"
+      },
+      "verb": {
+        "create": "create",
+        "created": "created",
+        "update": "update",
+        "updated": "updated",
+        "delete": "delete",
+        "accept": "accept",
+        "accepted": "accepted",
+        "approve": "approve",
+        "approved": "approved",
+        "reject": "reject",
+        "rejected": "rejected",
+        "cancel": "cancel",
+        "cancelled": "cancelled",
+        "reverse": "reverse",
+        "reversed": "reversed",
+        "send": "send",
+        "sent": "sent",
+        "archive": "archive",
+        "merged": "merged",
+        "unmerged": "unmerged",
+        "assigned": "assigned",
+        "ignored": "ignored",
+        "resolved": "resolved",
+        "reopened": "reopened",
+        "paused": "paused",
+        "resumed": "resumed",
+        "search": "audit search"
+      }
+    },
+    "timeline": {
+      "tab": "History",
+      "view": {
+        "events": "Events",
+        "changes": "Record changes"
+      },
+      "filter": "Kind of event",
+      "all": "All",
+      "oldest": "Oldest first",
+      "newest": "Newest first",
+      "empty": "No events yet",
+      "category": {
+        "general": "General",
+        "client": "Client",
+        "materials": "Materials",
+        "finance": "Finance",
+        "pause": "Pause"
+      },
+      "kind": {
+        "project_status_change": "Project status changed",
+        "project_paused": "Project paused",
+        "project_resumed": "Project resumed",
+        "project_financially_closed": "Project closed financially",
+        "project_reopen": "Project reopened",
+        "project_archive": "Project archived",
+        "project_cancel": "Project cancelled",
+        "offer_sent": "Offer sent",
+        "offer_accepted": "Offer accepted",
+        "act_accepted": "Act accepted",
+        "act_reversal": "Act reversal",
+        "invoice_issued": "Invoice issued",
+        "invoice_received": "Invoice received",
+        "payment_in": "Payment received",
+        "payment_out": "Payment made",
+        "delivery_accepted": "Delivery accepted",
+        "site_receipt": "Material accepted on site",
+        "warehouse_accepted": "Material accepted from the warehouse"
+      }
+    },
+    "merge": {
+      "title": "Duplicates",
+      "subtitle": "A merge keeps both records. Nothing is deleted.",
+      "historyTitle": "Merge history",
+      "sameEik": "Same company number",
+      "sameName": "Same name — check",
+      "stays": "stays",
+      "review": "Review",
+      "none": "No duplicates found",
+      "source": "Merged in",
+      "target": "Stays",
+      "swap": "Swap which one stays",
+      "documents": "documents",
+      "noEik": "The company number does not match or is missing — make sure it is the same company.",
+      "field": "Field",
+      "missing": "missing here",
+      "effect": "The first record becomes inactive and its documents are shown under the second. The data of the second is not changed.",
+      "confirm": "I reviewed both records and they are the same company",
+      "action": "Merge",
+      "done": "The records are merged",
+      "undo": "Separate",
+      "undoReason": "Reason for separating",
+      "undone": "The records are separated",
+      "noHistory": "The record was never merged",
+      "kind": {
+        "merge": "Merge",
+        "unmerge": "Separation"
+      },
+      "fields": {
+        "name": "Name",
+        "type": "Type",
+        "eik": "Company number",
+        "vat_number": "VAT number",
+        "address": "Address",
+        "phone": "Phone",
+        "email": "Email",
+        "contact_person": "Contact person",
+        "payment_terms_days": "Payment term (days)",
+        "notes": "Notes",
+        "client_id": "Linked client"
+      }
+    },
+    "client": {
+      "offers": "Offers",
+      "acts": "Acts",
+      "bank": "Bank",
+      "bankOff": "Client bank data is not entered here yet — the IBAN check is not enabled.",
+      "noOffers": "No offers for this client",
+      "noActs": "No acts for this client",
+      "proforma": "Proforma",
+      "counterparty": "Linked counterparty"
+    },
+    "docStatus": {
+      "Draft": "Draft",
+      "Sent": "Sent",
+      "Accepted": "Accepted",
+      "Rejected": "Rejected",
+      "NeedsRevision": "Needs revision",
+      "Archived": "Archived",
+      "Cancelled": "Cancelled"
+    },
+    "sales": {
+      "title": "Sales",
+      "subtitle": "By client: from the offer to the received payment",
+      "newOffer": "New offer",
+      "client": "Client",
+      "noClient": "Projects without a client",
+      "empty": "No offers, acts or invoices yet",
+      "total": "Total",
+      "net": "excl. VAT",
+      "gross": "incl. VAT",
+      "history": "Warehouse sales — history",
+      "col": {
+        "offers_sent_net": "Offers sent",
+        "offers_accepted_net": "Offers accepted",
+        "acts_net": "Acted",
+        "invoiced_gross": "Invoiced",
+        "received_gross": "Received",
+        "due_gross": "Awaiting payment"
+      }
+    }
+  }
+}

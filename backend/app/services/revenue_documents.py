@@ -121,10 +121,16 @@ def _ratio(invoice: dict) -> float:
     return abs(net_of(invoice)) / total
 
 
-async def received_revenue(tenant: Any, org_id: str, project_ids: Iterable[str], *,
+async def received_revenue(tenant: Any, org_id: str, project_ids: Optional[Iterable[str]], *,
                            date_from: Optional[str] = None,
-                           date_to: Optional[str] = None) -> Dict[str, Any]:
-    """The revenue of ``project_ids`` by the FIX-PNL-02 rule (see above).
+                           date_to: Optional[str] = None,
+                           detail: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """The revenue of ``project_ids`` by the FIX-PNL-02 rule (see above). ``None`` — the whole
+    company: every issued document, also one without a project (RC90 WP-13, Р182).
+
+    ``detail`` (RC90 WP-13) — a dict filled with the records under the figures, by the same
+    rule: ``payments`` (one row per counted allocation, signed: a refund is negative) and
+    ``documents`` (every issued document with its total / paid / offset / left).
 
     ``date_from`` ≤ payment date < ``date_to`` limits the received figures; the
     invoiced / awaiting figures are not limited by it.
@@ -143,7 +149,8 @@ async def received_revenue(tenant: Any, org_id: str, project_ids: Iterable[str],
     from datetime import datetime, timezone
     from app.services.payment_state import active_allocations, active_payments
 
-    project_ids = [p for p in project_ids if p]
+    whole_company = project_ids is None
+    project_ids = [p for p in project_ids or [] if p]
     out: Dict[str, Any] = {
         "received_net": 0.0, "received_gross": 0.0, "received_by_month_net": {},
         "received_by_month_gross": {}, "advance_net": 0.0, "refunded_net": 0.0,
@@ -154,10 +161,11 @@ async def received_revenue(tenant: Any, org_id: str, project_ids: Iterable[str],
         "advance_offset_gross": 0.0, "advance_offset_net": 0.0,
         "advance_unoffset_gross": 0.0, "advance_unoffset_net": 0.0,
         "ignored_allocations": 0, "revenue_basis": REVENUE_BASIS}
-    if not project_ids:
+    if not project_ids and not whole_company:
         return out
     docs = {i["id"]: i for i in await tenant.invoices.find(
-        {"org_id": org_id, "project_id": {"$in": project_ids}, "direction": "Issued",
+        {"org_id": org_id, "direction": "Issued",
+         **({} if whole_company else {"project_id": {"$in": project_ids}}),
          "status": {"$nin": list(NOT_OFFICIAL_STATUSES)}},
         _REVENUE_INVOICE_FIELDS).to_list(20000) if i.get("id")}
 
@@ -209,6 +217,11 @@ async def received_revenue(tenant: Any, org_id: str, project_ids: Iterable[str],
             out["received_net"] += sign * net
             add("received_by_month_net", d[:7], sign * net)
             add("received_by_month_gross", d[:7], sign * gross)
+            if detail is not None:
+                detail.setdefault("payments", []).append({
+                    "payment_id": pay["id"], "invoice_id": inv["id"],
+                    "project_id": inv.get("project_id"), "date": d, "gross": sign * gross,
+                    "net": sign * net, "advance": is_proforma(inv), "refund": refund})
             if refund:
                 out["refunded_net"] += net
             elif is_proforma(inv):
@@ -262,6 +275,16 @@ async def received_revenue(tenant: Any, org_id: str, project_ids: Iterable[str],
             await_n += left * _ratio(inv)
             if left > 0 and (inv.get("due_date") or "9999") < today:
                 overdue += left
+    if detail is not None:
+        for inv in docs.values():
+            total = abs(float(inv.get("total") or 0))
+            paid_g, off = settled[inv["id"]], offset_on[inv["id"]]
+            left = (paid_g - total) if is_credit_note(inv) else max(0.0, total - paid_g - off)
+            detail.setdefault("documents", []).append({
+                "invoice_id": inv["id"], "project_id": inv.get("project_id"),
+                "kind": document_kind(inv), "issue_date": inv.get("issue_date"),
+                "due_date": inv.get("due_date"), "total": total, "paid": paid_g,
+                "offset": off, "offset_used": offset_of[inv["id"]], "left": left})
     out["awaiting_payment_gross"] = max(0.0, await_g)
     out["awaiting_payment_net"] = max(0.0, await_n)
     out["overdue_gross"] = min(overdue, out["awaiting_payment_gross"])

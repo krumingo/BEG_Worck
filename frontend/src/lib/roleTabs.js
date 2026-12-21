@@ -52,11 +52,49 @@ const WP01 = {
 // === RC90 WP-01 ROLE_TABS END ===
 
 // === RC90 WP-02 ROLE_TABS BEGIN ===
-const WP02 = {};
+// FLOW-037, Р192: Днес · Отчет · Проекти · Часове for the worker and the technician (the chat
+// tab comes after the test, Р200 В7); Табло · Проекти · Хора · Проверка for the manager — the
+// other screens are tiles of the home screen (lib/portal/registry.js). The profile sheet keeps
+// the logout. A tab press starts a new path (Р191).
+import { Building2, ClipboardCheck, LayoutDashboard, Users } from "lucide-react";
+
+const PROFILE_TAB = { to: "/profile", icon: User, labelKey: "nav.profile" };
+const PROJECTS_TAB = { to: "/portal/projects", icon: Building2, labelKey: "nav.portalProjects" };
+const FIELD_TABS = { replace: [
+  { to: "/portal", icon: Sun, labelKey: "nav.portalToday", end: true },
+  { to: "/portal/report", icon: ClipboardPen, labelKey: "nav.portalReport" },
+  PROJECTS_TAB,
+  { to: "/portal/hours", icon: Clock, labelKey: "nav.portalHours" },
+  PROFILE_TAB,
+] };
+const MANAGER_TABS = { replace: [
+  { to: "/portal", icon: LayoutDashboard, labelKey: "nav.portalBoard", end: true },
+  PROJECTS_TAB,
+  { to: "/portal/people", icon: Users, labelKey: "nav.portalPeople" },
+  { to: "/portal/check", icon: ClipboardCheck, labelKey: "nav.portalCheck" },
+  PROFILE_TAB,
+] };
+const WP02 = {
+  Worker: FIELD_TABS, Technician: FIELD_TABS,
+  Owner: MANAGER_TABS, Admin: MANAGER_TABS, SiteManager: MANAGER_TABS,
+};
 // === RC90 WP-02 ROLE_TABS END ===
 
 // === RC90 WP-06 ROLE_TABS BEGIN ===
-const WP06 = {};
+// The driver (Р192): Днес / Заявки (the free ones) / Моят курс / Фактури and the profile sheet
+// (logout). "Часове" is a card on "Днес" (Р190) — there is no sixth place on the bar.
+import { Hand, House, ReceiptText, Truck, UserRound } from "lucide-react";
+const WP06 = {
+  Driver: {
+    replace: [
+      { to: "/portal/driver", icon: House, labelKey: "nav.driverToday", end: true },
+      { to: "/portal/driver/pool", icon: Hand, labelKey: "nav.driverPool" },
+      { to: "/portal/trip", icon: Truck, labelKey: "nav.driverTrip" },
+      { to: "/portal/driver/invoices", icon: ReceiptText, labelKey: "nav.driverInvoices" },
+      { to: "/profile", icon: UserRound, labelKey: "nav.profile" },
+    ],
+  },
+};
 // === RC90 WP-06 ROLE_TABS END ===
 
 // === RC90 WP-08 ROLE_TABS BEGIN ===

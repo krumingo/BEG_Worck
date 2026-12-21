@@ -26,7 +26,6 @@ import {
   CalendarDays,
   FileText,
   ArrowRight,
-  Timer,
 } from "lucide-react";
 
 const STATUS_CONFIG = {
@@ -37,43 +36,24 @@ const STATUS_CONFIG = {
   Vacation: { icon: Palmtree, color: "text-cyan-400", bg: "bg-cyan-500/20 border-cyan-500/40 hover:bg-cyan-500/30", labelKey: "myDay.vacation" },
 };
 
-const REPORT_STATUS_COLORS = {
-  Draft: "bg-gray-500/20 text-gray-400 border-gray-500/30",
-  Submitted: "bg-blue-500/20 text-blue-400 border-blue-500/30",
-  Approved: "bg-emerald-500/20 text-emerald-400 border-emerald-500/30",
-  Rejected: "bg-red-500/20 text-red-400 border-red-500/30",
-};
-
 export default function MyDayPage() {
   const { t, i18n } = useTranslation();
   const { user } = useAuth();
   const navigate = useNavigate();
   const [data, setData] = useState(null);
-  const [reports, setReports] = useState([]);
   const [loading, setLoading] = useState(true);
   const [marking, setMarking] = useState(false);
   const [queuedMessage, setQueuedMessage] = useState(null);
   const [note, setNote] = useState("");
   const [selectedProject, setSelectedProject] = useState("");
-  // Work sessions
-  const [sessions, setSessions] = useState(null);
 
   const fetchToday = useCallback(async () => {
     try {
-      const [attRes, repRes] = await Promise.all([
-        API.get("/attendance/my-today"),
-        API.get("/work-reports/my-today"),
-      ]);
+      const attRes = await API.get("/attendance/my-today");
       setData(attRes.data);
-      setReports(repRes.data);
       if (attRes.data.active_projects?.length === 1) {
         setSelectedProject(attRes.data.active_projects[0].id);
       }
-      // Fetch work sessions
-      try {
-        const sessRes = await API.get("/work-sessions/my-today");
-        setSessions(sessRes.data);
-      } catch { /* work sessions optional */ }
     } catch (err) {
       console.error(err);
     } finally {
@@ -116,12 +96,7 @@ export default function MyDayPage() {
 
   const alreadyMarked = data?.entry != null;
   const pastDeadline = data?.past_deadline;
-  const needsReport = alreadyMarked && ["Present", "Late"].includes(data?.entry?.status);
   const activeProjects = data?.active_projects || [];
-
-  // Reports that exist for today
-  const reportMap = {};
-  reports.forEach((r) => { reportMap[r.project_id] = r; });
 
   return (
     <div className="p-6 max-w-[480px] mx-auto" data-testid="my-day-page">
@@ -251,132 +226,19 @@ export default function MyDayPage() {
         </>
       )}
 
-      {/* Work Report CTA */}
-      {needsReport && (
-        <div className="space-y-3" data-testid="work-report-section">
-          <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
-            <FileText className="w-4 h-4 text-primary" /> {t("workReports.endOfDayReports")}
-          </h3>
-
-          {activeProjects.length === 0 && reports.length === 0 ? (
-            <div className="rounded-xl border border-border bg-card p-4">
-              <Button
-                onClick={() => navigate("/work-reports/new")}
-                className="w-full h-14 text-base rounded-xl bg-primary hover:bg-primary/90"
-                data-testid="fill-report-button"
-              >
-                <FileText className="w-5 h-5 mr-2" /> {t("workReports.fillReport")}
-                <ArrowRight className="w-4 h-4 ml-2" />
-              </Button>
-            </div>
-          ) : (
-            <>
-              {activeProjects.map((proj) => {
-                const rep = reportMap[proj.id];
-                return (
-                  <div key={proj.id} className="rounded-xl border border-border bg-card p-4 flex items-center justify-between" data-testid={`report-cta-${proj.id}`}>
-                    <div>
-                      <p className="text-sm font-medium text-foreground">{proj.code} - {proj.name}</p>
-                      {rep ? (
-                        <Badge variant="outline" className={`text-xs mt-1 ${REPORT_STATUS_COLORS[rep.status] || ""}`}>
-                          {t(`workReports.status.${rep.status.toLowerCase()}`)} {rep.total_hours > 0 ? `(${rep.total_hours}h)` : ""}
-                        </Badge>
-                      ) : (
-                        <p className="text-xs text-muted-foreground mt-1">{t("myDay.noReportYet")}</p>
-                      )}
-                    </div>
-                    <Button
-                      size="sm"
-                      variant={rep ? "outline" : "default"}
-                      onClick={() => rep ? navigate(`/work-reports/${rep.id}`) : navigate(`/work-reports/new?projectId=${proj.id}`)}
-                      data-testid={`report-action-${proj.id}`}
-                    >
-                      {rep && rep.status === "Draft" ? t("myDay.continue") : rep ? t("common.view") : t("workReports.fillReport")}
-                      <ArrowRight className="w-3.5 h-3.5 ml-1" />
-                    </Button>
-                  </div>
-                );
-              })}
-              {/* For reports on projects not in active list */}
-              {reports.filter((r) => !activeProjects.find((p) => p.id === r.project_id)).map((rep) => (
-                <div key={rep.id} className="rounded-xl border border-border bg-card p-4 flex items-center justify-between">
-                  <div>
-                    <p className="text-sm font-medium text-foreground">{rep.project_code || t("offers.project")}</p>
-                    <Badge variant="outline" className={`text-xs mt-1 ${REPORT_STATUS_COLORS[rep.status] || ""}`}>
-                      {t(`workReports.status.${rep.status.toLowerCase()}`)} {rep.total_hours > 0 ? `(${rep.total_hours}h)` : ""}
-                    </Badge>
-                  </div>
-                  <Button size="sm" variant="outline" onClick={() => navigate(`/work-reports/${rep.id}`)}>
-                    {t("common.view")} <ArrowRight className="w-3.5 h-3.5 ml-1" />
-                  </Button>
-                </div>
-              ))}
-            </>
-          )}
-        </div>
-      )}
-      {/* Work Sessions Timeline */}
-      {sessions && (
-        <div className="mt-6 space-y-3" data-testid="work-sessions-section">
-          <div className="flex items-center justify-between">
-            <h3 className="text-sm font-semibold flex items-center gap-2">
-              <Timer className="w-4 h-4 text-cyan-400" /> {t("workSessions.todaySessions")}
-            </h3>
-            {/* Р101 (LAB-R96): the clock "Започни / Приключи" is removed — labor is entered only in the
-                daily report; the old clock records below stay as history. */}
-            <span className="text-[11px] text-muted-foreground" data-testid="clock-removed-note">
-              Трудът се въвежда в дневния отчет
-            </span>
-          </div>
-
-          {/* Summary bar */}
-          <div className="flex gap-3 text-xs">
-            <div className="flex-1 rounded-lg bg-card border border-border p-2 text-center">
-              <p className="text-muted-foreground">{t("workSessions.totalHours")}</p>
-              <p className={`font-mono font-bold ${sessions.is_overtime ? "text-orange-400" : "text-foreground"}`}>
-                {sessions.total_hours.toFixed(1)}ч
-                {sessions.is_overtime && <span className="ml-1 text-[9px]">OT</span>}
-              </p>
-            </div>
-            {["Admin", "Owner", "SiteManager", "Accountant"].includes(user?.role) && (
-            <div className="flex-1 rounded-lg bg-card border border-border p-2 text-center">
-              <p className="text-muted-foreground">{t("workSessions.totalCost")}</p>
-              <p className="font-mono font-bold text-foreground">{sessions.total_cost.toFixed(2)} €</p>
-            </div>
-            )}
-            <div className="flex-1 rounded-lg bg-card border border-border p-2 text-center">
-              <p className="text-muted-foreground">{t("workSessions.sessions")}</p>
-              <p className="font-mono font-bold text-foreground">{sessions.total_sessions}</p>
-            </div>
-          </div>
-
-          {/* Timeline */}
-          {sessions.items.length > 0 && (
-            <div className="space-y-1">
-              {sessions.items.map((s) => {
-                const isOpen = !s.ended_at;
-                const startTime = new Date(s.started_at).toLocaleTimeString("bg-BG", { hour: "2-digit", minute: "2-digit" });
-                const endTime = s.ended_at ? new Date(s.ended_at).toLocaleTimeString("bg-BG", { hour: "2-digit", minute: "2-digit" }) : null;
-                const hours = s.duration_hours ?? s.elapsed_hours ?? 0;
-                return (
-                  <div key={s.id} className={`flex items-center gap-3 p-2.5 rounded-lg border text-sm ${isOpen ? "border-cyan-500/30 bg-cyan-500/5" : "border-border bg-card"}`} data-testid={`session-${s.id}`}>
-                    <div className="w-24 font-mono text-xs text-muted-foreground flex-shrink-0">
-                      {isOpen ? <span className="text-cyan-400 font-bold">{startTime} →</span> : `${startTime}-${endTime}`}
-                    </div>
-                    <div className="flex-1 min-w-0 truncate">{s.site_name}</div>
-                    <div className="font-mono text-xs flex-shrink-0">{hours.toFixed(1)}ч</div>
-                    {s.labor_cost > 0 && <div className="font-mono text-xs text-muted-foreground flex-shrink-0">{s.labor_cost.toFixed(0)} €</div>}
-                    {s.is_overtime && <Badge variant="outline" className="text-[9px] text-orange-400 border-orange-400/30">OT</Badge>}
-                    {s.is_flagged && <Badge variant="outline" className="text-[9px] text-red-400 border-red-400/30">{s.flag_reason}</Badge>}
-                    {isOpen && <span className="w-2 h-2 rounded-full bg-cyan-400 animate-pulse flex-shrink-0" />}
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      )}
-
+      {/* Р101 / Р189: no clock and no timer — the hours come only from the daily report, which is
+          filed on the portal screen (RC90 WP-02). No amounts on this page (Р182, BOT5-02). */}
+      <div className="space-y-2" data-testid="work-report-section">
+        <Button
+          onClick={() => navigate("/portal/report")}
+          className="w-full h-14 text-base rounded-xl bg-primary hover:bg-primary/90"
+          data-testid="fill-report-button"
+        >
+          <FileText className="w-5 h-5 mr-2" /> {t("wp02.myDay.report", "Отчет за деня")}
+          <ArrowRight className="w-4 h-4 ml-2" />
+        </Button>
+        <p className="text-center text-xs text-muted-foreground" data-testid="clock-removed-note">Трудът се въвежда в дневния отчет</p>
+      </div>
     </div>
   );
 }

@@ -1,7 +1,8 @@
 """
 Routes - Counterparties (Suppliers and Clients) with pagination and filters.
 """
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
+from pydantic import BaseModel, ConfigDict
 from typing import Optional
 from datetime import datetime, timezone
 import uuid
@@ -13,6 +14,8 @@ from app.deps.auth import get_current_user
 from app.deps.modules import require_m5
 from app.utils.audit import log_audit
 from app.master_data.legacy_adapter import guarded_identity_delete
+from app.master_data import counterparty_merge as cpm   # RC90 WP-15 (FLOW-032 merge)
+from app.services.project_lifecycle import require_key
 from ..models.finance import CounterpartyCreate, CounterpartyUpdate
 
 router = APIRouter(tags=["Counterparties"])
@@ -21,6 +24,15 @@ router = APIRouter(tags=["Counterparties"])
 def _tenant(user: dict) -> TenantData:
     """W0-03E-A1: the session user's tenant view of the legacy database."""
     return TenantData.for_user(db, user)
+
+
+def _refuse_merged(counterparty: dict) -> None:
+    """RC90 WP-15: a merged record is history — it is changed only by the reversal."""
+    if counterparty.get("merged_into"):
+        raise HTTPException(status_code=409, detail={
+            "error_code": "COUNTERPARTY_MERGED",
+            "message": "Записът е слят в друг контрагент и не се променя",
+            "merged_into": counterparty["merged_into"]})
 
 
 def finance_permission(user: dict) -> bool:
@@ -130,10 +142,12 @@ async def list_counterparties(
     
     # Add invoice counts
     for cp in counterparties:
-        # Count invoices where this is the supplier
+        # Count invoices where this is the supplier — RC90 WP-15: also the ones entered
+        # under a record later merged into this one (a merge does not rewrite documents)
+        ids = [cp["id"]] if cp.get("merged_into") else await cpm.family_ids(tenant, cp["id"])
         invoice_count = await tenant.invoices.count_documents({
             "org_id": user["org_id"],
-            "supplier_counterparty_id": cp["id"]
+            "supplier_counterparty_id": {"$in": ids}
         })
         cp["invoice_count"] = invoice_count
     
@@ -158,10 +172,8 @@ async def create_counterparty(data: CounterpartyCreate, user: dict = Depends(req
     
     # Check EIK uniqueness if provided and not empty
     if eik_value:
-        existing = await tenant.counterparties.find_one({
-            "org_id": user["org_id"],
-            "eik": eik_value
-        })
+        # RC90 WP-15 (FLOW-033): the same ЕИК however it is typed ("BG…", spaces)
+        existing = await cpm.find_same_eik(tenant, eik_value)
         if existing:
             raise HTTPException(status_code=400, detail="Counterparty with this EIK already exists")
     
@@ -200,6 +212,59 @@ async def create_counterparty(data: CounterpartyCreate, user: dict = Depends(req
     return {k: v for k, v in counterparty.items() if k != "_id"}
 
 
+# ── RC90 WP-15 (FLOW-032): duplicates → review → merge, history kept ──────────────
+
+class _MergePair(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    source_id: str
+    target_id: str
+
+
+class CounterpartyMergeBody(_MergePair):
+    preview_token: str
+    confirm: bool = False
+    reason: Optional[str] = None
+
+
+class CounterpartyUnmergeBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    reason: Optional[str] = None
+
+
+@router.get("/counterparties/duplicates")
+async def list_counterparty_duplicates(user: dict = Depends(require_m5)):
+    """Records with the same ЕИК, and hints by the same name. Writes nothing."""
+    cpm.require_reader(user)
+    return await cpm.duplicate_groups(_tenant(user))
+
+
+@router.get("/counterparties/merge-preview")
+async def counterparty_merge_preview(source_id: str, target_id: str,
+                                     user: dict = Depends(require_m5)):
+    """The review step: conflicts, documents, what changes and what does not."""
+    return await cpm.preview(_tenant(user), user, source_id, target_id)
+
+
+@router.post("/counterparties/merge")
+async def merge_counterparties(data: CounterpartyMergeBody, user: dict = Depends(require_m5),
+                               idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key")):
+    return await cpm.merge(_tenant(user), user, require_key(idempotency_key), **data.model_dump())
+
+
+@router.post("/counterparties/{counterparty_id}/unmerge")
+async def unmerge_counterparty(counterparty_id: str, data: CounterpartyUnmergeBody,
+                               user: dict = Depends(require_m5),
+                               idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key")):
+    return await cpm.unmerge(_tenant(user), user, require_key(idempotency_key),
+                             source_id=counterparty_id, reason=data.reason)
+
+
+@router.get("/counterparties/{counterparty_id}/merge-history")
+async def counterparty_merge_history(counterparty_id: str, user: dict = Depends(require_m5)):
+    """Every merge and reversal of this record, with BOTH records as they were."""
+    return {"items": await cpm.history(_tenant(user), user, counterparty_id)}
+
+
 @router.get("/counterparties/{counterparty_id}")
 async def get_counterparty(counterparty_id: str, user: dict = Depends(require_m5)):
     """Get counterparty details"""
@@ -211,9 +276,11 @@ async def get_counterparty(counterparty_id: str, user: dict = Depends(require_m5
     if not counterparty:
         raise HTTPException(status_code=404, detail="Counterparty not found")
     
-    # Get related invoices summary
+    # Get related invoices summary (RC90 WP-15: with the records merged into this one)
+    ids = await cpm.family_ids(tenant, counterparty_id)
+    counterparty["merged_from"] = ids[1:]
     invoices = await tenant.invoices.find(
-        {"org_id": user["org_id"], "supplier_counterparty_id": counterparty_id},
+        {"org_id": user["org_id"], "supplier_counterparty_id": {"$in": ids}},
         {"_id": 0, "id": 1, "invoice_no": 1, "total": 1, "status": 1, "issue_date": 1}
     ).sort("issue_date", -1).to_list(20)
     
@@ -232,14 +299,11 @@ async def update_counterparty(counterparty_id: str, data: CounterpartyUpdate, us
     counterparty = await _tenant(user).counterparties.get(counterparty_id)
     if not counterparty:
         raise HTTPException(status_code=404, detail="Counterparty not found")
+    _refuse_merged(counterparty)
     
     # Check EIK uniqueness if changed
     if data.eik and data.eik != counterparty.get("eik"):
-        existing = await _tenant(user).counterparties.find_one({
-            "org_id": user["org_id"],
-            "eik": data.eik,
-            "id": {"$ne": counterparty_id}
-        })
+        existing = await cpm.find_same_eik(_tenant(user), data.eik, exclude_id=counterparty_id)
         if existing:
             raise HTTPException(status_code=400, detail="Counterparty with this EIK already exists")
     
@@ -260,6 +324,12 @@ async def delete_counterparty(counterparty_id: str, request: Request,
     counterparty = await _tenant(user).counterparties.get(counterparty_id)
     if not counterparty:
         raise HTTPException(status_code=404, detail="Counterparty not found")
+    _refuse_merged(counterparty)
+    if len(await cpm.family_ids(_tenant(user), counterparty_id)) > 1:
+        # RC90 WP-15: other records were merged into it — their documents resolve here
+        raise HTTPException(status_code=409, detail={
+            "error_code": "COUNTERPARTY_HAS_MERGED",
+            "message": "В този контрагент са слети други записи — не се изтрива"})
     
     # Check if has invoices
     invoice_count = await _tenant(user).invoices.count({"supplier_counterparty_id": counterparty_id})

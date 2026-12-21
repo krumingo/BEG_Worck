@@ -44,9 +44,11 @@ import { roleTabsFor } from "@/lib/roleTabs";
 // === RC90 WP-05 IMPORTS END ===
 
 // === RC90 WP-06 IMPORTS BEGIN ===
+import { PackageCheck as RequestsIcon } from "lucide-react";
 // === RC90 WP-06 IMPORTS END ===
 
 // === RC90 WP-08 IMPORTS BEGIN ===
+import { Inbox as ReceiptInboxIcon, ReceiptText } from "lucide-react";
 // === RC90 WP-08 IMPORTS END ===
 
 // === RC90 WP-10 IMPORTS BEGIN ===
@@ -66,6 +68,7 @@ import { Images } from "lucide-react";
 // === RC90 WP-14 IMPORTS END ===
 
 // === RC90 WP-15 IMPORTS BEGIN ===
+import { ShieldCheck as DataControlIcon, FileSearch as AuditIcon } from "lucide-react";
 // === RC90 WP-15 IMPORTS END ===
 
 // === RC90 WP-16 IMPORTS BEGIN ===
@@ -173,6 +176,7 @@ const NAV_GROUPS = [
   // === RC90 WP-01 NAV END ===
 
   // === RC90 WP-02 NAV BEGIN ===
+  { id: "portal", to: "/portal", icon: ClipboardPen, labelKey: "nav.portal", standalone: true },
   // === RC90 WP-02 NAV END ===
 
   // === RC90 WP-03 NAV BEGIN ===
@@ -185,9 +189,12 @@ const NAV_GROUPS = [
   // === RC90 WP-05 NAV END ===
 
   // === RC90 WP-06 NAV BEGIN ===
+  { id: "requests", to: "/requests", icon: RequestsIcon, labelKey: "nav.officeRequests", standalone: true },
   // === RC90 WP-06 NAV END ===
 
   // === RC90 WP-08 NAV BEGIN ===
+  { id: "my-receipts", to: "/portal/receipts", icon: ReceiptText, labelKey: "nav.myReceipts", standalone: true },
+  { id: "receipts-inbox", to: "/finance/receipts", icon: ReceiptInboxIcon, labelKey: "nav.receiptsInbox", standalone: true, finance: true },
   // === RC90 WP-08 NAV END ===
 
   // === RC90 WP-10 NAV BEGIN ===
@@ -195,18 +202,28 @@ const NAV_GROUPS = [
   // === RC90 WP-10 NAV END ===
 
   // === RC90 WP-11 NAV BEGIN ===
+  { id: "vehicles", to: "/assets/vehicles", icon: Truck, labelKey: "nav.vehicles", standalone: true },
   // === RC90 WP-11 NAV END ===
 
   // === RC90 WP-12 NAV BEGIN ===
   // === RC90 WP-12 NAV END ===
 
   // === RC90 WP-13 NAV BEGIN ===
+  { id: "statistics", to: "/statistics", icon: BarChart3, labelKey: "nav.statistics", standalone: true, finance: true },
   // === RC90 WP-13 NAV END ===
 
   // === RC90 WP-14 NAV BEGIN ===
   // === RC90 WP-14 NAV END ===
 
   // === RC90 WP-15 NAV BEGIN ===
+  {
+    // the office roles; others open what is theirs from the notification or from „История“
+    id: "dataControl", icon: DataControlIcon, labelKey: "nav.dataControl", finance: true,
+    children: [
+      { to: "/data-quality", icon: DataControlIcon, labelKey: "nav.dataQuality" },
+      { to: "/audit", icon: AuditIcon, labelKey: "nav.audit" },
+    ],
+  },
   // === RC90 WP-15 NAV END ===
 
   // === RC90 WP-16 NAV BEGIN ===

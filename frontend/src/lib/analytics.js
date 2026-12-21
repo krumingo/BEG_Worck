@@ -54,6 +54,8 @@ export const ROUTE_TEMPLATES = [
   // === RC90 WP-01 END ===
 
   // === RC90 WP-02 BEGIN ===
+  "/portal", "/portal/report", "/portal/hours", "/portal/team", "/portal/management", "/portal/projects",
+  "/portal/projects/:projectId", "/portal/check", "/portal/stats", "/portal/people", "/portal/*",
   // === RC90 WP-02 END ===
 
   // === RC90 WP-03 BEGIN ===
@@ -66,9 +68,25 @@ export const ROUTE_TEMPLATES = [
   // === RC90 WP-05 END ===
 
   // === RC90 WP-06 BEGIN ===
+  "/requests",
+  "/portal/requests",
+  "/portal/requests/new",
+  "/portal/requests/:requestId",
+  "/portal/delivery",
+  "/portal/trip",
+  "/portal/driver",
+  "/portal/driver/pool",
+  "/portal/driver/invoices",
+  "/portal/driver/hours",
+  "/portal/driver/history",
   // === RC90 WP-06 END ===
 
   // === RC90 WP-08 BEGIN ===
+  "/portal/receipts",
+  "/portal/receipts/new",
+  "/portal/receipts/checks",
+  "/portal/money",
+  "/finance/receipts",
   // === RC90 WP-08 END ===
 
   // === RC90 WP-10 BEGIN ===
@@ -76,18 +94,21 @@ export const ROUTE_TEMPLATES = [
   // === RC90 WP-10 END ===
 
   // === RC90 WP-11 BEGIN ===
+  "/assets/vehicles",
   // === RC90 WP-11 END ===
 
   // === RC90 WP-12 BEGIN ===
   // === RC90 WP-12 END ===
 
   // === RC90 WP-13 BEGIN ===
+  "/statistics",
   // === RC90 WP-13 END ===
 
   // === RC90 WP-14 BEGIN ===
   // === RC90 WP-14 END ===
 
   // === RC90 WP-15 BEGIN ===
+  "/data-quality", "/audit",
   // === RC90 WP-15 END ===
 
   // === RC90 WP-16 BEGIN ===

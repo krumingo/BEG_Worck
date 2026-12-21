@@ -371,12 +371,30 @@ FINANCE_READS: List[FinanceRead] = [
     # === RC90 WP-12 FINANCE_READS END ===
 
     # === RC90 WP-13 FINANCE_READS BEGIN ===
+    # FLOW-008 / Р106: the object dashboard and the records under its figures
+    _E("GET", "/api/projects/{project_id}/object-dashboard", "finance.object_dashboard.read",
+       R20_2, CANON_PROJECT),
+    _E("GET", "/api/projects/{project_id}/object-dashboard/records",
+       "finance.object_dashboard_records.read", R20_2, CANON_PROJECT),
+    # Р105: every object against the cash and the bank; Р182: „Статистика“ of the manager
+    _E("GET", "/api/org/objects-cash", "finance.objects_cash.read", R20_1, CANON_COMPANY),
+    _E("GET", "/api/org/objects-cash/records", "finance.objects_cash_records.read",
+       R20_1, CANON_COMPANY),
+    _E("GET", "/api/reports/manager-stats", "finance.manager_stats.read", R20_1,
+       CANON_COMPANY + "; Р182 money only for the manager"),
+    _E("GET", "/api/reports/manager-stats/projects", "finance.manager_stats_projects.read", R20_1,
+       CANON_COMPANY + "; Р182 money only for the manager"),
     # === RC90 WP-13 FINANCE_READS END ===
 
     # === RC90 WP-14 FINANCE_READS BEGIN ===
     # === RC90 WP-14 FINANCE_READS END ===
 
     # === RC90 WP-15 FINANCE_READS BEGIN ===
+    # FLOW-040 / FLOW-036: shared views; amounts (and the finance rows) only for finance roles
+    _E("GET", "/api/audit/events", MONEY_VALUES_READ, R20_5, CANON_D1),
+    _E("GET", "/api/projects/{project_id}/timeline", MONEY_VALUES_READ, R20_5, CANON_D1),
+    _E("GET", "/api/clients/{client_id}/summary", MONEY_VALUES_READ, R20_5M, CANON_D1),
+    _E("GET", "/api/sales/overview", "finance.sales_overview.read", R20_1, CANON_D1_ONLY),
     # === RC90 WP-15 FINANCE_READS END ===
 
     # === RC90 WP-16 FINANCE_READS BEGIN ===
@@ -431,12 +449,26 @@ NOT_MONEY: Dict[tuple, str] = {
     # === RC90 WP-12 NOT_MONEY END ===
 
     # === RC90 WP-13 NOT_MONEY BEGIN ===
+    ("GET", "/api/dashboard/attention"): "RC90 WP-13 (FLOW-015): COUNTS of unreported days, "
+                                         "waiting reports / requests / receipts, deliveries to "
+                                         "accept, tools without a place; no amount "
+                                         "(app/services/manager_stats.py attention)",
     # === RC90 WP-13 NOT_MONEY END ===
 
     # === RC90 WP-14 NOT_MONEY BEGIN ===
     # === RC90 WP-14 NOT_MONEY END ===
 
     # === RC90 WP-15 NOT_MONEY BEGIN ===
+    ("GET", "/api/dq/issues"): "data problems: dates, hours, quantities, names — no amount "
+                               "(app/services/data_quality.py)",
+    ("GET", "/api/dq/assignees"): "name and role of the active users, office only "
+                                  "(app/routes/dq.py)",
+    ("GET", "/api/counterparties/duplicates"): "names and ЕИК of possible duplicates, office only "
+                                               "(app/master_data/counterparty_merge.py)",
+    ("GET", "/api/counterparties/merge-preview"): "identity fields and document counts, no amount; "
+                                                  "office only (counterparty_merge.py)",
+    ("GET", "/api/counterparties/{counterparty_id}/merge-history"):
+        "identity fields of both records, office only (counterparty_merge.py)",
     # === RC90 WP-15 NOT_MONEY END ===
 
     # === RC90 WP-16 NOT_MONEY BEGIN ===

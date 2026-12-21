@@ -65,9 +65,11 @@ import ProjectChangesPanel from "@/components/ProjectChangesPanel";
 // RC90 anchors of the project page (docs/ops/RC90_ANCHORS.md): WP-13 (project dashboard and
 // reports) and WP-15 (data quality, audit, history) write only inside their own blocks.
 // === RC90 WP-13 IMPORTS BEGIN ===
+import ObjectDashboard from "@/components/ObjectDashboard";
 // === RC90 WP-13 IMPORTS END ===
 
 // === RC90 WP-15 IMPORTS BEGIN ===
+import ProjectTimeline, { TIMELINE_ROLES } from "@/components/ProjectTimeline";
 // === RC90 WP-15 IMPORTS END ===
 
 const STATUS_COLORS = {
@@ -349,6 +351,9 @@ export default function ProjectDetailPage() {
           {/* === RC90 WP-13 TABS END === */}
 
           {/* === RC90 WP-15 TABS BEGIN === */}
+          {TIMELINE_ROLES.includes(user?.role) && (
+            <TabsTrigger value="history" data-testid="tab-history">{t("wp15.timeline.tab")}</TabsTrigger>
+          )}
           {/* === RC90 WP-15 TABS END === */}
         </TabsList>
 
@@ -358,6 +363,7 @@ export default function ProjectDetailPage() {
           <ProjectSiteCard projectId={projectId} refreshKey={project.updated_at} />
 
           {/* === RC90 WP-13 OVERVIEW BEGIN === */}
+          {seesFinance && <ObjectDashboard projectId={projectId} refreshKey={project.updated_at} />}
           {/* === RC90 WP-13 OVERVIEW END === */}
 
           {/* Pending Approval - compact with link to Team tab */}
@@ -727,6 +733,11 @@ export default function ProjectDetailPage() {
         {/* === RC90 WP-13 PANELS END === */}
 
         {/* === RC90 WP-15 PANELS BEGIN === */}
+        {TIMELINE_ROLES.includes(user?.role) && (
+          <TabsContent value="history" className="mt-4 space-y-4">
+            <ProjectTimeline projectId={projectId} />
+          </TabsContent>
+        )}
         {/* === RC90 WP-15 PANELS END === */}
       </Tabs>
 

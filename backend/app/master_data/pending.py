@@ -48,7 +48,12 @@ SOURCE_AI = "ai"
 SOURCE_OCR = "ocr"
 SOURCE_EXCEL = "excel"
 SOURCE_IMPORT = "import"
-PENDING_SOURCES = frozenset({SOURCE_AI, SOURCE_OCR, SOURCE_EXCEL, SOURCE_IMPORT})
+#: RC90 WP-15 (BOT5-11; FLOW-032 §Права: „теренен потребител: предлага нов запис/алиас“) —
+#: a person on the site types the missing name. Same rule as the automated channels: it is
+#: only a proposal, the office maps or creates. Who may use it is decided by the catalog
+#: action ``master_data.pending.propose``.
+SOURCE_FIELD = "field"
+PENDING_SOURCES = frozenset({SOURCE_AI, SOURCE_OCR, SOURCE_EXCEL, SOURCE_IMPORT, SOURCE_FIELD})
 
 #: Lifecycle of a pending row. Only ``pending`` may be *created*; the rest are
 #: reached through the human review workflow (W0-03B3, ``review.py``) and never
@@ -146,7 +151,7 @@ def build_pending(
         )
     if source_channel not in PENDING_SOURCES:
         raise MasterDataInvalid(
-            "source_channel must be one of %s; a human path does not belong in pending mapping"
+            "source_channel must be one of %s; an office user creates the record directly"
             % ", ".join(sorted(PENDING_SOURCES))
         )
     if not raw_value or not isinstance(raw_value, str) or not raw_value.strip():
