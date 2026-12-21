@@ -120,13 +120,11 @@ def _short_stock_trip(w):
     return req, tid
 
 
-@bug(5)
 def test_failed_departure_leaves_nothing_in_transit(w):
     _short_stock_trip(w)
     assert w.movements("dispatch_warehouse_to_project") == []
 
 
-@bug(5)
 def test_line_given_back_after_a_failed_departure_can_be_carried_by_another(w):
     req, tid = _short_stock_trip(w)
     _ok(w.post("drv", "/deliveries/%s/release" % tid,

@@ -288,6 +288,39 @@ async def invoice(tenant, user, trip_id: str, data: Dict[str, Any], op: KeyedOp)
 
 
 # ═══════════════════════════════════════════════════════════════════ depart
+def _from_supplier(tlines: List[Dict[str, Any]]) -> bool:
+    return any((t.get("source") or {}).get("type") == SOURCE_SUPPLIER for t in tlines)
+
+
+def _loaded_text(line, tln, loaded: float) -> str:
+    planned = r4(tln.get("qty_planned") or 0)
+    return "%s %s/%s %s%s" % (
+        line["material_name"], loaded, planned, line["unit"],
+        "" if planned - loaded <= EPS else " (%s)" % REST_REASON[tln["load_status"]])
+
+
+def _departed_line(line: Dict[str, Any], tln: Dict[str, Any], trip_id: str, loaded: float,
+                   now: str) -> Dict[str, Any]:
+    """The request line after „тръгвам": what is missing is a rest, the damaged a claim."""
+    line = dict(line)
+    shortfall = r4(r4(tln.get("qty_planned") or 0) - loaded)
+    if shortfall > EPS:
+        line["rest"] = {"qty": shortfall, "decision": None, "leg": tln["leg"],
+                        "reason": REST_REASON[tln["load_status"]], "at": now}
+    if tln.get("qty_bad", 0) > EPS and tln["load_status"] == LOAD_DMG:
+        claims = list(line.get("claims") or [])
+        claims.append({"id": "%s-c%d" % (line["id"], len(claims) + 1),
+                       "qty": tln["qty_bad"], "file_ids": tln.get("file_ids") or [],
+                       "reason": "повредено при товарене", "decision": None,
+                       "leg": tln["leg"], "delivery_id": trip_id, "at": now})
+        line["claims"] = claims
+    line.update(qty_loaded=loaded, load_status=tln["load_status"],
+                qty_bad=tln.get("qty_bad") or 0, load_file_ids=tln.get("file_ids") or [],
+                dispatch_movement_id=tln.get("dispatch_movement_id"))
+    line["stage"] = ROAD if loaded > EPS else (REST if rq.open_rest(line) else CLOSED)
+    return line
+
+
 async def depart(tenant, user, trip_id: str, data: Dict[str, Any], op: KeyedOp,
                  request=None) -> Dict:
     """"🚚 Натоварено — тръгвам": shortfalls become rests, damaged become claims,
@@ -311,89 +344,73 @@ async def depart(tenant, user, trip_id: str, data: Dict[str, Any], op: KeyedOp,
         raise err(409, "INVOICE_PHOTO_MISSING",
                   "Няма снимка на фактурата — снимай или тръгни без нея (Крум ще види)")
     now = now_iso()
-    tlines = []
     by_request: Dict[str, List[Dict[str, Any]]] = {}
     for ln in trip["lines"]:
-        by_request.setdefault(ln["request_id"], []).append(dict(ln))
-    for req_id, tls in by_request.items():
-        req = await rq.get_request(tenant, req_id)
-        texts = []
-        for tln in tls:
-            line = dict(rq.find_line(req, tln["line_id"]))
-            loaded = r4(tln.get("qty_loaded") or 0)
-            if (line.get("delivery_id") == trip["id"] and loaded > EPS
-                    and (tln.get("source") or {}).get("type") == SOURCE_WAREHOUSE
-                    and not tln.get("dispatch_movement_id")):
-                async def one(run, _session, req=req, line=line, tln=tln, loaded=loaded):
-                    return await warehouse_bridge.dispatch(
+        by_request.setdefault(ln["request_id"], []).append(ln)
+    reqs = {req_id: await rq.get_request(tenant, req_id) for req_id in by_request}
+
+    async def body(run, session):
+        """All dispatches, the requests and the trip — or nothing (BOT2-05): one line
+        without stock keeps the whole trip in „товари се"."""
+        tlines, texts = [], {}
+        for req_id, tls in by_request.items():
+            req, texts[req_id] = dict(reqs[req_id]), []
+            for tln in tls:
+                tln, line = dict(tln), dict(rq.find_line(req, tln["line_id"]))
+                mine = line.get("delivery_id") == trip["id"]
+                loaded = r4(tln.get("qty_loaded") or 0)
+                if (mine and loaded > EPS and not tln.get("dispatch_movement_id")
+                        and (tln.get("source") or {}).get("type") == SOURCE_WAREHOUSE):
+                    tln["dispatch_movement_id"] = await warehouse_bridge.dispatch(
                         tenant, run, request_doc=req, line=dict(line, source=tln.get("source")),
                         qty=loaded, actor_id=user["id"], delivery_id=trip["id"],
                         leg=tln.get("leg") or 1)
-                mid = await warehouse_bridge.atomic(tenant, [req], user["id"], one, request)
-                tln["dispatch_movement_id"] = mid
-            if line.get("delivery_id") == trip["id"] and line.get("stage") == LOAD:
-                planned = r4(tln.get("qty_planned") or 0)
-                shortfall = r4(planned - loaded)
-                if shortfall > EPS:
-                    line["rest"] = {"qty": shortfall, "decision": None, "leg": tln["leg"],
-                                    "reason": REST_REASON[tln["load_status"]], "at": now}
-                if tln.get("qty_bad", 0) > EPS and tln["load_status"] == LOAD_DMG:
-                    claims = list(line.get("claims") or [])
-                    claims.append({"id": "%s-c%d" % (line["id"], len(claims) + 1),
-                                   "qty": tln["qty_bad"], "file_ids": tln.get("file_ids") or [],
-                                   "reason": "повредено при товарене", "decision": None,
-                                   "leg": tln["leg"], "delivery_id": trip["id"], "at": now})
-                    line["claims"] = claims
-                line.update(qty_loaded=loaded, load_status=tln["load_status"],
-                            qty_bad=tln.get("qty_bad") or 0,
-                            load_file_ids=tln.get("file_ids") or [],
-                            dispatch_movement_id=tln.get("dispatch_movement_id"))
-                if loaded > EPS:
-                    line["stage"] = ROAD
-                else:
-                    line["stage"] = REST if rq.open_rest(line) else CLOSED
-                req["lines"] = rq.replace_line(req, line)
-                texts.append("%s %s/%s %s%s" % (
-                    line["material_name"], loaded, planned, line["unit"],
-                    "" if shortfall <= EPS else " (%s)" % REST_REASON[tln["load_status"]]))
-            tln["stage"] = ROAD if loaded > EPS else CLOSED
-            tlines.append(tln)
-        upd_req = {"lines": req["lines"]}
-        if trip.get("invoice_file_ids") and any(
-                (t.get("source") or {}).get("type") == SOURCE_SUPPLIER for t in tls):
-            # Р188(3): the invoice photo of the trip belongs to its supplier requests.
-            upd_req["invoice_file_ids"] = list(dict.fromkeys(
-                list(req.get("invoice_file_ids") or []) + list(trip["invoice_file_ids"])))
-        req = await rq.save(tenant, req, upd_req)
-        if texts:
-            src = (tls[0].get("source") or {})
-            src_txt = "склад" if src.get("type") == SOURCE_WAREHOUSE else \
-                (src.get("supplier_name") or "доставчик")
-            await audit(tenant, user=user, action="material_request.loaded",
-                        entity_type=rq.ENTITY, entity_id=req_id, project_id=req["project_id"],
-                        op=op, endpoint="POST /deliveries/{id}/depart",
-                        correlation_id=trip["id"], diff={"trip_id": trip["id"]},
-                        text="Натоварено от %s (%s): %s" % (user_name(user), src_txt,
-                                                            "; ".join(texts)))
-            if without_invoice and any((t.get("source") or {}).get("type") == SOURCE_SUPPLIER
-                                       for t in tls):
-                await audit(tenant, user=user, action="material_request.no_invoice_photo",
-                            entity_type=rq.ENTITY, entity_id=req_id,
-                            project_id=req["project_id"], op=op,
-                            endpoint="POST /deliveries/{id}/depart", correlation_id=trip["id"],
-                            diff={"trip_id": trip["id"]},
-                            text="⚠ Тръгнал без снимка на фактурата")
-    stops = []
-    for tln in tlines:
-        if tln["stage"] == ROAD and tln["project_id"] not in [s["project_id"] for s in stops]:
-            stops.append({"project_id": tln["project_id"], "unloaded_at": None,
-                          "unloaded_by": None, "accepted_at": None, "accepted_by": None})
-    upd = {"lines": tlines, "stops": stops, "departed_at": now,
-           "departed_without_invoice": bool(without_invoice),
-           "status": TRIP_ON_ROAD if stops else TRIP_DONE}
-    if not stops:
-        upd.update(ended_at=now, minutes=0, allocation=[])
-    trip = await save_trip(tenant, trip, upd)
+                if mine and line.get("stage") == LOAD:
+                    line = _departed_line(line, tln, trip["id"], loaded, now)
+                    req["lines"] = rq.replace_line(req, line)
+                    texts[req_id].append(_loaded_text(line, tln, loaded))
+                tln["stage"] = ROAD if loaded > EPS else CLOSED
+                tlines.append(tln)
+            upd_req = {"lines": req["lines"]}
+            if trip.get("invoice_file_ids") and _from_supplier(tls):
+                # Р188(3): the invoice photo of the trip belongs to its supplier requests.
+                upd_req["invoice_file_ids"] = list(dict.fromkeys(
+                    list(req.get("invoice_file_ids") or []) + list(trip["invoice_file_ids"])))
+            await rq.save(tenant, reqs[req_id], upd_req, session)
+        stops = []
+        for tln in tlines:
+            if tln["stage"] == ROAD and tln["project_id"] not in [s["project_id"] for s in stops]:
+                stops.append({"project_id": tln["project_id"], "unloaded_at": None,
+                              "unloaded_by": None, "accepted_at": None, "accepted_by": None})
+        upd = {"lines": tlines, "stops": stops, "departed_at": now,
+               "departed_without_invoice": bool(without_invoice),
+               "status": TRIP_ON_ROAD if stops else TRIP_DONE}
+        if not stops:
+            upd.update(ended_at=now, minutes=0, allocation=[])
+        return texts, await save_trip(tenant, trip, upd, session)
+
+    texts, trip = await warehouse_bridge.atomic(tenant, list(reqs.values()), user["id"], body,
+                                                request)
+    for req_id, tls in by_request.items():
+        if not texts[req_id]:
+            continue
+        project_id = reqs[req_id]["project_id"]
+        src = tls[0].get("source") or {}
+        src_txt = "склад" if src.get("type") == SOURCE_WAREHOUSE else \
+            (src.get("supplier_name") or "доставчик")
+        await audit(tenant, user=user, action="material_request.loaded",
+                    entity_type=rq.ENTITY, entity_id=req_id, project_id=project_id,
+                    op=op, endpoint="POST /deliveries/{id}/depart",
+                    correlation_id=trip["id"], diff={"trip_id": trip["id"]},
+                    text="Натоварено от %s (%s): %s" % (user_name(user), src_txt,
+                                                        "; ".join(texts[req_id])))
+        if without_invoice and _from_supplier(tls):
+            await audit(tenant, user=user, action="material_request.no_invoice_photo",
+                        entity_type=rq.ENTITY, entity_id=req_id, project_id=project_id, op=op,
+                        endpoint="POST /deliveries/{id}/depart", correlation_id=trip["id"],
+                        diff={"trip_id": trip["id"]},
+                        text="⚠ Тръгнал без снимка на фактурата")
+    stops = trip["stops"]
     await audit(tenant, user=user, action="delivery_trip.departed", entity_type=ENTITY,
                 entity_id=trip["id"], project_id=trip.get("project_id"), op=op,
                 endpoint="POST /deliveries/{id}/depart",

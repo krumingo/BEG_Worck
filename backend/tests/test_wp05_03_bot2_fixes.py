@@ -125,3 +125,33 @@ def test_a_request_changed_meanwhile_takes_the_movements_back(w, monkeypatch):
     assert _state(w) == before
     monkeypatch.setattr(rq, "save", real)
     _ok(w.accept(tid, req, {0: 10}))
+
+
+# ═══════════════ BOT2-05 — a failed departure writes nothing (FLOW-009, FLOW-012 §8)
+def test_a_departure_without_stock_changes_nothing_and_names_the_article(w):
+    a = w.approved([{"item_id": GLUE, "qty": 10}])
+    b = w.approved([{"item_id": TILE, "qty": 500}])
+    tid = _ok(w.take(a))["trip"]["id"]
+    _ok(w.take(b))
+    _ok(w.load_all(tid))
+    before = _state(w)
+    r = w.depart(tid)
+    assert code(r) == "NEGATIVE_STOCK" and TILE in r.text
+    assert _state(w) == before
+    _ok(w.load(tid, b, 0, status="part", qty=100))
+    trip = _ok(w.depart(tid))["trip"]
+    assert trip["status"] == "on_road"
+    assert sorted(float(str(m["quantity"])) for m in
+                  w.movements("dispatch_warehouse_to_project")) == [10, 100]
+    line = w.req(b["id"])["lines"][0]
+    assert line["stage"] == "road" and line["rest"]["qty"] == 400
+
+
+def test_two_lines_of_one_article_share_the_stock_at_departure(w):
+    """The second dispatch sees the first one of the same departure."""
+    req = w.approved([{"item_id": GLUE, "qty": 60}, {"item_id": GLUE, "qty": 60}])
+    tid = _ok(w.take(req))["trip"]["id"]
+    _ok(w.load_all(tid))
+    before = _state(w)
+    assert code(w.depart(tid)) == "NEGATIVE_STOCK"
+    assert _state(w) == before
