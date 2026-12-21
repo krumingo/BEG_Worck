@@ -286,6 +286,22 @@ def test_merge_replay_isolation_and_different_eik(monkeypatch, backend):
     run(monkeypatch, backend, scenario)
 
 
+def test_two_opposite_merges_at_once_leave_one_active_record(monkeypatch, backend):
+    """A→B and B→A sent together: both previews are valid, only one may happen."""
+    if backend != "real":
+        pytest.skip("needs real transactions")
+
+    async def scenario(c, op):
+        await op.counterparties.insert_many([cp("cp-a", "A", EIK), cp("cp-b", "B", EIK)])
+        answers = await asyncio.gather(_merge(c, "cp-a", "cp-b"), _merge(c, "cp-b", "cp-a"))
+        assert sorted(r.status_code for r in answers)[0] == 200
+        assert sum(r.status_code == 200 for r in answers) == 1, [r.text for r in answers]
+        rows = await op.counterparties.find({"org_id": ORG}).to_list(None)
+        assert [bool(r.get("merged_into")) for r in rows].count(True) == 1
+        assert await op.md_merge_history.count_documents({}) == 1
+    run(monkeypatch, backend, scenario)
+
+
 # ═══════════════════════════════════════════════════════ 2. data quality
 async def _downtime_line(op, line_id="ln-1", **kw):
     await op.employee_daily_reports.insert_one({

@@ -197,7 +197,7 @@ export default function ClientDetailPage() {
         <TabsContent value="acts" className="mt-4">
           <Documents rows={acts.map((a) => ({ id: a.id, no: a.act_number,
             title: a.reversal_of_act_id ? t("wp15.timeline.kind.act_reversal") : "", project: a.project_name,
-            status: a.status, date: a.act_date, net: a.subtotal, link: `/projects/${a.project_id}/operations` }))}
+            status: a.status, date: a.act_date, net: a.subtotal, link: totals ? `/projects/${a.project_id}/operations` : `/projects/${a.project_id}` }))}
             empty={t("wp15.client.noActs")} onOpen={navigate} />
         </TabsContent>
 
