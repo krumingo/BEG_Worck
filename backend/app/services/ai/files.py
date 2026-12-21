@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Any, Dict, Optional
 
 from app.db import db
+from app.services.media.registry import is_archived
 from app.tenancy.data_access import TenantData
 
 #: Same folder the existing upload routes write to (media.py, ocr_invoice.py).
@@ -37,6 +38,10 @@ _EXT = {"image/jpeg": "jpg", "image/png": "png", "image/gif": "gif", "image/webp
 
 class OriginalNotFound(LookupError):
     """No stored original for this file id in this tenant."""
+
+
+class OriginalArchived(OriginalNotFound):
+    """The original is archived (FLOW-029): out of normal use, so AI does not read it."""
 
 
 def _tenant(org_id: str) -> TenantData:
@@ -51,13 +56,16 @@ async def load_original(org_id: str, file_id: str) -> Dict[str, Any]:
     """``{"media": row, "content": bytes, "sha256": hex}`` of a stored original.
 
     The row is read in THIS tenant only; a file id of another tenant is
-    :class:`OriginalNotFound`, as is a missing file on disk."""
+    :class:`OriginalNotFound`, as is a missing file on disk. An archived file is
+    :class:`OriginalArchived` for every role — its content is not even opened."""
     if not file_id:
         raise OriginalNotFound("no file id")
     media = await _tenant(org_id).media_files.find_one(
         {"id": file_id, "org_id": org_id}, {"_id": 0})
     if not media:
         raise OriginalNotFound("unknown file id")
+    if is_archived(media):
+        raise OriginalArchived("archived file")
     name = str(media.get("stored_filename") or "")
     if not _SAFE_NAME.match(name):
         raise OriginalNotFound("stored file name is not a plain file name")

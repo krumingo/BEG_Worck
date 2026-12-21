@@ -1,1 +1,40 @@
-{}
+{
+  "aiSettings": {
+    "title": "AI: reading receipts and invoices",
+    "hint": "AI reads the photo and fills a draft, a person checks it. Every reading is charged to the company's key.",
+    "badge": { "on": "On", "off": "Off", "noKey": "No key", "noModel": "No model" },
+    "state": {
+      "on": "AI is on: it reads the photos a person gives it.",
+      "off": "The key and the model are ready, but AI is off. Data is entered by hand.",
+      "noKey": "There is no key, so AI does not work. Data is entered by hand.",
+      "noModel": "There is a key, but no model is chosen. Until then data is entered by hand."
+    },
+    "key": "Anthropic key",
+    "keyStored": "A key is stored, ending in",
+    "keyFromServer": "The key set on the server is used. A key stored here takes precedence.",
+    "keyUnreadable": "The stored key can no longer be read. Enter it again.",
+    "cannotStore": "The server cannot store a key: SETTINGS_ENCRYPTION_KEY (at least 32 characters) is missing.",
+    "keyPaste": "Paste the key",
+    "keyNew": "New key in place of the current one",
+    "keySave": "Save the key",
+    "keySaved": "The key is saved",
+    "keyHint": "Create the key in the Claude Console. It is stored encrypted and never shown again.",
+    "remove": "Remove the key",
+    "removeConfirm": "Remove the stored key?",
+    "keyRemoved": "The key is removed",
+    "model": "Model",
+    "modelPick": "Choose a model",
+    "modelSaved": "The model is saved",
+    "modelNotListed": "The chosen model is not available for this key. Choose another one.",
+    "check": "Check the connection",
+    "check_ok": "Anthropic accepts the key.",
+    "check_no_api_key": "There is no key to check.",
+    "check_invalid_key": "Anthropic does not accept the key. Enter another one.",
+    "check_unavailable": "No connection to Anthropic, the list of models is not loaded. Try again.",
+    "enabled": "AI reads the photos",
+    "turnedOn": "AI is on",
+    "turnedOff": "AI is off",
+    "loadFailed": "The AI settings did not load. Reload the page.",
+    "error": "The change is not saved"
+  }
+}

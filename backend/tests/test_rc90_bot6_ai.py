@@ -323,7 +323,6 @@ def test_the_ai_cannot_read_another_firms_or_another_workers_file(monkeypatch, t
     run(monkeypatch, tmp_path, scenario)
 
 
-@pytest.mark.xfail(strict=True, reason="BOT6-01")
 def test_an_archived_original_is_not_read_by_ai(monkeypatch, tmp_path):
     """FLOW-029: archived = hidden from normal use. A reading of an archived file should be refused."""
     async def scenario(c, op, fake):

@@ -35,6 +35,23 @@ class FakeMessages:
             usage=types.SimpleNamespace(input_tokens=o.usage[0], output_tokens=o.usage[1]))
 
 
+class FakeModels:
+    """``client.models.list()`` — an async iterator, as the SDK's paginator."""
+
+    def __init__(self, owner: "FakeClient"):
+        self._owner = owner
+
+    def list(self, **kw):
+        self._owner.model_lists.append(kw)
+
+        async def _pages():
+            if self._owner.models_fail is not None:
+                raise self._owner.models_fail
+            for m in self._owner.model_rows:
+                yield m
+        return _pages()
+
+
 class FakeClient:
     """Callable like ``client_factory(api_key)``; records keys and request kwargs."""
 
@@ -43,6 +60,10 @@ class FakeClient:
         self.answer, self.fail, self.stop_reason, self.usage = answer, fail, stop_reason, usage
         self.calls: List[Dict[str, Any]] = []
         self.keys: List[str] = []
+        self.model_rows: List[Any] = []
+        self.model_lists: List[Dict[str, Any]] = []
+        self.models_fail: Optional[BaseException] = None
+        self.models = FakeModels(self)
         self.messages = FakeMessages(self)
         self.beta = types.SimpleNamespace(messages=FakeMessages(self))
 

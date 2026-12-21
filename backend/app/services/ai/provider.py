@@ -243,6 +243,42 @@ async def complete(org_id: Optional[str], *, user_id: Optional[str], feature: st
     return "".join(parts)
 
 
+MODEL_LIST_TIMEOUT_SECONDS = 15.0
+
+
+def _supports(capabilities: Any, name: str) -> bool:
+    """False only when the provider says the model does NOT support it."""
+    cap = capabilities.get(name) if isinstance(capabilities, dict) else getattr(capabilities, name, None)
+    val = cap.get("supported") if isinstance(cap, dict) else getattr(cap, "supported", None)
+    return val is not False
+
+
+async def list_models(org_id: Optional[str]) -> Dict[str, Any]:
+    """The models the firm's key may use, asked from Anthropic itself (Models
+    API) — so no model name lives in the code (Р76). Also the connection check.
+
+    ``{"status": "ok" | "no_api_key" | "invalid_key" | "unavailable", "models":
+    [{"id", "name"}]}``. Works while AI is switched off (the model is picked
+    before the switch). Sends nothing of the firm, runs no model; without a key
+    there is no request. Models that cannot take a photo or a fixed answer
+    schema are left out: the receipt reading needs both."""
+    cfg = await ai_settings.resolve(org_id)
+    if not cfg["api_key"]:
+        return {"status": "no_api_key", "models": []}
+    models: List[Dict[str, str]] = []
+    try:
+        client = client_factory(cfg["api_key"])
+        async for m in client.models.list(limit=100, timeout=MODEL_LIST_TIMEOUT_SECONDS):
+            caps = getattr(m, "capabilities", None)
+            if _supports(caps, "image_input") and _supports(caps, "structured_outputs"):
+                models.append({"id": m.id, "name": getattr(m, "display_name", None) or m.id})
+    except Exception as exc:
+        logger.warning("AI model list failed: %s", type(exc).__name__)      # type only, as in complete()
+        denied = getattr(exc, "status_code", None) in (401, 403)
+        return {"status": "invalid_key" if denied else "unavailable", "models": []}
+    return {"status": "ok", "models": models}
+
+
 def strip_code_fences(text: str) -> str:
     text = (text or "").strip()
     if text.startswith("```"):
