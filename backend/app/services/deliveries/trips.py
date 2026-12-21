@@ -15,12 +15,12 @@ from typing import Any, Dict, List, Optional
 
 from app.services.deliveries import driver_day, requests as rq, warehouse_bridge
 from app.services.deliveries.common import (
-    KeyedOp, audit, err, load_user, next_trip_number, now_iso, num, r4, user_name,
+    KeyedOp, audit, err, in_tx, load_user, next_trip_number, now_iso, num, r4, user_name,
 )
 from app.services.deliveries.constants import (
-    ARRIVED, CLOSED, DECIDER_ROLES, DRIVER_ROLE, EPS, LOAD, LOAD_DMG, LOAD_MISS, LOAD_OK,
-    LOAD_PART, LOAD_STATUSES, LOAD_WRONG, MODE_TECH_SELF, PICK, REST, ROAD, SOURCE_SUPPLIER,
-    SOURCE_WAREHOUSE, TRIP_DONE, TRIP_KIND, TRIP_LOADING, TRIP_ON_ROAD,
+    APPROVED, ARRIVED, CLOSED, DECIDER_ROLES, DRIVER_ROLE, EPS, IN_PROGRESS, LOAD, LOAD_DMG,
+    LOAD_MISS, LOAD_OK, LOAD_PART, LOAD_STATUSES, LOAD_WRONG, MODE_TECH_SELF, PART, PICK, REST, ROAD, SOURCE_SUPPLIER,
+    SOURCE_WAREHOUSE, TRIP_CANCELLED, TRIP_DONE, TRIP_KIND, TRIP_LOADING, TRIP_ON_ROAD,
 )
 
 ENTITY = "delivery_trip"
@@ -110,37 +110,32 @@ async def take(tenant, user, data: Dict[str, Any], op: KeyedOp) -> Dict[str, Any
     trip = await active_trip(tenant, user["id"])
     if trip and trip["status"] != TRIP_LOADING:
         raise err(409, "TRIP_ON_ROAD", "Имаш курс на път — разтовари първо")
-    if not trip:
-        trip = {"id": op.derived_id("trip"), "org_id": user["org_id"], "kind": TRIP_KIND,
-                "trip_number": await next_trip_number(tenant), "driver_user_id": user["id"],
-                "driver_name": user_name(user), "vehicle_unit_id": data.get("vehicle_unit_id"),
-                "status": TRIP_LOADING, "lines": [], "stops": [], "invoice_file_ids": [],
-                "work_date": _today(), "created_at": now_iso(), "created_by": user["id"],
-                "revision": 1, "project_id": None, "project_ids": []}
-        await tenant.deliveries.insert_one(dict(trip))
-        await audit(tenant, user=user, action="delivery_trip.created", entity_type=ENTITY,
-                    entity_id=trip["id"], project_id=None, op=op,
-                    endpoint="POST /deliveries/take", diff={"trip_number": trip["trip_number"]},
-                    text="Курс %s отворен от %s" % (trip["trip_number"], user_name(user)))
-    taken, new_req_lines = [], []
+    # everything is checked before a trip is opened (BOT2-03)
+    if req.get("status") not in (APPROVED, IN_PROGRESS, PART):
+        raise err(409, "REQUEST_NOT_OPEN", "Заявката не е одобрена или вече е приключена")
+    for lid in wanted:
+        rq.find_line(req, lid)
+    trip_id = trip["id"] if trip else op.derived_id("trip")
+    taken, held, new_req_lines = [], 0, []
     for ln in req.get("lines") or []:
         ln = dict(ln)
         pick = take_all or ln["id"] in wanted
         mine = ln.get("assigned_driver_id") in (None, user["id"])
         free = ln.get("stage") in (PICK, LOAD) and not ln.get("delivery_id") and mine
-        if pick and ln.get("delivery_id") == trip["id"]:
-            pass                                        # retry — already in my trip
+        if pick and trip and ln.get("delivery_id") == trip_id:
+            held += 1                                   # already in my trip
         elif pick and free:
-            ln.update(stage=LOAD, assigned_driver_id=user["id"], delivery_id=trip["id"])
+            ln.update(stage=LOAD, assigned_driver_id=user["id"], delivery_id=trip_id)
             taken.append(ln)
         elif pick and not take_all:
             raise err(409, "LINE_TAKEN", "Артикулът вече е взет от друг", line_id=ln["id"])
         new_req_lines.append(ln)
     if not taken:
-        return {"trip": trip, "request": rq.present(req), "taken": 0}
-    req = await rq.save(tenant, req, {"lines": new_req_lines})
+        if held:
+            return {"trip": trip, "request": rq.present(req), "taken": 0}
+        raise err(409, "LINE_TAKEN", "Няма свободни артикули в тази заявка")
     src = req.get("source") or {}
-    tlines = list(trip.get("lines") or [])
+    tlines = list((trip or {}).get("lines") or [])
     for ln in taken:
         tlines.append({"request_id": req["id"], "request_number": req.get("request_number"),
                        "line_id": ln["id"], "leg": ln.get("leg") or 1,
@@ -150,7 +145,26 @@ async def take(tenant, user, data: Dict[str, Any], op: KeyedOp) -> Dict[str, Any
                        "qty_planned": r4(ln.get("qty_open") or 0), "qty_loaded": None,
                        "load_status": None, "qty_bad": 0, "file_ids": [],
                        "dispatch_movement_id": None, "stage": LOAD})
-    trip = await save_trip(tenant, trip, {"lines": tlines})
+    new_trip = None if trip else {
+        "id": trip_id, "org_id": user["org_id"], "kind": TRIP_KIND,
+        "trip_number": await next_trip_number(tenant), "driver_user_id": user["id"],
+        "driver_name": user_name(user), "vehicle_unit_id": data.get("vehicle_unit_id"),
+        "status": TRIP_LOADING, "lines": tlines, "stops": [], "invoice_file_ids": [],
+        "work_date": _today(), "created_at": now_iso(), "created_by": user["id"],
+        "revision": 1, "project_id": req["project_id"], "project_ids": [req["project_id"]]}
+
+    async def write(session):
+        saved = await rq.save(tenant, req, {"lines": new_req_lines}, session)
+        if new_trip:
+            await tenant.deliveries.insert_one(dict(new_trip), **rq.tx(session))
+            return saved, new_trip
+        return saved, await save_trip(tenant, trip, {"lines": tlines}, session)
+    req, trip = await in_tx(tenant, write)
+    if new_trip:
+        await audit(tenant, user=user, action="delivery_trip.created", entity_type=ENTITY,
+                    entity_id=trip["id"], project_id=None, op=op,
+                    endpoint="POST /deliveries/take", diff={"trip_number": trip["trip_number"]},
+                    text="Курс %s отворен от %s" % (trip["trip_number"], user_name(user)))
     names = ", ".join("%s %s %s" % (ln["material_name"], ln.get("qty_open"), ln["unit"])
                       for ln in taken)
     await audit(tenant, user=user, action="material_request.lines_taken",
@@ -159,6 +173,20 @@ async def take(tenant, user, data: Dict[str, Any], op: KeyedOp) -> Dict[str, Any
                 diff={"trip_id": trip["id"], "line_ids": [ln["id"] for ln in taken]},
                 text="%s взе %s" % (user_name(user), names))
     return {"trip": trip, "request": rq.present(req), "taken": len(taken)}
+
+
+async def _cancel_empty(tenant, trip, session=None) -> Dict[str, Any]:
+    """BOT2-03: a trip without a single line is not a trip — it is closed as cancelled
+    (never deleted), so it holds neither the next trip nor „Приключвам за днес"."""
+    return await save_trip(tenant, trip, {"lines": [], "status": TRIP_CANCELLED,
+                                          "cancelled_at": now_iso()}, session)
+
+
+async def _audit_cancelled(tenant, user, trip, op, endpoint: str) -> None:
+    await audit(tenant, user=user, action="delivery_trip.cancelled", entity_type=ENTITY,
+                entity_id=trip["id"], project_id=None, op=op, endpoint=endpoint,
+                diff={"trip_number": trip.get("trip_number")},
+                text="Курс %s е празен — отменен" % trip.get("trip_number"))
 
 
 async def release(tenant, user, trip_id: str, data: Dict[str, Any], op: KeyedOp) -> Dict:
@@ -170,17 +198,24 @@ async def release(tenant, user, trip_id: str, data: Dict[str, Any], op: KeyedOp)
     tln = trip_line(trip, data.get("request_id") or "", data.get("line_id") or "")
     req = await rq.get_request(tenant, tln["request_id"])
     line = dict(rq.find_line(req, tln["line_id"]))
-    if line.get("delivery_id") == trip["id"]:
-        line.update(stage=PICK, assigned_driver_id=None, delivery_id=None)
-        req = await rq.save(tenant, req, {"lines": rq.replace_line(req, line)})
-    trip = await save_trip(tenant, trip, {"lines": [
-        ln for ln in trip["lines"] if (ln["request_id"], ln["line_id"]) !=
-        (tln["request_id"], tln["line_id"])]})
+    left = [ln for ln in trip["lines"] if (ln["request_id"], ln["line_id"]) !=
+            (tln["request_id"], tln["line_id"])]
+
+    async def write(session):
+        if line.get("delivery_id") == trip["id"]:
+            line.update(stage=PICK, assigned_driver_id=None, delivery_id=None)
+            await rq.save(tenant, req, {"lines": rq.replace_line(req, line)}, session)
+        if left:
+            return await save_trip(tenant, trip, {"lines": left}, session)
+        return await _cancel_empty(tenant, trip, session)
+    trip = await in_tx(tenant, write)
     await audit(tenant, user=user, action="material_request.line_released",
                 entity_type=rq.ENTITY, entity_id=req["id"], project_id=req["project_id"],
                 op=op, endpoint="POST /deliveries/{id}/release", correlation_id=trip["id"],
                 diff={"trip_id": trip["id"], "line_id": line["id"]},
                 text="%s остава за друг (%s)" % (line["material_name"], user_name(user)))
+    if not left:
+        await _audit_cancelled(tenant, user, trip, op, "POST /deliveries/{id}/release")
     return {"trip": trip}
 
 
@@ -576,6 +611,10 @@ async def day_close(tenant, user, data: Dict[str, Any], op: KeyedOp) -> Dict:
     if date != _today():
         raise err(422, "DAY_CLOSE_TODAY_ONLY", "Денят се приключва само за днес")
     trip = await active_trip(tenant, user["id"])
+    if trip and trip["status"] == TRIP_LOADING and not trip.get("lines"):   # left from before
+        trip = await _cancel_empty(tenant, trip)
+        await _audit_cancelled(tenant, user, trip, op, "POST /deliveries/day-close")
+        trip = await active_trip(tenant, user["id"])
     if trip:
         raise err(409, "TRIP_UNFINISHED", "Имаш незавършен курс — разтовари първо")
     trips = await tenant.deliveries.find(

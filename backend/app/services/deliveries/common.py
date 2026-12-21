@@ -107,6 +107,16 @@ class KeyedOp:
         return result
 
 
+async def in_tx(tenant, body: Callable[[Any], Awaitable[Any]]) -> Any:
+    """``body(session)`` — a request and a trip that change together, or not at all."""
+    from app.services import auth_tx
+    try:
+        return await auth_tx.run_in_transaction(tenant._db, body)          # noqa: SLF001
+    except auth_tx.TransactionsUnavailable as exc:
+        raise err(503, "TRANSACTIONS_UNAVAILABLE", "Записът изисква транзакция, а базата "
+                  "не я поддържа — нищо не е записано") from exc
+
+
 # ═══════════════════════════════════════════════════════════════════ history
 async def audit(tenant, *, user: Dict[str, Any], action: str, entity_type: str,
                 entity_id: str, project_id: Optional[str], diff: Dict[str, Any],

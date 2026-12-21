@@ -190,3 +190,51 @@ def test_the_rest_of_a_self_delivery_from_another_supplier(w):
     [mv] = w.movements("receive_from_supplier_to_project")
     assert float(str(mv["quantity"])) == 4
     assert len(w.movements("dispatch_warehouse_to_project")) == 1
+
+
+# ═══════════════ BOT2-03 — an empty trip never stays behind (Р188(5))
+def test_an_emptied_trip_is_cancelled_with_a_history_and_the_next_one_is_new(w):
+    req = w.approved([{"item_id": GLUE, "qty": 5}, {"item_id": TILE, "qty": 5}])
+    tid = _ok(w.take(req))["trip"]["id"]
+    url = "/deliveries/%s/release" % tid
+    ids = [ln["id"] for ln in req["lines"]]
+    first = _ok(w.post("drv", url, {"request_id": req["id"], "line_id": ids[0]}))["trip"]
+    assert first["status"] == "loading" and len(first["lines"]) == 1
+    last = _ok(w.post("drv", url, {"request_id": req["id"], "line_id": ids[1]}))["trip"]
+    assert last["status"] == "cancelled" and last["lines"] == []
+    assert w.db.deliveries.count_documents({"id": tid}) == 1               # never deleted
+    assert w.db.audit_events.count_documents({"action": "delivery_trip.cancelled",
+                                              "entity_id": tid}) == 1
+    my = _ok(w.get("drv", "/deliveries/my"))
+    assert my["active"] is None
+    assert _ok(w.take(req))["trip"]["id"] != tid
+
+
+def test_an_empty_trip_left_from_before_does_not_hold_the_day(w):
+    w.db.deliveries.insert_one({"id": "old-empty", "org_id": ORG, "kind": "trip",
+                                "trip_number": "TR-0001", "driver_user_id": "drv",
+                                "status": "loading", "lines": [], "stops": [], "revision": 1,
+                                "work_date": "2026-12-01",
+                                "created_at": "2026-12-01T08:00:00+00:00"})
+    assert code(w.post("drv", "/deliveries/day-close")) != "TRIP_UNFINISHED"
+    assert w.db.deliveries.find_one({"id": "old-empty"})["status"] == "cancelled"
+    _ok(w.take(w.approved()))
+    assert code(w.post("drv", "/deliveries/day-close")) == "TRIP_UNFINISHED"
+
+
+def test_a_take_that_can_not_be_saved_takes_nothing(w, monkeypatch):
+    from app.services.deliveries import trips
+    a, b = w.approved(), w.approved([{"item_id": TILE, "qty": 5}])
+    tid = _ok(w.take(a))["trip"]["id"]
+    before = _state(w)
+    real = trips.save_trip
+
+    async def lost(tenant, trip, fields, session=None):
+        return await real(tenant, dict(trip, revision=999), fields, session)
+    monkeypatch.setattr(trips, "save_trip", lost)
+    assert code(w.take(b)) == "TRIP_CHANGED"
+    assert _state(w) == before                                # the line is still free
+    monkeypatch.setattr(trips, "save_trip", real)
+    assert _ok(w.take(b))["trip"]["id"] == tid
+    assert _ok(w.take(b))["taken"] == 0                       # a second tap
+    assert code(w.take(b, "drv2")) == "LINE_TAKEN"
