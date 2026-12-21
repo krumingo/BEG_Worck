@@ -22,6 +22,7 @@ from app.tenancy.data_access import TenantData
 from app.deps.auth import can_manage_project, get_current_user
 from app.deps.modules import require_m2
 from app.utils.audit import log_audit
+from app.services.project_guards import refuse_if_closed
 from app.permissions.money_write import require_money_write, require_finance_read, strip_money_for_non_finance
 from app.permissions.money_input import MoneyWrite, money_value, project_in_tenant  # SEC-01-C03
 from app.services import payment_core                    # П2 step 2 (Р117): the one ledger writer
@@ -205,6 +206,7 @@ async def create_package(data: PackageCreate, user: dict = Depends(require_m2)):
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
     await _require_sub_write(user, data.project_id)
+    await refuse_if_closed(tenant, data.project_id, "наряди")                       # BOT4-10
     sub = await tenant.subcontractors.find_one({"id": data.subcontractor_id, "org_id": org_id})
     if not sub:
         raise HTTPException(status_code=404, detail="Subcontractor not found")
@@ -508,6 +510,7 @@ async def create_subcontractor_act(data: dict, user: dict = Depends(require_m2))
     if not pkg:
         raise HTTPException(status_code=404, detail="Package not found")
     await _require_sub_write(user, pkg["project_id"])
+    await refuse_if_closed(tenant, pkg["project_id"], "актове")                     # BOT4-10
     if pkg["status"] == "draft":
         raise HTTPException(status_code=400, detail="Package must be confirmed before creating acts")
 
@@ -705,6 +708,7 @@ async def confirm_subcontractor_act(
         raise HTTPException(status_code=403, detail={
             "error_code": "ACT_AUTHOR_CANNOT_CONFIRM",
             "message": "Авторът на акта не може да го потвърди — потвърждава друг човек"})
+    await refuse_if_closed(tenant, act.get("project_id"), "потвърдени актове")      # BOT4-10
 
     now = datetime.now(timezone.utc).isoformat()
 

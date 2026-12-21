@@ -285,7 +285,6 @@ def test_18_no_new_client_act_on_a_closed_object(monkeypatch, status):
 
 
 @real
-@pytest.mark.xfail(strict=True, reason="BOT4-10")
 def test_19_no_new_subcontractor_act_on_an_archived_object(monkeypatch):
     async def sc(c, op):
         await _closed(c, "Archived")

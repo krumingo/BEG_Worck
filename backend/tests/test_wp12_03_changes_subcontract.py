@@ -231,3 +231,21 @@ def test_12_an_authorised_change_is_not_moved_to_the_client_without_approval(mon
         assert (await op.extra_work_drafts.find_one({"id": d["id"]}))["payer"] == "beg"
         ok(await change(c, d, decision="rejected", reason="клиентът се отказа"))    # отказ — винаги
     run(monkeypatch, sc)
+
+
+# ───────────────────────────────────────────────────────── BOT4-10
+@pytest.mark.parametrize("status,code", [("Completed", 201), ("FinanciallyClosed", 409),
+                                         ("Archived", 409)])
+def test_13_the_final_act_is_made_before_the_financial_close(monkeypatch, status, code):
+    async def sc(c, op):
+        draft = await sub_act(c, ("bot4-pl", 5))
+        await op.projects.update_one({"id": PRJ}, {"$set": {"status": status}})
+        r = await c.post("/api/subcontractor-acts", headers=hdr("acct-a"), json={
+            "package_id": "bot4-pkg", "lines": [{"package_line_id": "bot4-pl",
+                                                 "current_certified_qty": 5}]})
+        assert r.status_code == code, r.text[:200]
+        assert (await sub_confirm(c, draft)).status_code == (200 if code == 201 else 409)
+        r = await c.post("/api/subcontractor-packages", headers=hdr("acct-a"), json={
+            "project_id": PRJ, "subcontractor_id": "bot4-sub", "title": "Нов"})
+        assert r.status_code == code, r.text[:200]
+    run(monkeypatch, sc)
