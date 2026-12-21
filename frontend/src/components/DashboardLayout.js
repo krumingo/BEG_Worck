@@ -44,6 +44,7 @@ import { roleTabsFor } from "@/lib/roleTabs";
 // === RC90 WP-05 IMPORTS END ===
 
 // === RC90 WP-06 IMPORTS BEGIN ===
+import { PackageCheck as RequestsIcon } from "lucide-react";
 // === RC90 WP-06 IMPORTS END ===
 
 // === RC90 WP-08 IMPORTS BEGIN ===
@@ -186,6 +187,7 @@ const NAV_GROUPS = [
   // === RC90 WP-05 NAV END ===
 
   // === RC90 WP-06 NAV BEGIN ===
+  { id: "requests", to: "/requests", icon: RequestsIcon, labelKey: "nav.officeRequests", standalone: true },
   // === RC90 WP-06 NAV END ===
 
   // === RC90 WP-08 NAV BEGIN ===

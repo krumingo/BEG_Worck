@@ -35,10 +35,16 @@ test("every label of the portal tabs exists in Bulgarian (base + parts)", () => 
   expect(get("nav.portalHours")).toBe("Часове");
 });
 
-test.each(["Driver", "Accountant", "Warehousekeeper", "Viewer"])(
+test.each(["Accountant", "Warehousekeeper", "Viewer"])(
   "%s keeps its legacy tabs untouched", (role) => {
     expect(roleTabsFor(role, LEGACY)).toBe(LEGACY);
   });
+
+test("Driver (WP-06, Р192): Днес / Свободни / Курс / Фактури and the profile sheet", () => {
+  const tabs = roleTabsFor("Driver", LEGACY);
+  expect(paths(tabs)).toEqual(["/portal/driver", "/portal/driver/pool", "/portal/trip", "/portal/driver/invoices", "/profile"]);
+  expect(tabs[0].end).toBe(true);
+});
 
 test("no role, unknown role or bad legacy input → legacy / empty", () => {
   expect(roleTabsFor(undefined, LEGACY)).toBe(LEGACY);

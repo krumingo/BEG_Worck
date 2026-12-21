@@ -66,8 +66,8 @@ test("Technician has the same portal tabs", () => {
   expect(hrefs(tabsAs("Technician"))).toEqual(["/portal", "/portal/report", "/portal/projects", "/portal/hours"]);
 });
 
-test("the manager has the portal board; the Driver keeps the old tabs until WP-06", () => {
-  expect(hrefs(tabsAs("Driver"))).toEqual(["/my-day", "/attendance-history"]);
+test("the manager has the portal board; the Driver has the WP-06 portal tabs", () => {
+  expect(hrefs(tabsAs("Driver"))).toEqual(["/portal/driver", "/portal/driver/pool", "/portal/trip", "/portal/driver/invoices"]);
   for (const role of ["Admin", "Owner", "SiteManager"]) {
     expect(hrefs(tabsAs(role, "/"))).toEqual(["/portal", "/portal/projects", "/portal/people", "/portal/check"]);
   }
