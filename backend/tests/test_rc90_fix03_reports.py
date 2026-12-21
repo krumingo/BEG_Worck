@@ -213,3 +213,20 @@ def test_07_site_manager_of_both_objects_moves_the_line(monkeypatch, backend):
         r = await move()
         assert r.status_code == 200 and (await lines(op, id=rid))[0]["project_id"] == P2, r.text
     run(monkeypatch, backend, scenario)
+
+
+# ═══════════════════════════════════════════════ BOT1-08 — ⚡ на собственика
+def test_08_owner_quick_management_yesterday_with_a_reason_is_checked_at_once(monkeypatch, backend):
+    async def scenario(c, op):
+        async def quick(hours, **extra):
+            return await c.post("/api/labor/quick-management", headers=headers("owner"), json=dict({
+                "date": YESTERDAY, "items": [{"project_id": P, "hours": hours}]}, **extra))
+        assert detail(await quick(3))["error_code"] == "LABOR_BACKDATE_REASON_REQUIRED"
+        r = await quick(9, reason="пропуснат вчера")
+        assert detail(r)["error_code"] == "OVER_8_CONFIRM_REQUIRED" and await lines(op) == [], r.text
+        r = await quick(9, reason="пропуснат вчера", over_8_confirmed=True)
+        assert r.status_code == 201, r.text
+        ln = r.json()["lines"][0]
+        assert (ln["status"], ln["date"], ln["backdated"], ln["over_8_confirmed"]) == ("APPROVED", YESTERDAY, True, True)
+        assert await op.audit_events.count_documents({"action": "labor_line.backdated"}) == 1
+    run(monkeypatch, backend, scenario, auto_presence=True)

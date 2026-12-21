@@ -1130,7 +1130,7 @@ def _clean_entry(e: dict) -> dict:
 
 async def file_day_report(actor: dict, date: Optional[str], entries: List[dict], *,
                           over_8_confirmed: bool = False, late_request: bool = False,
-                          reason: Optional[str] = None, submit: bool = True, skip_over_8: bool = False,
+                          reason: Optional[str] = None, submit: bool = True,
                           idempotency_key: Optional[str] = None, entry_mode: str = "rc90_portal",
                           source_channel: str = "api") -> dict:
     """The ONE write of a day report for any role (worker, technician for his people, driver,
@@ -1153,8 +1153,7 @@ async def file_day_report(actor: dict, date: Optional[str], entries: List[dict],
     for pid, ents in by_project.items():
         plans.append((pid, await plan_lines(actor, pid, date, ents, reason=reason, late_request=late_request,
                                             day_checked=True)))
-    await check_day(tenant, org_id, date, [p for _pid, pl in plans for p in pl],
-                    None if skip_over_8 else over_8_confirmed)
+    await check_day(tenant, org_id, date, [p for _pid, pl in plans for p in pl], over_8_confirmed)
     written = []
     for pid, pl in plans:
         written += await write_lines(actor, pl, pid, date, entry_mode=entry_mode,
@@ -1212,15 +1211,16 @@ async def file_quick_management(actor: dict, date: Optional[str], items: List[di
                                 over_8_confirmed: bool = False, late_request: bool = False,
                                 reason: Optional[str] = None, idempotency_key: Optional[str] = None) -> dict:
     """⚡ „Управление" (Р190(1)): the person picks the objects and the hours for each, one send.
-    Technician / any role → normal review, over-8 confirmation. The Owner → saved as checked
-    (approved at once, AuditEvent with the Р190 reason), no over-8 confirmation."""
+    Over 8 h for the day → every role confirms, the Owner too (Р182 / Р190(1), BOT1-08).
+    Technician / any role → normal review. The Owner → saved as checked (approved at once,
+    AuditEvent with the Р190 reason), also for a past day with a reason (В4)."""
     await ensure_system_activities(actor)
     is_owner = actor.get("role") == "Owner"
     entries = [{"worker_id": actor["id"], "worker_name": actor_name(actor), "project_id": it.get("project_id"),
                 "activity": ACTIVITY_MANAGEMENT, "hours": it.get("hours"), "notes": it.get("notes") or "",
                 "source": SOURCE_QUICK_MGMT} for it in (items or [])]
     res = await file_day_report(actor, date, entries, over_8_confirmed=over_8_confirmed, late_request=late_request,
-                                reason=reason, skip_over_8=is_owner, idempotency_key=idempotency_key,
+                                reason=reason, idempotency_key=idempotency_key,
                                 entry_mode="rc90_quick_management")
     if is_owner and not res.get("idempotent_replay"):
         approved = []

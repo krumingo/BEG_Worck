@@ -304,8 +304,10 @@ def test_author_cannot_approve_own_line(monkeypatch, backend):
 def test_r190_owner_quick_management_is_saved_as_checked_with_audit(monkeypatch, backend):
     async def scenario(c, op):
         r = await c.post("/api/labor/quick-management", headers=headers("owner"), json={
-            "items": [{"project_id": P, "hours": 6}, {"project_id": P2, "hours": 5}]})   # 11 h: no confirm
+            "over_8_confirmed": True,                   # 11 h: the Owner confirms too (BOT1-08)
+            "items": [{"project_id": P, "hours": 6}, {"project_id": P2, "hours": 5}]})
         assert r.status_code == 201, r.text
+        assert all(x["over_8_confirmed"] for x in r.json()["lines"])
         assert r.json()["r190_self_approved"] is True
         got = sorted((x["project_id"], x["smr_type"], x["status"], x["source"], x["r190_self_approved"],
                       x["approved_by"]) for x in r.json()["lines"])

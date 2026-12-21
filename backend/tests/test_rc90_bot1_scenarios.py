@@ -190,7 +190,6 @@ def test_s1_technician_old_endpoint_over_8_also_needs_confirmation(monkeypatch, 
     run(monkeypatch, backend, scenario)
 
 
-@pytest.mark.xfail(strict=True, reason="BOT1-08 FLOW-013 Р190(1): ⚡ Управление на Owner над 8 ч се записва като проверен без потвърждение")
 def test_s1_owner_quick_management_over_8_needs_confirmation_too(monkeypatch, backend):
     """Р190(1): бърз отчет ⚡ — „над 8 ч. — потвърждение, Р182“; за Owner няма изключение за часовете."""
     async def scenario(c, op):
