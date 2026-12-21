@@ -102,7 +102,7 @@ describe("ObjectDashboard", () => {
   test("a negative object shows every reason with its sum; closed and advance blocks appear", () => {
     const onOpen = jest.fn();
     const data = dash({ project: { financially_closed: true }, figures: figures({ available: -600, advance_received: 100 }),
-      to_completion: { amount: null }, negative: { is_negative: true, reasons: [
+      to_completion: { amount: null, missing: "no_budget" }, negative: { is_negative: true, reasons: [
         { code: "no_advance", amount: 0, figure: "advance_received" },
         { code: "client_unpaid", amount: 360, figure: "client_awaiting" },
         { code: "materials_prepaid", amount: 600, figure: "materials_waiting_paid" },
@@ -115,7 +115,17 @@ describe("ObjectDashboard", () => {
     expect(onOpen).toHaveBeenCalledWith("client_awaiting");
     expect(screen.getByTestId("financially-closed")).toBeInTheDocument();
     expect(screen.getByTestId("advance-block")).toBeInTheDocument();
-    expect(screen.getByTestId("to-completion")).toHaveTextContent("въведете бюджет");
+    expect(screen.getByTestId("to-completion")).toHaveTextContent("няма бюджет по дейности");
+    expect(screen.getByText("Има труд без акт", { exact: false })).toBeInTheDocument();
+  });
+
+  test("without a budget the labor reason never says „над бюджета“; no offer has its own text", () => {
+    render(<ObjectDashboardView data={dash({ to_completion: { amount: null, missing: "no_contract" },
+      negative: { is_negative: true, reasons: [{ code: "labor_over_client_paid", amount: 80, figure: "labor_unpaid" }] } })}
+    onOpen={() => {}} onOpenActivity={() => {}} t={mockT} />);
+    expect(screen.getByTestId("negative-reasons")).toHaveTextContent("над платеното от клиента");
+    expect(screen.getByTestId("negative-reasons")).not.toHaveTextContent("над бюджета");
+    expect(screen.getByTestId("to-completion")).toHaveTextContent("няма приета оферта");
   });
 
   test("the bar never goes over the whole", () => {
@@ -148,7 +158,7 @@ describe("ObjectsCash", () => {
 describe("AttentionCards", () => {
   test("counts with links; a card that is not this role's work is not drawn", () => {
     const cards = { unreported_days: { count: 1, days: 7, link: "/all-reports", items: [
-      { user_id: "u1", name: "Иван Тестов", date: "2026-12-18", state: "none", link: "/all-reports?worker_id=u1" }] },
+      { user_id: "u1", name: "Иван Тестов", date: "2026-12-18", state: "none", rest_day: true, link: "/all-reports?worker_id=u1" }] },
     reports_to_approve: { count: 2, link: "/all-reports?report_status=SUBMITTED" }, late_reports: null,
     requests_waiting: { count: 0, link: "/procurement" }, deliveries_to_accept: { count: 3, link: "/procurement" },
     receipts_waiting: null, tools_without_place: null };
@@ -158,6 +168,7 @@ describe("AttentionCards", () => {
     expect(screen.queryByTestId("attention-receipts_waiting")).not.toBeInTheDocument();
     fireEvent.click(screen.getByTestId("unreported-toggle"));
     expect(screen.getByTestId("unreported-list")).toHaveTextContent("Иван Тестов");
+    expect(screen.getByTestId("unreported-list")).toHaveTextContent("присъствие в почивен ден");
   });
 });
 

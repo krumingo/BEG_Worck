@@ -14,8 +14,10 @@ applied to the three people reads of ``app/routes/hr.py``; nothing new is invent
   PEOPLE_MONEY_ROLES  Owner / Admin / Accountant see their money too — the existing
                       ``hr.payroll_permission`` list, unchanged (R20, FLOW-010,
                       FLOW-037 §3.4).
-  own record          a caller reading his OWN record keeps today's answer
-                      (FLOW-037 §3.4 forbids other people's pay only).
+  own record          every caller may read his OWN record, but only the money roles above
+                      see pay in it: the field roles (Р182, BOT5-03) and, since fix-04b,
+                      SiteManager / Warehousekeeper / Viewer too ("пари вижда само
+                      управителят"). They keep the position, hours and projects.
 
 Modes: off/shadow decide on the legacy role; in enforce the SiteManager's no-money view
 needs the D9 company action ``finance.employee_dossier.read`` from the Permission
@@ -69,7 +71,8 @@ async def people_view(request, user: Dict[str, Any], *,
 
     ``subject_id``: the employee the route is about (None for the list)."""
     if subject_id is not None and subject_id == user.get("id"):
-        return VIEW_FULL                                  # own record: unchanged
+        # Р182, in every mode: own pay is shown to Owner / Admin / Accountant only
+        return VIEW_FULL if user.get("role") in PEOPLE_MONEY_ROLES else VIEW_NO_MONEY
     role = user.get("role")
     if role in PEOPLE_MONEY_ROLES:
         return VIEW_FULL                                  # unchanged legacy rule
@@ -104,6 +107,12 @@ def employee_row_no_money(row: Dict[str, Any]) -> Dict[str, Any]:
     out["has_profile"] = bool(row.get("has_profile"))
     out["money_hidden"] = True
     return out
+
+
+def employee_no_money(target: Dict[str, Any], profile: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """``GET /employees/{id}`` without money (own record, not a money role)."""
+    return {**pick(target, USER_FIELDS), "profile": pick(profile, PROFILE_FIELDS),
+            "money_hidden": True}
 
 
 def dashboard_no_money(body: Dict[str, Any]) -> Dict[str, Any]:

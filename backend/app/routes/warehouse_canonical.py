@@ -28,7 +28,9 @@ from app.deps.auth import get_current_user
 from app.tenancy.data_access import TenantData
 from app.tenancy.guard import TenantContext
 from app.permissions.deps import require_permission
-from app.services.warehouse_movements.legacy_gate import catalog_legacy_check  # Р28 / PM-01
+from app.services.warehouse_movements.legacy_gate import (  # Р28 / PM-01, BOT2-09
+    catalog_legacy_check, refuse_trip_only_role,
+)
 
 from app.services.warehouse_movements import (
     CanonicalAction,
@@ -244,6 +246,7 @@ async def post_movement(
             # all SERVER-DERIVED by the command service — never
             # accepted from the request body.
         )
+        await refuse_trip_only_role(ctx, inp.action)          # RC90 BOT2-09
         result = await service.execute(
             ctx=ctx,
             tenant_db=tenant._db,            # pylint: disable=protected-access

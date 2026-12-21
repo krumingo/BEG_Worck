@@ -133,7 +133,9 @@ async def extract_invoice_text(tenant: TenantData, media_id: str = None,
     elif media_id:
         media = await tenant.media_files.get(media_id, {"_id": 0, "stored_filename": 1})
         if media:
-            target_path = f"/app/backend/uploads/{media['stored_filename']}"
+            # BOT6-04: the register's own folder (MEDIA_UPLOAD_DIR / the same default)
+            from app.services.media.storage import upload_dir
+            target_path = f"{upload_dir().as_posix()}/{media['stored_filename']}"
 
     if not (target_path and Path(target_path).exists()):
         return {"raw_text": "", "confidence": 0.0, "method": "missing",

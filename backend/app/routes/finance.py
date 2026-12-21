@@ -1169,6 +1169,13 @@ async def update_invoice(invoice_id: str, data: InvoiceUpdate, user: dict = Depe
         from app.services.advance_offset import LINK_FIELDS
         if any(f in update and update[f] != current.get(f) for f in LINK_FIELDS):
             await _refuse_if_offset(tenant, invoice_id, session=session)
+        # BOT4-17 (FLOW-004): the VAT rate changes the sums of an invoice made from an act
+        if "vat_percent" in update:
+            from app.services.act_invoice import linked_act, refuse_if_from_act
+            if update["vat_percent"] != current.get("vat_percent"):
+                await refuse_if_from_act(tenant, current, session=session)
+            elif await linked_act(tenant, current, session=session):
+                update.pop("vat_percent")      # unchanged: the act's own sums are not recomputed
         # Keep a snapshot (version copy) before editing an already-issued document
         if current.get("status") != "Draft":
             prior = {k: v for k, v in current.items() if k != "_id"}
@@ -1265,6 +1272,13 @@ async def update_invoice_lines(invoice_id: str, data: InvoiceLinesUpdate, user: 
                                       forbidden=("Cancelled", "Paid"), code=STATUS_CHANGED)
         if current is None:
             raise HTTPException(status_code=404, detail="Invoice not found")
+        # BOT4-17 (FLOW-004): the lines of an invoice made from an act are the act's lines;
+        # a re-save of the same rows writes nothing, anything else → 409
+        from app.services.act_invoice import linked_act, refuse_if_from_act, same_lines
+        if await linked_act(tenant, current, session=session):
+            if inv_disc or not same_lines(lines, current.get("lines")):
+                await refuse_if_from_act(tenant, current, session=session)
+            return
         from app.services.invoice_discount import INVOICE_DERIVED_FIELDS, INVOICE_INPUT_FIELDS
         base = {k: v for k, v in current.items() if k != "_id" and k not in INVOICE_INPUT_FIELDS
                 and k not in INVOICE_DERIVED_FIELDS}
@@ -1421,7 +1435,15 @@ async def cancel_invoice(invoice_id: str, user: dict = Depends(require_m5)):
             "status": "Cancelled",
             "updated_at": now,
         }}, session=session)
+        # BOT4-17 (FLOW-004): the act of a cancelled invoice is not invoiced any more
+        from app.services.act_invoice import release_act
+        released["act_id"] = await release_act(tenant, user, invoice, "cancelled", session=session)
+    released: dict = {"act_id": None}
     await run_transaction(tenant, _body)
+    if released["act_id"]:
+        await _audit(user, "client_act.invoice_released", "client_act", released["act_id"],
+                     "invoice cancelled", {"before": {"invoice_id": invoice_id},
+                                           "after": {"invoice_id": None}}, None)
     
     await log_audit(user["org_id"], user["id"], user["email"], "invoice_cancelled", "invoice", invoice_id,
                     {"invoice_no": invoice["invoice_no"]})
@@ -1446,9 +1468,21 @@ async def delete_invoice(invoice_id: str, user: dict = Depends(require_m5)):
         raise HTTPException(status_code=409, detail="Invoice has payment allocations — cancel it instead")
     
     # FG-140: only while still Draft (CAS) — a concurrent send wins → 409.
-    res = await tenant.invoices.delete_one({"id": invoice_id, "status": "Draft"})
-    if res.deleted_count == 0:
-        raise status_conflict(NOT_DRAFT, invoice_id, (await tenant.invoices.get(invoice_id) or {}).get("status"))
+    # BOT4-17 (FLOW-004): the act of a deleted draft is released in the same transaction.
+    from app.services.act_invoice import release_act
+    released: dict = {"act_id": None}
+
+    async def _body(session):
+        res = await tenant.invoices.delete_one({"id": invoice_id, "status": "Draft"}, session=session)
+        if res.deleted_count == 0:
+            raise status_conflict(NOT_DRAFT, invoice_id, (await tenant.invoices.get(
+                invoice_id, session=session) or {}).get("status"))
+        released["act_id"] = await release_act(tenant, user, invoice, "deleted", session=session)
+    await run_transaction(tenant, _body)
+    if released["act_id"]:
+        await _audit(user, "client_act.invoice_released", "client_act", released["act_id"],
+                     "draft invoice deleted", {"before": {"invoice_id": invoice_id},
+                                               "after": {"invoice_id": None}}, None)
     # FIX-AUD-02 (CLAUDE.md §14): canonical AuditEvent after the write
     await _audit(user, "finance.invoice.deleted", "finance.invoice", invoice_id,
                  "unused draft invoice removed", {"before": {

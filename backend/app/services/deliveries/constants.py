@@ -55,6 +55,7 @@ CLAIM_DECISIONS = (CLAIM_RETURN, CLAIM_SCRAP)
 TRIP_LOADING = "loading"
 TRIP_ON_ROAD = "on_road"
 TRIP_DONE = "done"
+TRIP_CANCELLED = "cancelled"   # every line was given back before the departure
 TRIP_KIND = "trip"
 
 NEEDED_WHEN = ("today", "tomorrow", "this_week")

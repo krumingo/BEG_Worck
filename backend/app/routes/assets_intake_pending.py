@@ -12,7 +12,7 @@ RC90 WP-11: инструмент или машина, купени на бон, 
 две бройки (SKLAD-14). Човек отговаря за вещта чак след своето „Прието“ — одобрението му я
 предава, не му я записва (FLOW-011).
 """
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Body, Depends, HTTPException
 from typing import Optional, List
 from pydantic import BaseModel
 from datetime import datetime, timedelta, timezone
@@ -307,13 +307,21 @@ async def intake_locations(type: str, user: dict = Depends(get_current_user)):
 
 
 @router.post("/assets/intake/{intake_id}/reject")
-async def reject_intake(intake_id: str, user: dict = Depends(require_admin)):
+async def reject_intake(intake_id: str, data: Optional[dict] = Body(default=None),
+                        user: dict = Depends(require_admin)):
+    """RC90 WP-14 (FLOW-034 §Отказ): a refusal always carries its reason (422 without one)."""
     tenant = _tenant(user)
     org = user["org_id"]
-    res = await tenant.asset_intake_pending.update_one(
-        {"id": intake_id, "org_id": org, "status": "pending"},
-        {"$set": {"status": "rejected", "reviewed_by": user["id"], "reviewed_at": _now()}},
-    )
+    waiting = {"id": intake_id, "org_id": org, "status": "pending"}
+    if not await tenant.asset_intake_pending.find_one(waiting, {"_id": 0, "id": 1}):
+        raise HTTPException(status_code=404, detail="Not found")
+    reason = (data or {}).get("reason")
+    reason = reason.strip()[:500] if isinstance(reason, str) else ""
+    if not reason:
+        raise HTTPException(status_code=422, detail={
+            "error_code": "REASON_REQUIRED", "message": "Напишете причина за отказа"})
+    res = await tenant.asset_intake_pending.update_one(waiting, {"$set": {
+        "status": "rejected", "reject_reason": reason, "reviewed_by": user["id"], "reviewed_at": _now()}})
     if res.matched_count != 1:
         raise HTTPException(status_code=404, detail="Not found")
     return {"ok": True}

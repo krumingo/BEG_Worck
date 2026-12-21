@@ -2,7 +2,7 @@
 Pydantic models - Overhead (M9).
 """
 from pydantic import BaseModel
-from typing import Optional
+from typing import Any, Optional
 
 OVERHEAD_FREQUENCIES = ["OneTime", "Monthly", "Weekly"]
 OVERHEAD_ALLOCATION_TYPES = ["CompanyWide", "PerPerson", "PerAssetAmortized"]
@@ -19,7 +19,8 @@ class OverheadCategoryUpdate(BaseModel):
 class OverheadCostCreate(BaseModel):
     category_id: str
     name: str
-    amount: float
+    # BOT3-05: Any — checked by services/expense_amount (422 in Bulgarian, no silent coercion)
+    amount: Any = None
     currency: str = "EUR"
     vat_percent: float = 20.0
     date_incurred: str
@@ -30,7 +31,7 @@ class OverheadCostCreate(BaseModel):
 class OverheadCostUpdate(BaseModel):
     category_id: Optional[str] = None
     name: Optional[str] = None
-    amount: Optional[float] = None
+    amount: Any = None                                 # BOT3-05: as in OverheadCostCreate
     currency: Optional[str] = None
     vat_percent: Optional[float] = None
     date_incurred: Optional[str] = None

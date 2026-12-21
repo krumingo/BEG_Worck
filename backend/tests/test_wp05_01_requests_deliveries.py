@@ -67,6 +67,8 @@ async def seed(op):
     await op.users.insert_one({"id": "admin-o", "org_id": OTHER, "role": "Admin",
                                "is_active": True, "email": "ao@wp05.example",
                                "first_name": "A", "last_name": "O"})
+    await op.media_files.insert_many([{"id": f, "org_id": ORG, "url": "/media/" + f}
+                                      for f in ("ph-1", "file-inv-1")])
     await op.projects.insert_many([
         {"id": P1, "org_id": ORG, "name": "Обект Едно", "code": "W-1", "status": "Active"},
         {"id": P2, "org_id": ORG, "name": "Обект Две", "code": "W-2", "status": "Active"}])

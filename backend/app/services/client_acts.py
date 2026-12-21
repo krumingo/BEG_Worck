@@ -67,6 +67,7 @@ from app.audit.idempotency import IDEMPOTENCY_DUPLICATE, IDEMPOTENCY_STARTED, re
 from app.permissions.workflow import RecoverableWrite
 from app.services.auth_tx import TransactionsUnavailable, run_in_transaction
 from app.tenancy.data_access import TenantData
+from app.services.project_guards import refuse_if_closed
 
 TOTALS = "client_act_line_totals"
 COUNTER_TYPE = "client_act_number"
@@ -827,6 +828,7 @@ async def create_act(database, *, user: Dict[str, Any], project_id: str,
             return await act_view(tenant, done)
 
     async def body(session):
+        await refuse_if_closed(tenant, project_id, "актове", session)               # BOT4-09
         resolved = await resolve_offer_lines(tenant, project_id,
                                              [ln["offer_line_id"] for ln in raw_lines], session)
         check_against_offer(raw_lines, resolved)
@@ -976,6 +978,7 @@ async def confirm_act(database, *, user: Dict[str, Any], act_id: str, key: Keyed
             return await act_view(tenant, act, session=session)      # resumed, already done
         if act.get("status") != DRAFT:
             raise _err(400, "ACT_NOT_DRAFT", "Само чернова може да се потвърди")
+        await refuse_if_closed(tenant, act["project_id"], "приети актове", session)  # BOT4-09
         lines = act.get("lines") or []
         if not lines:
             raise _err(400, "ACT_NO_LINES", "Актът няма редове")
@@ -1262,6 +1265,13 @@ async def invoice_act(database, *, user: Dict[str, Any], act_id: str, key: Keyed
             notes += "; аванс за приспадане %.2f (през „Приспадни аванс“)" % layers["advance_offset"]
         if layers["retention"]:
             notes += "; задържане %.2f до %s" % (layers["retention"], act.get("retention_due_date") or "—")
+        if layers["other_deductions"]:
+            # BOT4-16 (FLOW-004 §Аванси): the other deductions travel with the invoice too
+            notes += "; други удръжки %.2f" % layers["other_deductions"]
+            if layers["other_deductions_note"]:
+                notes += " (%s)" % layers["other_deductions_note"]
+        if layers["advance_offset"] or layers["retention"] or layers["other_deductions"]:
+            notes += "; нето за плащане без ДДС %.2f" % layers["net"]
         invoice = {
             "id": invoice_id, "org_id": user["org_id"], "direction": "Issued", "kind": "Invoice",
             "invoice_no": number, "status": "Draft", "project_id": act["project_id"],
@@ -1358,6 +1368,7 @@ async def reverse_act(database, *, user: Dict[str, Any], act_id: str, key: Keyed
                 if offer.get("id"):
                     touched[olid] = ol
         number = await next_act_number(tenant, session)
+        layers = act_layers(act)
         reversal = {
             "_id": rev_id, "id": rev_id, "org_id": user["org_id"],
             "project_id": act["project_id"], "source_offer_id": act.get("source_offer_id"),
@@ -1373,6 +1384,14 @@ async def reverse_act(database, *, user: Dict[str, Any], act_id: str, key: Keyed
             "status": ACCEPTED, "kind": KIND_REVERSAL, "reversal_of_act_id": act_id,
             "reversal_reason": reason, "revision": 1, "created_at": now, "updated_at": now,
             "created_by": user["id"], "accepted_at": now, "accepted_by": user["id"],
+            # BOT4-15 (FLOW-004): the layers are reversed with the act — act + сторно = 0 on
+            # every layer, not only on the gross
+            "retention_percent": layers["retention_percent"],
+            "retention_amount": 0.0 - layers["retention"],
+            "retention_due_date": layers["retention_due_date"],
+            "advance_offset_amount": 0.0 - layers["advance_offset"],
+            "other_deductions": 0.0 - layers["other_deductions"],
+            "other_deductions_note": layers["other_deductions_note"],
         }
         await tenant.client_acts.insert_one(dict(reversal), session=session)
         res = await tenant.client_acts.find_one_and_update(

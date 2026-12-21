@@ -38,6 +38,13 @@
       "approve": "Approve",
       "reject": "Reject",
       "error": "Saving failed"
+    },
+    "item": {
+      "search": "Search by word",
+      "change": "Change",
+      "none": "No such article in the nomenclature — try another word",
+      "more": "There are more — type more words",
+      "failed": "The articles did not load — try again"
     }
   }
 }

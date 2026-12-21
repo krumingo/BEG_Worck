@@ -89,7 +89,6 @@ def test_there_is_a_screen_where_the_owner_puts_the_ai_key_and_model():
     assert hits, "no frontend file calls /ai/settings"
 
 
-@pytest.mark.xfail(strict=True, reason="BOT6-06")
 def test_there_is_a_button_that_asks_ai_to_read_a_receipt():
     """WP-09 «read_receipt(file_id)» + WP-08 «📷 Снимай фактура»: some screen must call
     /ai/receipts/{id}/read (or read-file) — otherwise the reading is never started by a person

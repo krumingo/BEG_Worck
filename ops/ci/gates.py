@@ -58,9 +58,11 @@ TASKS = [
     # === RC90 WP-01 END ===
 
     # === RC90 WP-03 BEGIN ===
+    r"^test_rc90_fix[0-9]+[a-z]?_",                         # RC90 fix-NN suites (fix-03/03b: no _NN_ id)
     # === RC90 WP-03 END ===
 
     # === RC90 WP-04 BEGIN ===
+    r"^test_rc90_bot[0-9]+_",                               # RC90 bots (BOT-5: no _NN_ id)
     # === RC90 WP-04 END ===
 
     # === RC90 WP-05 BEGIN ===

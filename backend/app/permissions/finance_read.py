@@ -368,6 +368,12 @@ FINANCE_READS: List[FinanceRead] = [
        "finance.project_financial_close_check.read", R20_2, CANON_PROJECT),
     # FLOW-007 „Промени по обекта“: who pays / status for everyone, prices for finance only
     _E("GET", "/api/projects/{project_id}/changes", MONEY_VALUES_READ, R20_5M, CANON_D1),
+    # the approval of a change keeps its price (BOT4-32)
+    _E("PATCH", "/api/extra-works/{draft_id}/change", MONEY_VALUES_READ, R20_5M, CANON_D1),
+    # BOT5-01 (Р182): the project record carries the planned budget
+    _E("GET", "/api/projects", MONEY_VALUES_READ, R20_5M, CANON_PROJECT),
+    _E("GET", "/api/projects/{project_id}", MONEY_VALUES_READ, R20_5M, CANON_PROJECT),
+    _E("PUT", "/api/projects/{project_id}", MONEY_VALUES_READ, R20_5M, CANON_PROJECT),
     # === RC90 WP-12 FINANCE_READS END ===
 
     # === RC90 WP-13 FINANCE_READS BEGIN ===
@@ -387,6 +393,9 @@ FINANCE_READS: List[FinanceRead] = [
     # === RC90 WP-13 FINANCE_READS END ===
 
     # === RC90 WP-14 FINANCE_READS BEGIN ===
+    # FLOW-034: one inbox over the approval queues; the finance rows and every amount only for
+    # the finance roles, a SiteManager gets quantities / hours of his own projects
+    _E("GET", "/api/approvals", MONEY_VALUES_READ, R20_5, CANON_D1),
     # === RC90 WP-14 FINANCE_READS END ===
 
     # === RC90 WP-15 FINANCE_READS BEGIN ===
@@ -458,6 +467,8 @@ NOT_MONEY: Dict[tuple, str] = {
     # === RC90 WP-13 NOT_MONEY END ===
 
     # === RC90 WP-14 NOT_MONEY BEGIN ===
+    ("GET", "/api/approvals/count"): "RC90 WP-14 (FLOW-034): two COUNTS for the menu badge, "
+                                     "no amount (app/routes/approvals_inbox.py)",
     # === RC90 WP-14 NOT_MONEY END ===
 
     # === RC90 WP-15 NOT_MONEY BEGIN ===

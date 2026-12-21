@@ -6,12 +6,13 @@ same Idempotency-Key may be repeated.
 """
 from __future__ import annotations
 
+import re
 import uuid
 from typing import Any, Dict, List, Optional
 
 from app.services.deliveries import warehouse_bridge
 from app.services.deliveries.common import (
-    KeyedOp, audit, err, now_iso, num, r4, user_name,
+    KeyedOp, audit, check_files, err, now_iso, num, r4, user_name,
 )
 from app.services.deliveries.constants import (
     ACCEPTOR_ROLES, APPROVED, ARRIVED, CANCELLED, CLAIM_DECISIONS, CLOSED, CREATOR_ROLES,
@@ -85,7 +86,12 @@ async def get_request(tenant, req_id: str) -> Dict[str, Any]:
     return req
 
 
-async def save(tenant, req: Dict[str, Any], set_fields: Dict[str, Any]) -> Dict[str, Any]:
+def tx(session) -> Dict[str, Any]:
+    return {} if session is None else {"session": session}
+
+
+async def save(tenant, req: Dict[str, Any], set_fields: Dict[str, Any],
+               session=None) -> Dict[str, Any]:
     """Compare-and-set on ``revision``; recomputes the status."""
     rev = req.get("revision") or 0
     new = dict(req, **set_fields)
@@ -96,7 +102,8 @@ async def save(tenant, req: Dict[str, Any], set_fields: Dict[str, Any]) -> Dict[
         upd["status_changed_at"] = now
     flt = {"id": req["id"], "revision": rev} if rev else {
         "id": req["id"], "revision": {"$exists": False}}
-    res = await tenant.material_requests.update_one(flt, {"$set": upd, "$inc": {"revision": 1}})
+    res = await tenant.material_requests.update_one(
+        flt, {"$set": upd, "$inc": {"revision": 1}}, **tx(session))
     if getattr(res, "matched_count", 1) != 1:
         raise err(409, "REQUEST_CHANGED",
                   "Заявката беше променена междувременно — опитайте отново")
@@ -134,11 +141,47 @@ async def item_of(tenant, item_id: str) -> Optional[Dict[str, Any]]:
     """A confirmed Master item of the tenant (FLOW-032; canonical strict identity)."""
     return await tenant._db["md_item"].find_one(                      # noqa: SLF001
         {"tenant_id": tenant.org_id, "id": item_id},
-        {"_id": 0, "id": 1, "name": 1, "name_bg": 1, "canonical_unit": 1, "unit": 1})
+        ITEM_FIELDS)
+
+
+ITEM_FIELDS = {"_id": 0, "id": 1, "display_name": 1, "name": 1, "name_bg": 1,
+               "canonical_unit": 1, "unit": 1}
+ITEM_SCAN = 2000                       # rows ranked in memory for one search
 
 
 def _item_name(item: Dict[str, Any]) -> str:
-    return item.get("name_bg") or item.get("name") or item["id"]
+    """``display_name`` is the Master Data field (FLOW-032); the others are older rows."""
+    return item.get("display_name") or item.get("name_bg") or item.get("name") or item["id"]
+
+
+async def search_items(tenant, user: Dict[str, Any], q: str = "", limit: int = 20) -> Dict:
+    """The confirmed articles of the nomenclature, for the choice at approval (Р186,
+    FLOW-032): only the roles that approve. ``q`` is the free text of the field line —
+    an article is found by any of its words, the ones sharing more words come first.
+    Merged / archived articles are not offered."""
+    require_decider(user)
+    from app.master_data.normalize import normalize_name
+    wanted = normalize_name(q)
+    words = [w for w in re.split(r"[^0-9a-zа-я]+", wanted) if len(w) > 1]
+    if wanted and not words:
+        return {"items": [], "more": False}
+    any_word = [{f: {"$regex": re.escape(w), "$options": "i"}} for w in words
+                for f in ("display_name", "name_bg", "name", "aliases.value")]
+    rows = await tenant._db["md_item"].find(                          # noqa: SLF001
+        {"tenant_id": tenant.org_id, "status": {"$in": [None, "active"]},
+         "$or": any_word or [{}]}, dict(ITEM_FIELDS, aliases=1)).to_list(ITEM_SCAN)
+
+    def rank(row):
+        name = normalize_name(_item_name(row))
+        text = " ".join([name] + [normalize_name(a.get("value")) for a in
+                                  row.get("aliases") or [] if isinstance(a, dict)])
+        return (name != wanted, -sum(1 for w in words if w in text), name)
+    rows.sort(key=rank)
+    limit = max(1, min(int(limit), 50))
+    return {"items": [{"id": r["id"], "name": _item_name(r),
+                       "unit": r.get("canonical_unit") or r.get("unit") or "",
+                       "exact": bool(wanted) and normalize_name(_item_name(r)) == wanted}
+                      for r in rows[:limit]], "more": len(rows) > limit}
 
 
 async def build_lines(tenant, raw_lines: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -449,6 +492,10 @@ async def decide_rest(tenant, user, req_id: str, line_id: str, data: Dict[str, A
                     assigned_driver_id=None, delivery_id=None, qty_loaded=None,
                     load_status=None, qty_bad=0, load_file_ids=[], dispatch_movement_id=None,
                     from_rest=True)
+        if req.get("delivery_mode") == MODE_TECH_SELF:
+            # no driver sees this request: the technician brings the rest too, so it goes
+            # straight to acceptance, as at the approval (BOT2-02, Р186)
+            line.update(stage=ARRIVED, qty_loaded=line["qty_open"], load_status="ok")
     req = await save(tenant, req, {"lines": replace_line(req, line)})
     await audit(tenant, user=user, action="material_request.rest_decided", entity_type=ENTITY,
                 entity_id=req_id, project_id=req["project_id"], op=op,
@@ -501,27 +548,23 @@ async def require_acceptor(tenant, user, project_id: str,
     await require_member(tenant, user, project_id)
 
 
-async def accept_lines(tenant, user, req: Dict[str, Any], items: List[Dict[str, Any]], *,
-                       op: KeyedOp, delivery_id: Optional[str], note: Optional[str],
-                       file_ids: Optional[List[str]], request=None,
-                       endpoint: str) -> Dict[str, Any]:
-    """Count on the site. For each line: the canonical acceptance movement, then
-    ``qty_fulfilled`` += counted (the ONLY writer of it, Р180); a shortfall becomes
-    a rest for the owner. One acceptance per line and leg (a retry is a no-op)."""
+def check_acceptance(req: Dict[str, Any], items: List[Dict[str, Any]],
+                     delivery_id: Optional[str]) -> Dict[str, float]:
+    """Every refusal of an acceptance, BEFORE anything is written (BOT2-04). Returns
+    ``{line_id: counted}`` for the lines whose current leg is not accepted yet (a
+    retry of an accepted leg is a no-op)."""
     if not items:
         raise err(422, "LINES_REQUIRED", "Няма редове за приемане")
-    lines = {ln["id"]: dict(ln) for ln in req.get("lines") or []}
-    done_txt = []
-    short_txt = []
+    counted: Dict[str, float] = {}
+    lines = {ln["id"]: ln for ln in req.get("lines") or []}
     for it in items:
         lid = it.get("line_id")
         line = lines.get(lid)
         if not line:
             raise err(404, "LINE_NOT_FOUND", "Редът не е намерен", line_id=lid)
         leg = line.get("leg") or 1
-        prior = next((a for a in line.get("acceptances") or [] if a.get("leg") == leg), None)
-        if prior:
-            continue                                     # this leg is already accepted
+        if lid in counted or any(a.get("leg") == leg for a in line.get("acceptances") or []):
+            continue
         if line.get("stage") != ARRIVED:
             raise err(409, "LINE_NOT_UNLOADED", "Артикулът още не е разтоварен на обекта",
                       line_id=lid)
@@ -532,18 +575,36 @@ async def accept_lines(tenant, user, req: Dict[str, Any], items: List[Dict[str, 
         if qty > loaded + EPS:
             raise err(422, "QTY_EXCEEDS_LOADED", "Приетото е повече от натовареното",
                       line_id=lid, loaded=loaded)
+        counted[lid] = qty
+    return counted
+
+
+async def write_acceptance(tenant, user, req: Dict[str, Any], counted: Dict[str, float], *,
+                           run, session, delivery_id: Optional[str], note: Optional[str],
+                           file_ids: Optional[List[str]]) -> Dict[str, Any]:
+    """Count on the site, inside ``warehouse_bridge.atomic``. For each line: the canonical
+    acceptance movement, then ``qty_fulfilled`` += counted (the ONLY writer of it,
+    Р180); a shortfall becomes a rest for the owner. One acceptance per line and leg.
+    Returns ``{"request", "movements", "short"}``; ``req`` itself is not changed."""
+    lines = {ln["id"]: dict(ln) for ln in req.get("lines") or []}
+    movements, short = [], []
+    for lid, qty in counted.items():
+        line = lines[lid]
+        leg = line.get("leg") or 1
+        loaded = r4(line.get("qty_loaded") or 0)
         movement = None
         if qty > EPS:
             if (line.get("source") or req.get("source") or {}).get("type") == SOURCE_WAREHOUSE \
                     and not line.get("dispatch_movement_id"):
-                # the technician took it from the warehouse himself: the dispatch first
+                # the technician took it from the warehouse himself: the dispatch first, and
+                # only what he brought — nobody loaded the rest, it never left the warehouse
                 line["dispatch_movement_id"] = await warehouse_bridge.dispatch(
-                    tenant, request_doc=req, line=line, qty=loaded, actor_id=user["id"],
-                    delivery_id=delivery_id or req["id"], leg=leg, request=request)
+                    tenant, run, request_doc=req, line=line, qty=qty, actor_id=user["id"],
+                    delivery_id=delivery_id or req["id"], leg=leg)
             movement = await warehouse_bridge.accept(
-                tenant, request_doc=req, line=line, qty=qty, actor_id=user["id"],
-                delivery_id=delivery_id, leg=leg, request=request, file_ids=file_ids,
-                note=note)
+                tenant, run, request_doc=req, line=line, qty=qty, actor_id=user["id"],
+                delivery_id=delivery_id, leg=leg, file_ids=file_ids, note=note)
+            movements.append(movement)
         acc = {"leg": leg, "delivery_id": delivery_id, "qty": qty,
                "movement_id": movement and movement["movement_id"],
                "movement_action": movement and movement["action"],
@@ -561,19 +622,47 @@ async def accept_lines(tenant, user, req: Dict[str, Any], items: List[Dict[str, 
             else:
                 line["rest"] = {"qty": shortfall, "reason": reason, "decision": None,
                                 "leg": leg, "at": now_iso()}
-            short_txt.append("%s: липсват %s %s" % (line["material_name"], shortfall,
-                                                     line["unit"]))
+            short.append("%s: липсват %s %s" % (line["material_name"], shortfall, line["unit"]))
         line["stage"] = REST if open_rest(line) else (
             RECV if line["qty_fulfilled"] + EPS >= line["qty_requested"] else CLOSED)
-        done_txt.append("%s %s %s" % (line["material_name"], qty, line["unit"]))
-        lines[lid] = line
     new_lines = [lines[ln["id"]] for ln in req.get("lines") or []]
-    req = await save(tenant, req, {"lines": new_lines})
-    if done_txt:
-        await audit(tenant, user=user, action="material_request.accepted", entity_type=ENTITY,
-                    entity_id=req["id"], project_id=req["project_id"], op=op,
-                    endpoint=endpoint, file_ids=file_ids, correlation_id=delivery_id,
-                    diff={"delivery_id": delivery_id, "items": items, "note": note},
-                    text="Приета на обекта от %s: %s" % (
-                        user_name(user), "; ".join(short_txt) if short_txt else "всичко"))
-    return req
+    return {"request": await save(tenant, req, {"lines": new_lines}, session),
+            "movements": movements, "short": short}
+
+
+async def after_acceptance(tenant, user, done: Dict[str, Any], items, *, op: KeyedOp,
+                           delivery_id: Optional[str], note: Optional[str],
+                           file_ids: Optional[List[str]], endpoint: str) -> None:
+    """The history line and the office signal — after the commit."""
+    req = done["request"]
+    await audit(tenant, user=user, action="material_request.accepted", entity_type=ENTITY,
+                entity_id=req["id"], project_id=req["project_id"], op=op,
+                endpoint=endpoint, file_ids=file_ids, correlation_id=delivery_id,
+                diff={"delivery_id": delivery_id, "items": items, "note": note},
+                text="Приета на обекта от %s: %s" % (
+                    user_name(user), "; ".join(done["short"]) if done["short"] else "всичко"))
+    await warehouse_bridge.signal_receipts(tenant, done["movements"])
+
+
+async def accept_self(tenant, user, req_id: str, data: Dict[str, Any], op: KeyedOp,
+                      request=None) -> Dict[str, Any]:
+    """Р180 — acceptance of what the technician brought himself (no trip)."""
+    req = await get_request(tenant, req_id)
+    await require_acceptor(tenant, user, req["project_id"])
+    if req.get("delivery_mode") != MODE_TECH_SELF:
+        raise err(409, "ACCEPT_ON_TRIP", "Доставката с курс се приема от курса")
+    items = data.get("lines") or []
+    note = (data.get("note") or "").strip() or None
+    file_ids = [f for f in data.get("file_ids") or [] if isinstance(f, str) and f]
+    await check_files(tenant, file_ids)
+    counted = check_acceptance(req, items, None)
+    if not counted:
+        return present(req)                              # a retry: already accepted
+
+    async def body(run, session):
+        return await write_acceptance(tenant, user, req, counted, run=run, session=session,
+                                      delivery_id=None, note=note, file_ids=file_ids)
+    done = await warehouse_bridge.atomic(tenant, [req], user["id"], body, request)
+    await after_acceptance(tenant, user, done, items, op=op, delivery_id=None, note=note,
+                           file_ids=file_ids, endpoint="POST /material-requests/{id}/accept")
+    return present(done["request"])

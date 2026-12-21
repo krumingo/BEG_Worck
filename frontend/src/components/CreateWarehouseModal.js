@@ -76,7 +76,8 @@ export default function CreateWarehouseModal({
     try {
       const [projectsRes, personsRes] = await Promise.all([
         API.get("/projects"),
-        API.get("/persons"),
+        // BOT4-13: the register of persons is closed for some roles — the projects still load
+        API.get("/persons").catch(() => ({ data: [] })),
       ]);
       setProjects(projectsRes.data || []);
       setPersons(personsRes.data || []);

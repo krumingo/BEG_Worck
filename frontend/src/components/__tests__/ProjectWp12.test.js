@@ -19,7 +19,7 @@ jest.mock("@/lib/api", () => ({ __esModule: true,
 
 /* eslint-disable import/first */
 import { SiteCardView } from "@/components/ProjectSiteCard";
-import ProjectLifecycleBar, { pauseFormMissing, statusLabel, RESUME_CHECKS } from "@/components/ProjectLifecycleBar";
+import ProjectLifecycleBar, { CloseCheckList, pauseFormMissing, statusLabel, RESUME_CHECKS } from "@/components/ProjectLifecycleBar";
 import { ChangesTable } from "@/components/ProjectChangesPanel";
 import { siteFormFrom, sitePayload } from "@/components/ProjectInfoPanel";
 import { actLayerPayload, clientActActions } from "@/pages/ProjectOperationsPage";
@@ -124,6 +124,20 @@ describe("FLOW-004 acts", () => {
   });
 });
 
+describe("BOT4-06 retention without a due date", () => {
+  test("the close asks for the date of exactly that act", () => {
+    const item = { act_type: "client_act", act_id: "a1", number: "A-1", amount: 50 };
+    const check = { can_close: false, tracked: [], not_checked: [], blockers: [
+      { kind: "retention_no_date", label: "Задържания без падеж", count: 1, amount: 50, items: [item] }] };
+    const onSetDate = jest.fn();
+    render(<CloseCheckList check={check} t={t} onSetDate={onSetDate} />);
+    expect(screen.getByTestId("retention-save-a1")).toBeDisabled();
+    fireEvent.change(screen.getByTestId("retention-date-a1"), { target: { value: "2027-12-31" } });
+    fireEvent.click(screen.getByTestId("retention-save-a1"));
+    expect(onSetDate).toHaveBeenCalledWith(item, "2027-12-31");
+  });
+});
+
 describe("FLOW-007 changes", () => {
   const data = { payers: ["client", "beg", "tbd"], unassigned_payer: 1, items: [
     { id: "d1", title: "Нова стена", qty: 2, unit: "m2", payer: "tbd", change_status: "no_price" },
@@ -148,5 +162,13 @@ describe("FLOW-007 changes", () => {
     render(<ChangesTable data={data} t={t} mayEdit onPatch={onPatch} />);
     fireEvent.click(screen.getByTestId("change-authorize-d1"));
     expect(onPatch).toHaveBeenCalledWith(data.items[0], { decision: "authorized" });
+  });
+
+  // BOT4-32: the accepted additional offer is the written approval, so only the ✓ is offered
+  test("a change approved by the client can be authorised but not rejected", () => {
+    const row = { ...data.items[1], id: "d3", change_status: "approved" };
+    render(<ChangesTable data={{ ...data, items: [row] }} t={t} mayEdit onPatch={jest.fn()} />);
+    expect(screen.getByTestId("change-authorize-d3")).toBeInTheDocument();
+    expect(screen.queryByTestId("change-reject-d3")).not.toBeInTheDocument();
   });
 });

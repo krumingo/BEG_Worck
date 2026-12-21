@@ -29,6 +29,7 @@ jest.mock("@/contexts/ProjectContext", () => ({
 }));
 jest.mock("react-i18next", () => ({ __esModule: true, useTranslation: () => ({ t: (key) => key }) }));
 jest.mock("@/components/NotificationBell", () => ({ __esModule: true, default: () => null }));
+jest.mock("@/components/approvals/ApprovalsNavIcon", () => ({ __esModule: true, default: () => null }));
 jest.mock("@/components/LanguageSwitcher", () => ({ __esModule: true, default: () => null }));
 jest.mock("@/components/ChangePasswordModal", () => ({ __esModule: true, default: () => null }));
 jest.mock("@/hooks/useAssetIntakeRoles", () => ({ __esModule: true, default: () => mockIntake }));

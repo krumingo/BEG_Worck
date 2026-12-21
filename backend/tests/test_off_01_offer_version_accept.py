@@ -242,7 +242,11 @@ async def new_version(c, oid, who="admin-a", key=None):
     return await c.post("/api/offers/%s/new-version" % oid, headers=hdr(who, key))
 
 
-async def accept(c, oid, who="admin-a", key=None, body=None):
+# BOT4-20 (FLOW-003): an internal acceptance needs its written carrier. ``body=None`` = the bare button.
+SIGNED = {"approval_method": "signed_pdf", "evidence_file_id": "file-123"}
+
+
+async def accept(c, oid, who="admin-a", key=None, body=SIGNED):
     return await c.post("/api/offers/%s/accept" % oid, headers=hdr(who, key), json=body)
 
 
@@ -403,10 +407,20 @@ def test_04_current_version_is_accepted_with_exact_version_evidence(monkeypatch,
         r5 = await accept(c, "o3", body={"approval_method": "verbal"})
         assert r5.status_code == 422, r5.text
         assert (await get(op, "o3"))["status"] == "Sent"
-        # no body: still accepted (the internal button), the method is recorded as such
-        r6 = await accept(c, "o3")
-        assert r6.status_code == 200, r6.text
-        assert (await get(op, "o3"))["approval"]["method"] == "internal_unspecified"
+        # BOT4-20: no carrier (the bare button or the method named outright) → 422, nothing written
+        before = await snap(op)
+        for bare in (None, {}, {"approval_method": "internal_unspecified"},
+                     {"approval_method": "internal_unspecified", "evidence_file_id": "file-123"},
+                     {"note": "потвърди по телефона"}):
+            r6 = await accept(c, "o3", body=bare)
+            assert r6.status_code == 422 and code(r6) == "APPROVAL_CARRIER_REQUIRED", (bare, r6.text)
+        after = await snap(op)
+        for coll in ("offers", "audit_events", "audit_logs"):
+            assert after[coll] == before[coll], coll
+        # the refused key is free: with the signed file the same offer is accepted
+        r7 = await accept(c, "o3")
+        assert r7.status_code == 200, r7.text
+        assert (await get(op, "o3"))["approval"]["method"] == "signed_pdf"
     run(monkeypatch, backend, mode, scenario)
 
 

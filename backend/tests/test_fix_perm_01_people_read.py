@@ -351,9 +351,12 @@ def test_other_roles_are_still_refused(run, mode):
 
 
 @pytest.mark.parametrize("mode", MODES)
-def test_own_record_is_unchanged(run, mode):
+def test_a_field_role_reads_its_own_record_without_money(run, mode):
+    """RC90 BOT5-03 (Р182): hours and projects, no rates and no payslips."""
     r = _rows(run, mode=mode, role="technician", call="own_dashboard")[0]
-    assert r["status"] == 200 and "payslips" in r["body"]
+    assert r["status"] == 200 and r["body"]["money_hidden"] is True
+    assert "payslips" not in r["body"] and "hours_summary" in r["body"]
+    assert money_keys_anywhere(r["body"]) == []
 
 
 @pytest.mark.parametrize("mode", MODES)

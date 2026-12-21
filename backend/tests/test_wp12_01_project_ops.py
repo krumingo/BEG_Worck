@@ -411,6 +411,12 @@ def test_08_financial_close_only_without_open_positions(monkeypatch, mode):
 @real_only
 def test_09_changes_who_pays_and_status(monkeypatch, mode):
     async def sc(c, op):
+        from app.tenancy import project_team
+        from app.tenancy.data_access import TenantData
+        # BOT4-30: ръководителят сменя платеца само на обект, който ръководи
+        await project_team.add_member(TenantData.for_resolved_org(op, ORG_A), member_id="wp12-m-sm",
+                                      project_id=PRJ, user_id="site-a",
+                                      role_in_project="SiteManager", active=True)
         r = await c.post("/api/extra-works", headers=hdr("owner-a"),
                          json={"project_id": PRJ, "title": "Нов контакт", "qty": 2, "payer": "nobody"})
         assert r.status_code == 422

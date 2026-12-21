@@ -58,8 +58,8 @@
 | app/routes/finance.py:cancel_invoice | POST /finance/invoices/{invoice_id}/cancel | payment_allocations | count(active_allocations({'invoice_id': invoic) | TenantData org_id (session) | BARE@base | FIXED |
 | app/routes/finance.py:cancel_invoice | POST /finance/invoices/{invoice_id}/cancel | invoices | update_one(id) | TenantData org_id (session) | BARE@base | FIXED |
 | app/routes/finance.py:delete_invoice | DELETE /finance/invoices/{invoice_id} | invoices | get(id = invoice_id) | TenantData org_id (session) | BARE@base | FIXED |
-| app/routes/finance.py:delete_invoice | DELETE /finance/invoices/{invoice_id} | invoices | delete_one(id, status) | TenantData org_id (session) | BARE@base | FIXED |
 | app/routes/finance.py:delete_invoice | DELETE /finance/invoices/{invoice_id} | payment_allocations | count(invoice_id) | TenantData org_id (session) | new read | SAFE |
+| app/routes/finance.py:delete_invoice | DELETE /finance/invoices/{invoice_id} | invoices | delete_one(id, status) | TenantData org_id (session) | BARE@base | FIXED |
 | app/routes/finance.py:list_invoice_payments | GET /finance/invoices/{invoice_id}/payments | invoices | get(id = invoice_id) | TenantData org_id (session) | scoped@base | SAFE |
 | app/routes/finance.py:list_invoice_payments | GET /finance/invoices/{invoice_id}/payments | finance_payments | get(id = alloc.get('payment_id')) | TenantData org_id (session) | BARE@base | FIXED |
 | app/routes/finance.py:list_invoice_payments | GET /finance/invoices/{invoice_id}/payments | financial_accounts | get(id = payment.get('account_id')) | TenantData org_id (session) | BARE@base | FIXED |
@@ -320,7 +320,7 @@
 | app/master_data/legacy_migration.py:resolve_mapping | (helper) | <dynamic> | find_one(id) | literal org_id | scoped@base | SAFE |
 | app/master_data/legacy_migration.py:resolve_mapping | (helper) | <dynamic> | find_one(id) | literal tenant_id | scoped@base | SAFE |
 | app/master_data/legacy_migration.py:resolve_mapping | (helper) | <dynamic> | update_one(_id, status) | literal tenant_id | scoped@base | SAFE |
-| app/routes/ocr_invoice.py:upload_invoice | POST /ocr-invoice/upload | media_files | insert_one(media) | TenantData org_id (session) | new read | SAFE |
+| app/routes/ocr_invoice.py:upload_invoice | POST /ocr-invoice/upload | projects | get(id = project_id) | TenantData org_id (session) | new read | SAFE |
 | app/routes/ocr_invoice.py:from_media | POST /ocr-invoice/from-media | media_files | find_one(id) | TenantData org_id (session) | scoped@base | SAFE |
 | app/routes/ocr_invoice.py:list_intakes | GET /ocr-invoice | ocr_invoice_intake | find((tenant only)) | TenantData org_id (session) | BARE@base | FIXED |
 | app/routes/ocr_invoice.py:get_intake | GET /ocr-invoice/{intake_id} | ocr_invoice_intake | find_one(id) | TenantData org_id (session) | scoped@base | SAFE |

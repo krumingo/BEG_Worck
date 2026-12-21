@@ -38,6 +38,7 @@ from app.permissions.money_write import money_values_visible, without_keys
 from app.services import project_lifecycle as lifecycle
 from app.services import project_schedule as svc
 from app.tenancy.data_access import TenantData
+from app.services.project_guards import refuse_if_closed
 
 router = APIRouter(tags=["Project Schedule"])
 
@@ -78,8 +79,10 @@ async def _readable(user: dict, project_id: str) -> None:
 
 
 async def _manageable(user: dict, project_id: str) -> None:
+    """Every schedule WRITE: the manager of the project, and the project is not closed."""
     if not await can_manage_project(user, project_id):
         raise _forbidden()
+    await refuse_if_closed(_tenant(user), project_id, "промени по графика")         # BOT4-38
 
 
 def _body(body: Optional[Dict[str, Any]]) -> Dict[str, Any]:

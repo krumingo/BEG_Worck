@@ -5,6 +5,7 @@ import API from "@/lib/api";
 import { useAuth } from "@/contexts/AuthContext";
 import { canCreateProjects, canManageAssets } from "@/lib/screenAccess";
 import { apiErrorText, idempotencyHeaders, newIdempotencyKey } from "@/lib/idempotency";
+import { LIFECYCLE_ROLES } from "@/components/ProjectLifecycleBar";   // BOT4-01 (P-07)
 import { LIFECYCLE_ENDPOINT, changeProjectStatus, deleteProject } from "@/lib/projectLifecycle";
 import { formatCurrency, formatDate } from "@/lib/i18nUtils";
 import { Button } from "@/components/ui/button";
@@ -50,9 +51,10 @@ const STATUS_COLORS = {
 
 const STATUS_TRANSITIONS = {
   Draft: ["Active", "Cancelled"],
-  Active: ["Paused", "Stopped", "Completed"],
-  Paused: ["Active", "Stopped", "Cancelled"],
-  Stopped: ["Active", "Cancelled"],
+  // BOT4-02 (P-04A): pause / resume only from the project page (ProjectLifecycleBar)
+  Active: ["Completed"],
+  Paused: ["Cancelled"],
+  Stopped: ["Cancelled"],
   Completed: ["Archived"],   // RC90 WP-12: „Приключи финансово“ is on the project page (P-10 check)
   FinanciallyClosed: ["Archived"],
   Cancelled: ["Archived"],
@@ -431,7 +433,7 @@ export default function ProjectsListPage() {
           <DialogHeader>
             <DialogTitle>{editing ? t("projects.editProject") : t("projects.createProject")}</DialogTitle>
           </DialogHeader>
-          <ProjectWizard form={form} setForm={setForm} editing={editing} managers={managers} saving={saving} onSave={handleSave} statusTransitions={editing ? (STATUS_TRANSITIONS[form._origStatus] || []) : null} />
+          <ProjectWizard form={form} setForm={setForm} editing={editing} managers={managers} saving={saving} onSave={handleSave} statusTransitions={editing ? (LIFECYCLE_ROLES.includes(user?.role) ? STATUS_TRANSITIONS[form._origStatus] || [] : []) : null} />
         </DialogContent>
       </Dialog>
     </div>
@@ -512,6 +514,9 @@ function ProjectWizard({ form, setForm, editing, managers, saving, onSave, statu
                   )}
                 </SelectContent>
               </Select>
+              {editing && statusTransitions && ["Active", "Paused", "Stopped"].includes(form._origStatus) && (
+                <p className="text-[10px] text-muted-foreground mt-1" data-testid="pause-from-project-hint">{t("wp12.life.pauseFromProject")}</p>
+              )}
               {form.status === "Completed" && <p className="text-[9px] text-amber-400 mt-1">Приключен: блокира нови разходи и отчети</p>}
             </div>
             <div>

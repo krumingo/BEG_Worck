@@ -25,7 +25,7 @@
 
 | Метод | Път | Кой | Тяло / бележка |
 |---|---|---|---|
-| POST | `/api/receipts` | всеки | `Idempotency-Key`. `doc_kind` goods/fuel/vehicle, `doc_subkind`, `document_type` invoice/cash_receipt, `paid_with` accountable/own/card/bank, `supplier_name`, `supplier_eik`, `receipt_no`, `receipt_date`, `currency` (EUR/BGN), `project_id` (целият бон за един обект), `vehicle_id`, `media_id`, `unreadable`, `total_amount`, `note`, `buyer_user_id` (само офисът), `lines[]` |
+| POST | `/api/receipts` | всеки служител; Viewer → 403 `RECEIPT_READ_ONLY` | `Idempotency-Key`. `doc_kind` goods/fuel/vehicle, `doc_subkind`, `document_type` invoice/cash_receipt, `paid_with` accountable/own/card/bank, `supplier_name`, `supplier_eik`, `receipt_no`, `receipt_date`, `currency` (EUR/BGN; бон в BGN се брои в евро по 1,95583 — виж „Бон в левове“), `project_id` (целият бон за един обект), `vehicle_id`, `media_id`, `unreadable`, `total_amount`, `note`, `buyer_user_id` (само офисът), `lines[]` |
 | POST | `/api/receipts/photo` | всеки | multipart `file`, `project_id` — пази оригинала, после чернова |
 | POST | `/api/receipts/from-intake/{intake_id}` | авторът / офисът | OCR чернова → бон; `detected_data.items` (WP-09) стават редове с `confidence` |
 | GET | `/api/receipts/my?status=` | всеки | своите бонове със сумите; Worker — без ДДС |
@@ -72,3 +72,15 @@
 - `financial_accounts`: `kind = "accountable"`, `holder_user_id`, `handovers[]`, `settlements[]`, `created_by`.
 - `finance_payments`: `accountable_kind` (issue / reimburse / return / receipt), `accountable_holder`, `paid_with`, `receipt_id`, `buyer_user_id`.
 - `organizations.small_receipt_limit_eur` (незадължителен таван; по подразбиране изключен — Р202).
+
+## Бон в левове (BOT3-07)
+
+Бонът пази написаното на него: `currency: "BGN"`, цените в `lines[]` и `totals` са в левове. Новите полета `totals_eur` и `fx_rate` (1,95583) дават същото в евро. Фактурата, редовете ѝ, разходът по обекта, плащането, подотчетната сметка и таванът `small_receipt_limit_eur` са само в евро.
+
+| Колекция | Ново поле | Съдържание |
+|---|---|---|
+| `ocr_invoice_intake` | `totals_eur`, `fx_rate` | сумите в евро; курсът (`null` за бон в евро) |
+| `invoices` | `original_currency`, `original_total`, `fx_rate` | какво пише на бона (`null` за бон в евро) |
+| `invoice_lines` | `original_unit_price` | цената в левове |
+
+Сборът в евро е сборът в левове, разделен на 1,95583. Остатъкът от закръгляването отива в най-големия ред.

@@ -3,12 +3,20 @@ import { useTranslation } from "react-i18next";
 import { useAuth } from "@/contexts/AuthContext";
 import API from "@/lib/api";
 import { canEditCompanySettings, canReadFinanceSettings } from "@/lib/screenAccess";
+import PaymentLimitSettings from "@/components/approvals/PaymentLimitSettings";   // RC90 WP-14 (Р118)
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import { Loader2, Save, Building2, Hash, FileText, AlertCircle, CheckCircle2 } from "lucide-react";
+
+/** RC90 WP-14: the end of the period / trial; a missing or broken date is said, never "Invalid Date". */
+export function subscriptionEnd(sub) {
+  const raw = (sub?.status === "trialing" && sub?.trial_ends_at) || sub?.current_period_end || sub?.expires_at || sub?.trial_ends_at;
+  const date = raw ? new Date(raw) : null;
+  return date && !Number.isNaN(date.getTime()) ? date.toLocaleDateString() : null;
+}
 
 export default function CompanySettingsPage() {
   const { t } = useTranslation();
@@ -403,6 +411,9 @@ export default function CompanySettingsPage() {
         </div>
       )}
 
+      {/* RC90 WP-14 (Р118): above this amount a payment waits for a second person */}
+      {canReadFinanceSettings(user?.role) && <PaymentLimitSettings canEdit={isAdmin} />}
+
       {/* Subscription Info */}
       {sub && (
         <div className="rounded-xl border border-border bg-card p-6" data-testid="subscription-info">
@@ -410,7 +421,7 @@ export default function CompanySettingsPage() {
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
             <div>
               <p className="text-xs text-muted-foreground mb-1">{t("common.type")}</p>
-              <Badge className="capitalize">{sub.plan}</Badge>
+              <Badge className="capitalize">{sub.plan_name || sub.plan_id || sub.plan}</Badge>
             </div>
             <div>
               <p className="text-xs text-muted-foreground mb-1">{t("common.status")}</p>
@@ -418,11 +429,11 @@ export default function CompanySettingsPage() {
             </div>
             <div>
               <p className="text-xs text-muted-foreground mb-1">{t("finance.dueDate")}</p>
-              <p className="text-sm text-foreground">{new Date(sub.expires_at).toLocaleDateString()}</p>
+              <p className="text-sm text-foreground">{subscriptionEnd(sub) || t("wp14.subscription.none")}</p>
             </div>
             <div>
               <p className="text-xs text-muted-foreground mb-1">{t("common.currency")}</p>
-              <p className="text-sm text-foreground">{sub.currency}</p>
+              <p className="text-sm text-foreground">{sub.currency || "EUR"}</p>
             </div>
           </div>
         </div>

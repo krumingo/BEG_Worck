@@ -17,7 +17,8 @@
       "notDue": "Next, not due yet:",
       "ordered": "Ordered, not delivered: {{count}} lines (a request has no price)",
       "toCompletion": "Forecast to completion (contract − labor and materials budget)",
-      "noBudget": "Forecast to completion: none — enter an activity budget."
+      "noBudget": "Forecast to completion: no activity budget.",
+      "noContract": "Forecast to completion: no accepted offer."
     },
     "invoices": {
       "title": "Invoices to the client",
@@ -60,8 +61,9 @@
       "client_unpaid": "Client invoices unpaid",
       "materials_prepaid": "Materials bought in advance",
       "labor_high": "Labor over the budget",
+      "labor_over_client_paid": "Labor over what the client paid (no budget)",
       "subcontractor_advance": "Advance to a subcontractor",
-      "acting_late": "Labor after the last act",
+      "acting_late": "Labor without an act",
       "invoices_unallocated": "Invoices not allocated"
     },
     "recon": {
@@ -98,6 +100,7 @@
       "receipts_waiting": "Receipts to check",
       "tools_without_place": "Tools without a place",
       "who": "Who has not reported",
+      "restDay": "present on a day of rest",
       "state": {
         "none": "no report",
         "draft": "draft, not sent",
@@ -112,7 +115,7 @@
       "projects": "Projects",
       "recon": "Cash check",
       "people": "Field people",
-      "notWorkday": "Not a working day — nobody has to report.",
+      "notWorkday": "Not a working day — only those who worked report.",
       "reported": "reported",
       "not_reported": "not reported",
       "vacation": "on leave",

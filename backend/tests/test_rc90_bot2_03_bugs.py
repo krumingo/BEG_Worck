@@ -37,7 +37,6 @@ def _ok(r):
 
 
 # ═══════════════ BOT2-01 — the office cannot approve a field request from the screen
-@bug(1)
 def test_approve_dialog_lets_the_boss_pick_the_item_from_a_list():
     src = (FRONTEND / "pages" / "ProcurementPage.js").read_text(encoding="utf-8")
     dialog = src[src.index('data-testid="req-decide-dialog"'):]
@@ -49,7 +48,6 @@ def test_approve_dialog_lets_the_boss_pick_the_item_from_a_list():
 
 
 # ═══════════════ BOT2-02 — a rest of a „техникът сам“ delivery is stuck for ever
-@bug(2)
 @pytest.mark.parametrize("decision", ["next", "other"])
 def test_rest_of_a_self_delivery_can_still_be_delivered(w, decision):
     req = w.approved(mode="technician_self")
@@ -65,7 +63,6 @@ def test_rest_of_a_self_delivery_can_still_be_delivered(w, decision):
 
 
 # ═══════════════ BOT2-03 — an empty trip is left behind and blocks the day
-@bug(3)
 def test_giving_every_line_back_does_not_block_the_day_close(w):
     req = w.approved()
     tid = _ok(w.take(req))["trip"]["id"]
@@ -75,7 +72,6 @@ def test_giving_every_line_back_does_not_block_the_day_close(w):
     assert code(r) != "TRIP_UNFINISHED", r.text
 
 
-@bug(3)
 def test_a_refused_take_leaves_no_trip_behind(w):
     req = w.approved()
     _ok(w.take(req, "drv"))
@@ -84,7 +80,6 @@ def test_a_refused_take_leaves_no_trip_behind(w):
     assert w.db.deliveries.count_documents({"driver_user_id": "drv2"}) == 0
 
 
-@bug(3)
 def test_taking_from_a_request_that_is_not_approved_opens_no_trip(w):
     req = w.new_request()
     w.take(req)
@@ -97,7 +92,6 @@ def _two_lines_unloaded(w):
     return req, w.unloaded(req)
 
 
-@bug(4)
 def test_refused_acceptance_writes_no_warehouse_movement(w):
     req, tid = _two_lines_unloaded(w)
     r = w.accept(tid, req, {0: 8, 1: 11})                 # second line: more than loaded
@@ -105,7 +99,6 @@ def test_refused_acceptance_writes_no_warehouse_movement(w):
     assert w.movements("accept_project_delivery") == []
 
 
-@bug(4)
 def test_after_a_refused_acceptance_the_technician_can_recount(w):
     req, tid = _two_lines_unloaded(w)
     w.accept(tid, req, {0: 8, 1: 11})
@@ -123,13 +116,11 @@ def _short_stock_trip(w):
     return req, tid
 
 
-@bug(5)
 def test_failed_departure_leaves_nothing_in_transit(w):
     _short_stock_trip(w)
     assert w.movements("dispatch_warehouse_to_project") == []
 
 
-@bug(5)
 def test_line_given_back_after_a_failed_departure_can_be_carried_by_another(w):
     req, tid = _short_stock_trip(w)
     _ok(w.post("drv", "/deliveries/%s/release" % tid,
@@ -141,7 +132,6 @@ def test_line_given_back_after_a_failed_departure_can_be_carried_by_another(w):
 
 
 # ═══════════════ BOT2-06 — a trip taken yesterday is missing from today's day
-@bug(6)
 def test_trip_taken_the_evening_before_counts_on_the_day_it_is_driven(w):
     req = w.approved()
     tid = _ok(w.take(req))["trip"]["id"]
@@ -169,7 +159,6 @@ def _drive(w, project, hours=2, who="tech"):
     return tid
 
 
-@bug(7)
 def test_a_second_trip_after_the_day_close_is_not_lost(w):
     w.presence("drv", P1, P2)
     _drive(w, P1)
@@ -182,7 +171,6 @@ def test_a_second_trip_after_the_day_close_is_not_lost(w):
 
 
 # ═══════════════ BOT2-08 — „снимка задължителна“ accepts any text as a photo
-@bug(8)
 def test_damage_photo_must_be_a_file_of_the_company(w):
     w.db.media_files.insert_one({"id": "media-foreign", "org_id": "ORG-BOT2-OTHER",
                                  "url": "/x"})
@@ -194,7 +182,6 @@ def test_damage_photo_must_be_a_file_of_the_company(w):
 
 
 # ═══════════════ BOT2-09 — with the flag on, the driver moves stock without any request
-@bug(9)
 def test_driver_cannot_dispatch_stock_outside_an_approved_request(w):
     r = w.post("drv", "/warehouse/canonical/movements", {
         "action": "dispatch_warehouse_to_project", "item_id": GLUE, "unit": "чувал",
@@ -244,7 +231,6 @@ def test_request_numbers_stay_unique_after_the_old_route(w):
 
 
 # ═══════════════ BOT2-12 — a malformed body answers 500 instead of 422
-@bug(12)
 @pytest.mark.parametrize("lines", ["лепило", [["лепило", 2]], [{"material_name": 5, "qty": 1}]])
 def test_malformed_lines_answer_422(w, lines):
     r = w.create(lines=lines)

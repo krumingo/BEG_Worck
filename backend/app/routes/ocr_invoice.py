@@ -12,8 +12,10 @@ from app.db import db
 from app.master_data.legacy_adapter import annotate_refs, require_tenant_identity
 from app.deps.auth import get_current_user
 from app.services.ocr_invoice import create_ocr_intake, OCR_CURRENCIES
+from app.services.receipts import (FLOW as RECEIPT_FLOW, is_finance, refuse, refuse_foreign_media,
+                                   refuse_viewer, reject_receipt, withdraw_receipt)
+from app.services.project_lifecycle import require_reason
 from app.master_data.intake_hooks import observe_ocr_supplier
-from pathlib import Path
 from app.tenancy.data_access import TenantData
 from app.permissions.money_write import (require_money_write, strip_money_for_non_finance)
 
@@ -57,38 +59,33 @@ async def upload_invoice(
     supplier_id: str = Form(None),
     user: dict = Depends(get_current_user),
 ):
+    """BOT6-04 (FLOW-016, CLAUDE.md §2.6): the file goes through the one file register — the
+    same call as ``POST /media/upload``: Viewer refused, type / size / content checked, the
+    original written once, SHA-256, AuditEvent; the same bytes again → the SAME ``media_id``
+    (``media_duplicate: true``). The intake is then linked to that file (``ocrIntake``)."""
+    from app.routes.media import upload_media
+    from app.services.media.registry import link_file, refuse
     tenant = _tenant(user)
     org_id = user["org_id"]
-    now = datetime.now(timezone.utc).isoformat()
+    if project_id and not await tenant.projects.get(project_id, {"_id": 0, "id": 1}):
+        raise refuse(404, "PROJECT_NOT_FOUND", "Обектът не съществува в тази фирма")
     # W0-03E: in MASTER_DATA_MODE=enforce a supplier id handed to the AI/OCR path
     # must be a counterparty of the server-resolved tenant — checked before the
     # file, the media record or the intake is written.
     await require_tenant_identity(user, db, collection="counterparties", legacy_id=supplier_id)
 
-    # Save file
-    content = await file.read()
-    ext = file.filename.split(".")[-1] if "." in file.filename else "pdf"
-    media_id = str(uuid.uuid4())
-    filename = f"{media_id}.{ext}"
-    upload_dir = Path("/app/backend/uploads")
-    upload_dir.mkdir(parents=True, exist_ok=True)
-    (upload_dir / filename).write_bytes(content)
-
-    media = {
-        "id": media_id, "org_id": org_id, "owner_user_id": user["id"],
-        "filename": file.filename, "stored_filename": filename,
-        "url": f"/api/media/file/{filename}",
-        "content_type": file.content_type or "application/octet-stream",
-        "file_size": len(content), "context_type": "ocr_invoice",
-        "context_id": media_id, "created_at": now,
-    }
-    await tenant.media_files.insert_one(media)
+    # No project relation: a receipt photo is money (В8, R20) and stays with its intake.
+    media = await upload_media(file=file, context_type=None, context_id=None, category="receipt",
+                               tags=None, comment=None, user=user)
+    media_id = media["id"]
 
     intake = await create_ocr_intake(
         org_id, media_id, user["id"],
         project_id=project_id, supplier_id=supplier_id,
         source_type="upload", file_name=file.filename,
     )
+    await link_file(user, media_id, "ocrIntake", intake["id"], check_access=False)
+    intake["media_duplicate"] = media["duplicate"]
     # W0-03: offer the OCR-detected supplier to pending mapping. A no-op while
     # MASTER_DATA_MODE=off, and unable to raise - the intake already succeeded.
     await observe_ocr_supplier(user, intake.get("detected_data"),
@@ -98,10 +95,12 @@ async def upload_invoice(
 
 @router.post("/ocr-invoice/from-media", status_code=201)
 async def from_media(data: FromMedia, user: dict = Depends(get_current_user)):
+    refuse_viewer(user)                         # BOT3-01
     tenant = _tenant(user)
     media = await tenant.media_files.find_one({"id": data.media_id, "org_id": user["org_id"]})
     if not media:
         raise HTTPException(status_code=404, detail="Media not found")
+    await refuse_foreign_media(user, media)          # before anything is read from the photo
     await require_tenant_identity(user, db, collection="counterparties", legacy_id=data.supplier_id)
 
     intake = await create_ocr_intake(
@@ -157,12 +156,17 @@ async def get_raw_text(intake_id: str, user: dict = Depends(get_current_user)):
 
 @router.put("/ocr-invoice/{intake_id}/review")
 async def review_intake(intake_id: str, data: ReviewData, user: dict = Depends(get_current_user)):
+    refuse_viewer(user)                         # BOT3-01
+    if not is_finance(user):                    # Р200 В5: the office decides on a receipt
+        raise refuse(403, "OFFICE_ONLY", "Само офисът (Owner / Admin / Accountant)")
     tenant = _tenant(user)
     doc = await tenant.ocr_invoice_intake.find_one({"id": intake_id, "org_id": user["org_id"]})
     if not doc:
         raise HTTPException(status_code=404, detail="Intake not found")
     if doc["status"] in ("approved", "rejected"):
         raise HTTPException(status_code=400, detail="Already finalized")
+    if doc.get("flow") == RECEIPT_FLOW:         # its status belongs to /receipts/*
+        raise refuse(409, "RECEIPT_IN_FLOW", "Този бон се поправя и одобрява в „Бонове“")
 
     now = datetime.now(timezone.utc).isoformat()
     reviewed = {k: v for k, v in data.model_dump().items() if v is not None}
@@ -249,15 +253,24 @@ async def approve_intake(
 
 @router.put("/ocr-invoice/{intake_id}/reject")
 async def reject_intake(intake_id: str, data: RejectBody, user: dict = Depends(get_current_user)):
+    refuse_viewer(user)                         # BOT3-01
     tenant = _tenant(user)
     doc = await tenant.ocr_invoice_intake.find_one({"id": intake_id, "org_id": user["org_id"]})
     if not doc:
         raise HTTPException(status_code=404, detail="Intake not found")
 
+    # Р200 В5: the office refuses; a person only takes back his OWN document, not approved yet
+    in_flow, office = doc.get("flow") == RECEIPT_FLOW, is_finance(user)
+    if not office and doc.get("buyer_user_id" if in_flow else "created_by") != user["id"]:
+        raise refuse(403, "OFFICE_ONLY", "Само офисът отказва чужд бон")
+    reason = require_reason(data.reason)
+    if in_flow:                                 # the same rules as POST /receipts/{id}/reject
+        return await (reject_receipt if office else withdraw_receipt)(tenant, user, doc, reason)
+    if not office and doc["status"] in ("approved", "rejected"):
+        raise HTTPException(status_code=400, detail="Already finalized")
+
     now = datetime.now(timezone.utc).isoformat()
-    warnings = doc.get("warnings", [])
-    if data.reason:
-        warnings.append(f"Отказано: {data.reason}")
+    warnings = doc.get("warnings", []) + [f"Отказано: {reason}"]
     await tenant.ocr_invoice_intake.update_one({"id": intake_id, "org_id": user["org_id"]}, {"$set": {
         "status": "rejected", "warnings": warnings, "updated_at": now,
     }})

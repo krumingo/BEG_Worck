@@ -1,7 +1,8 @@
 """WP-05 → canonical warehouse (FLOW-009, Rule B, Р17/Р18/Р180).
 
 The ONLY place the delivery module writes ``warehouse_transactions``, and only
-through ``CommandService.execute`` (the one writer):
+through ``CommandService.execute_atomic`` (the one writer; all movements of one
+departure / acceptance and the request and trip documents commit together):
 
   * warehouse source — at "Натоварено — тръгвам" a ``dispatch_warehouse_to_project``
     of the LOADED quantity (the lot goes "в път", no project cost); at the site
@@ -73,15 +74,22 @@ def _render(exc) -> HTTPException:
     return _render_error(exc)
 
 
-async def _execute(tenant, ctx, inp):
+async def atomic(tenant, request_docs, actor_id: str, body, request=None):
+    """All movements of one action of ``actor_id`` and the documents ``body`` saves, in ONE
+    transaction (BOT2-04 / BOT2-05): a refusal or a failure leaves nothing in the
+    warehouse. ``body(run, session)`` — see ``CommandService.execute_atomic``."""
     from app.db import client as mongo_client
     from app.services.warehouse_movements import WarehouseMovementError
     from app.services.warehouse_movements.service import CommandService
+    ctx = None
+    for doc in request_docs:
+        ctx = await _actor_ctx(tenant, doc, actor_id, request)
     client = getattr(tenant, "transaction_client", None) or mongo_client
     service = CommandService(client, strict_master_identity=True)
     try:
-        return await service.execute(ctx=ctx, tenant_db=tenant._db,   # noqa: SLF001
-                                     tenant_collection=tenant.warehouse_transactions, inp=inp)
+        return await service.execute_atomic(
+            ctx=ctx, tenant_db=tenant._db,                           # noqa: SLF001
+            tenant_collection=tenant.warehouse_transactions, body=body)
     except WarehouseMovementError as exc:
         raise _render(exc) from exc
     except ValueError as exc:
@@ -94,15 +102,15 @@ def warehouse_location(source: Dict[str, Any]):
     return LocationKey(LocationType(lt), source["warehouse_id"])
 
 
-async def dispatch(tenant, *, request_doc, line, qty: float, actor_id: str, delivery_id: str,
-                   leg: int, request=None) -> str:
-    """Warehouse → in transit for the project of the request. Returns movement_id."""
+async def dispatch(tenant, run, *, request_doc, line, qty: float, actor_id: str,
+                   delivery_id: str, leg: int) -> str:
+    """Warehouse → in transit for the project of the request, inside :func:`atomic`.
+    Returns movement_id."""
     from app.services.warehouse_movements import CanonicalAction
     from app.services.warehouse_movements.service import CommandInput
     source = line.get("source") or request_doc.get("source") or {}
     if source.get("type") != SOURCE_WAREHOUSE:
         raise err(500, "WP05_INTERNAL", "dispatch only for a warehouse source")
-    ctx = await _actor_ctx(tenant, request_doc, actor_id, request)
     inp = CommandInput(
         action=CanonicalAction.DISPATCH_WAREHOUSE_TO_PROJECT, tenant_id=tenant.org_id,
         actor_id=actor_id, item_id=line["item_id"], unit=line["unit"], quantity=_fmt(qty),
@@ -111,19 +119,19 @@ async def dispatch(tenant, *, request_doc, line, qty: float, actor_id: str, deli
         request_id=request_doc["id"], delivery_id=delivery_id,
         correlation_id=delivery_id,
         notes="WP-05 курс %s, заявка %s" % (delivery_id, request_doc.get("request_number")))
-    res = await _execute(tenant, ctx, inp)
-    return res.movement_id
+    return (await run(inp)).movement_id
 
 
-async def accept(tenant, *, request_doc, line, qty: float, actor_id: str,
-                 delivery_id: Optional[str], leg: int, request=None,
+async def accept(tenant, run, *, request_doc, line, qty: float, actor_id: str,
+                 delivery_id: Optional[str], leg: int,
                  file_ids=None, note: Optional[str] = None) -> Dict[str, Any]:
-    """The site acceptance movement (only this raises ``qty_fulfilled``)."""
+    """The site acceptance movement (only this raises ``qty_fulfilled``), inside
+    :func:`atomic`; the office signal of a supplier receipt is sent after the commit
+    (:func:`signal_receipts`)."""
     from app.services.warehouse_movements import CanonicalAction, LocationKey, LocationType
     from app.services.warehouse_movements.service import CommandInput
     source = line.get("source") or request_doc.get("source") or {}
     project_loc = LocationKey(LocationType.PROJECT, request_doc["project_id"])
-    ctx = await _actor_ctx(tenant, request_doc, actor_id, request)
     files = list(file_ids or [])
     if source.get("type") == SOURCE_SUPPLIER:
         # Р188(3): the invoice photo of the trip helps the office attach the price.
@@ -155,13 +163,20 @@ async def accept(tenant, *, request_doc, line, qty: float, actor_id: str,
         action = CanonicalAction.RECEIVE_FROM_SUPPLIER_TO_PROJECT.value
     else:
         raise err(409, "SOURCE_MISSING", "Заявката няма избран източник (склад / доставчик)")
-    res = await _execute(tenant, ctx, inp)
-    if action == CanonicalAction.RECEIVE_FROM_SUPPLIER_TO_PROJECT.value and not res.replay:
-        # Р128: „дошло е количество, закачи цена от документ" for the office.
-        from app.services.site_receipt_match import after_site_receipt
+    res = await run(inp)
+    return {"movement_id": res.movement_id, "action": action, "replay": res.replay}
+
+
+async def signal_receipts(tenant, movements) -> None:
+    """Р128: „дошло е количество, закачи цена от документ" for the office — once per new
+    supplier receipt, after the transaction."""
+    from app.services.site_receipt_match import after_site_receipt
+    from app.services.warehouse_movements import CanonicalAction
+    for mv in movements:
+        if mv["replay"] or mv["action"] != CanonicalAction.RECEIVE_FROM_SUPPLIER_TO_PROJECT.value:
+            continue
         try:
-            await after_site_receipt(tenant, res.movement_id)
+            await after_site_receipt(tenant, mv["movement_id"])
         except Exception:                      # noqa: BLE001 — notification only
             import logging
             logging.getLogger("wp05").exception("site receipt notification failed")
-    return {"movement_id": res.movement_id, "action": action, "replay": res.replay}

@@ -25,7 +25,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { toastLaborConflict, apiErrorText } from "@/lib/laborConflict";
-import { fieldHome, quickLink } from "@/lib/portal/registry";
+import { fieldHome, PORTAL, quickLink } from "@/lib/portal/registry";
 import { refusalText } from "@/lib/portal/api";
 import { ReasonSheet } from "@/pages/portal/ui";
 import { over8People } from "@/lib/over8";
