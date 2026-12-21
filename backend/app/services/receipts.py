@@ -340,8 +340,21 @@ async def _invoice_line_docs(tenant, doc: dict) -> List[dict]:
         "line_no", 1).to_list(500)
 
 
-async def _media_url(tenant, media_id: Optional[str]) -> Optional[str]:
-    if not media_id:
+async def refuse_foreign_media(actor: dict, media: dict) -> None:
+    """В8, R20: a receipt is made only from a photo the person may open (the one rule of
+    ``deps/media_acl``) — else it would hand him the text or the photo of somebody else's
+    receipt. 403 ``MEDIA_ACCESS_DENIED``; an archived file → 409."""
+    from app.deps.media_acl import enforce_media_access
+    from app.services.media.registry import is_archived
+    await enforce_media_access(actor, media, action="download")
+    if is_archived(media):
+        raise refuse(409, "MEDIA_ARCHIVED", "Файлът е архивиран", field="media_id")
+
+
+async def media_url_for(tenant, doc: dict, viewer: dict) -> Optional[str]:
+    """The photo shows the sum (В8): its address goes to the buyer and the office only."""
+    media_id = doc.get("media_id")
+    if not media_id or not (is_finance(viewer) or doc.get("buyer_user_id") == viewer.get("id")):
         return None
     m = await tenant.media_files.get(media_id, {"_id": 0, "url": 1})
     return (m or {}).get("url")
@@ -648,8 +661,10 @@ async def _header(tenant, actor: dict, body: dict, current: dict) -> dict:
         raise refuse(422, "PROJECT_NOT_FOUND", "Обектът не съществува в тази фирма",
                      field="project_id")
     if out.get("media_id") and out["media_id"] != current.get("media_id"):
-        if not await tenant.media_files.get(out["media_id"], {"_id": 0, "id": 1}):
+        media = await tenant.media_files.get(out["media_id"], {"_id": 0})
+        if not media:
             raise refuse(404, "MEDIA_NOT_FOUND", "Снимката не е намерена", field="media_id")
+        await refuse_foreign_media(actor, media)
     return out
 
 

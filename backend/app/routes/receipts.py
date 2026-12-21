@@ -92,7 +92,7 @@ async def _visible(tenant: TenantData, user: dict, doc: dict) -> dict:
 
 async def _with_state(tenant: TenantData, user: dict, doc: dict) -> dict:
     out = await _visible(tenant, user, doc)
-    out["media_url"] = await rc._media_url(tenant, doc.get("media_id"))
+    out["media_url"] = await rc.media_url_for(tenant, doc, user)
     if doc.get("status") == rc.STATUS_SUBMITTED:
         state = await rc.approval_state(tenant, doc)
         out["checks"] = state["checks"]
@@ -205,7 +205,7 @@ async def receipt_site_checks(user: dict = Depends(get_current_user)):
         items.append({"id": d["id"], "buyer_user_id": d.get("buyer_user_id"),
                       "own": d.get("buyer_user_id") == user["id"],
                       "supplier_name": d.get("supplier_name"), "receipt_date": d.get("receipt_date"),
-                      "media_url": await rc._media_url(tenant, d.get("media_id")),
+                      "media_url": await rc.media_url_for(tenant, d, user),
                       "lines": view.get("lines"), "checks": rows})
     return {"items": items, "open": open_count}
 

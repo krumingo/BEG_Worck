@@ -84,7 +84,9 @@ async def seed_more(op, sysdb):
         "opening_balance": 3000.0, "active": True, "is_default": False})
     for mid in ("media-1", "media-2", "media-3"):
         await op.media_files.insert_one({"id": mid, "org_id": ORG_A, "url": "/api/media/file/" + mid,
-                                         "context_type": "ocr_invoice"})
+                                         "context_type": "ocr_invoice", "owner_user_id": "owner-a",
+                                         # a shared photo: every scenario may use it
+                                         "also_uploaded_by": await op.users.distinct("id")})
     # трима работници с одобрени отчети (ведомост)
     for w, rate in {**WORKERS, **BIG}.items():
         await op.employee_profiles.insert_one({"id": "prof-" + w, "org_id": ORG_A, "user_id": w, "pay_type": "Daily",
