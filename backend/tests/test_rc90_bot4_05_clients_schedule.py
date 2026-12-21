@@ -152,7 +152,6 @@ def test_12_other_company_and_manager_of_another_object(monkeypatch):
 
 
 @real
-@pytest.mark.xfail(strict=True, reason="BOT4-38")
 def test_13_no_schedule_changes_on_an_archived_object(monkeypatch):
     async def sc(c, op):
         ok(await set_status(c, "owner-a", "Completed"))
