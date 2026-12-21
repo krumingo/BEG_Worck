@@ -174,6 +174,15 @@ def apply_hourly_pricing(proposal: dict, qty: float, org_rates: dict = None) -> 
 
 # ── Extra Work Draft CRUD ──────────────────────────────────────────
 
+# BOT4-29 (FLOW-007, FLOW-002): who creates, edits and deletes an extra work
+EXTRA_WRITE_ROLES = ("Admin", "Owner", "SiteManager")
+
+
+def _require_extra_write(user: dict) -> None:
+    if user.get("role") not in EXTRA_WRITE_ROLES:
+        raise HTTPException(status_code=403, detail="Insufficient permissions")
+
+
 @router.post("/extra-works", status_code=201)
 async def create_extra_work(data: ExtraWorkCreate, user: dict = Depends(require_m2)):
     tenant = _tenant(user)
@@ -260,6 +269,7 @@ async def get_extra_work(draft_id: str, user: dict = Depends(require_m2)):
 
 @router.put("/extra-works/{draft_id}")
 async def update_extra_work(draft_id: str, data: ExtraWorkUpdate, user: dict = Depends(require_m2)):
+    _require_extra_write(user)                           # BOT4-29
     tenant = _tenant(user)
     draft = await tenant.extra_work_drafts.find_one({"id": draft_id, "org_id": user["org_id"]})
     if not draft:
@@ -275,12 +285,19 @@ async def update_extra_work(draft_id: str, data: ExtraWorkUpdate, user: dict = D
 
 @router.delete("/extra-works/{draft_id}")
 async def delete_extra_work(draft_id: str, user: dict = Depends(require_m2)):
+    _require_extra_write(user)                           # BOT4-29
     tenant = _tenant(user)
     draft = await tenant.extra_work_drafts.find_one({"id": draft_id, "org_id": user["org_id"]})
     if not draft:
         raise HTTPException(status_code=404, detail="Draft not found")
     if draft["status"] not in ["draft"]:
         raise HTTPException(status_code=400, detail="Can only delete draft items")
+    if draft.get("change_decision") or draft.get("payer_history"):
+        # CLAUDE §2.9: a change with a decision / a payer change is history — it is refused
+        # with „отказано“, not removed
+        raise HTTPException(status_code=409, detail={
+            "error_code": "CHANGE_HAS_HISTORY",
+            "message": "По промяната има решение — откажете я с причина, не се трие"})
     await tenant.extra_work_drafts.delete_one({"id": draft_id})
     return {"ok": True}
 
@@ -420,6 +437,7 @@ async def refine_ai_proposal(data: BatchAIRequest, user: dict = Depends(require_
 @router.post("/extra-works/{draft_id}/apply-ai")
 async def apply_ai_to_draft(draft_id: str, city: Optional[str] = None, user: dict = Depends(require_m2)):
     """Generate and apply AI proposal to an existing draft"""
+    _require_extra_write(user)                           # BOT4-29: it writes the price
     tenant = _tenant(user)
     draft = await tenant.extra_work_drafts.find_one({"id": draft_id, "org_id": user["org_id"]})
     if not draft:

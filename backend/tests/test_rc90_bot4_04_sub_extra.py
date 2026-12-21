@@ -213,7 +213,6 @@ def test_21_field_roles_cannot_create_or_decide(monkeypatch, role):
     run(monkeypatch, sc)
 
 
-@pytest.mark.xfail(strict=True, reason="BOT4-29")
 @pytest.mark.parametrize("role", ("Worker", "Driver", "Viewer", "Warehousekeeper"))
 def test_22_field_roles_cannot_edit_or_delete_a_change(monkeypatch, role):
     async def sc(c, op):
