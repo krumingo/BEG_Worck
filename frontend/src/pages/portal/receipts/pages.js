@@ -5,16 +5,18 @@ import { MyMoney, MyReceipts, ReceiptCapture } from "./index";
 const LIST = "/portal/receipts";
 const NEW = "/portal/receipts/new";
 
-/** /portal/receipts/new?project=<id>&request=<id> — opened from a project or a request. */
+/** /portal/receipts/new?project_id=<id>&request_id=<id> — opened from a project or a request
+ *  (the names of the WP-02 buttons; the short project / request work too). */
 export function NewReceiptPage() {
   const navigate = useNavigate();
   const [params] = useSearchParams();
-  return <ReceiptCapture projectId={params.get("project")} requestId={params.get("request")}
+  const id = (name) => params.get(`${name}_id`) || params.get(name) || null;
+  return <ReceiptCapture projectId={id("project")} requestId={id("request")}
     onDone={() => navigate(LIST)} onCancel={() => navigate(-1)} />;
 }
 export function MyReceiptsPage() {
   const navigate = useNavigate();
-  return <MyReceipts onNew={() => navigate(NEW)} />;
+  return <MyReceipts onNew={() => navigate(NEW)} onMoney={() => navigate("/portal/money")} />;
 }
 export function AccountableMoneyPage() {
   const navigate = useNavigate();

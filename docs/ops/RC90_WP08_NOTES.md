@@ -7,8 +7,8 @@
 
 | Адрес | Компонент (`@/pages/portal/receipts`) | За кого |
 |---|---|---|
-| `/portal/receipts/new?project=&request=` | `<ReceiptCapture projectId requestId onDone onCancel />` | всички |
-| `/portal/receipts` | `<MyReceipts onNew />` — „Разходи“ | всички |
+| `/portal/receipts/new?project_id=&request_id=` | `<ReceiptCapture projectId requestId onDone onCancel />` | всички |
+| `/portal/receipts` | `<MyReceipts onNew onMoney />` — „Разходи“ | всички |
 | `/portal/money` | `<MyMoney onNew />` — отчет и „Получих“ | всички |
 | `/portal/receipts/checks` | `<SiteReceiptChecks onCount hideEmpty />` — ✓ Има го / ✗ Няма го / ⚠ Част | техник на обекта |
 | `/finance/receipts` | `<ReceiptsInbox />` — „✓ Одобри всичко“ | Owner / Admin / Accountant |
@@ -62,7 +62,7 @@ BOT6-06, BOT6-04, BOT3-09, BOT3-10 са покрити от този пакет;
 - Договорът с WP-07: точните тела на екраните срещу истинските маршрути (mongomock, права off и
   enforce) — минават. Проверката на техника ред по ред иска replica set и там не е пусната.
 
-- Пълен jest: 67 набора, 546 теста; `yarn build` с настройката на CI (`CI=false`).
+- Пълен jest: 68 набора, 550 теста; `yarn build` с настройката на CI (`CI=false`).
 - Екраните са разгледани в браузър (десктоп и телефон 375 px) с измислени отговори, не с жив сървър.
 - Не е проверено: истинска камера, реален AI, проверка на техника срещу жив MongoDB.
 

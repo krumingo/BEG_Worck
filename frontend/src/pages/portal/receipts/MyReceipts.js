@@ -77,7 +77,7 @@ export function ReceiptDetail({ receiptId, projects, onBack, onEdit }) {
   );
 }
 
-export default function MyReceipts({ onNew }) {
+export default function MyReceipts({ onNew, onMoney }) {
   const t = useText();
   const [rows, setRows] = useState(null);
   const [failed, setFailed] = useState(false);
@@ -107,6 +107,7 @@ export default function MyReceipts({ onNew }) {
     <div className="mx-auto max-w-lg space-y-4 p-4" data-testid="my-receipts">
       <h1 className="text-xl font-bold">🧾 {t("expenses")}</h1>
       {onNew && <BigButton onClick={onNew} className="min-h-[72px] text-lg" data-testid="new-receipt">📷 {t("snap")}</BigButton>}
+      {onMoney && <BigButton variant="outline" onClick={onMoney} data-testid="to-money">💵 {t("money")}</BigButton>}
       <div className="grid grid-cols-2 gap-2">
         <Tile label={t("thisMonth")} active={!all} onClick={() => setAll(false)} testId="period-month" />
         <Tile label={t("all")} active={all} onClick={() => setAll(true)} testId="period-all" />
