@@ -7,7 +7,7 @@ import {
 } from "@/components/ui/dialog";
 import { MapPin, Calendar, History, Loader2, Package, Wrench, Shield } from "lucide-react";
 
-const ACTION_LABELS = { take: "Взет", handover: "Предаден", drop: "Оставен", repair: "В ремонт", return: "Върнат", intake: "Заприходен" };
+const ACTION_LABELS = { take: "Взет", handover: "Предаден", drop: "Оставен", repair: "В ремонт", return: "Върнат", intake: "Заприходен", correct: "Поправено място" };
 const fmtDate = (iso) => (iso ? new Date(iso).toLocaleDateString("bg-BG") : "—");
 
 export default function EmployeeAssetsTab({ userId }) {
@@ -18,7 +18,7 @@ export default function EmployeeAssetsTab({ userId }) {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const r = await API.get(`/assets/units?location_type=employee&location_id=${userId}&page_size=300`);
+      const r = await API.get(`/assets/units?holder_user_id=${userId}&page_size=300`);
       setUnits(r.data?.items || []);
     } catch {
       setUnits([]);

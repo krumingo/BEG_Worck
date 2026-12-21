@@ -1,14 +1,15 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useNavigate } from "react-router-dom";
+import { useTranslation } from "react-i18next";
 import { useAuth } from "@/contexts/AuthContext";
 import API from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import {
-  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
-} from "@/components/ui/select";
-import { ArrowLeft, Loader2, QrCode, Wrench, Send, Warehouse, X } from "lucide-react";
+import { ArrowLeft, Loader2, QrCode, Truck, Wrench, Send, Warehouse, X } from "lucide-react";
 import { toast } from "sonner";
+import HandoverForm from "@/components/assets/HandoverForm";
+import PendingHandover from "@/components/assets/PendingHandover";
+import VehicleCard from "@/components/assets/VehicleCard";
 
 // "https://host/s/QR-000012" -> "QR-000012";  plain "QR-000012" -> "QR-000012"
 function parseCode(raw) {
@@ -20,13 +21,13 @@ function parseCode(raw) {
 export default function MyToolsPage() {
   const navigate = useNavigate();
   const { user } = useAuth();
+  const { t } = useTranslation();
   const [loading, setLoading] = useState(true);
-  const [tools, setTools] = useState([]);
-  const [warehouses, setWarehouses] = useState([]);
-  const [colleagues, setColleagues] = useState([]);
-  const [actionFor, setActionFor] = useState(null); // { id, mode: "handover" | "return" }
-  const [target, setTarget] = useState("");
-  const [busy, setBusy] = useState(false);
+  // RC90 WP-11: what I answer for, what waits for my „Прието“; an asset I gave stays mine
+  // until the other one accepts it (it carries its `pending` handover)
+  const [mine, setMine] = useState({ items: [], incoming: [] });
+  const [failed, setFailed] = useState(false);
+  const [actionFor, setActionFor] = useState(null); // { id, start: "people" | "warehouses" }
 
   // scanning
   const [scanning, setScanning] = useState(false);
@@ -38,22 +39,17 @@ export default function MyToolsPage() {
 
   const load = useCallback(async () => {
     if (!user?.id) return;
-    setLoading(true);
     try {
-      const [u, w, us] = await Promise.all([
-        API.get(`/assets/units?location_type=employee&location_id=${user.id}&page_size=100`),
-        API.get(`/warehouses?page_size=100&active_only=false`),
-        API.get(`/users`),
-      ]);
-      setTools(u.data?.items || []);
-      setWarehouses(w.data?.items || []);
-      setColleagues((us.data || []).filter((x) => x.id !== user.id && x.is_active !== false));
+      const r = await API.get("/assets/custody/my");
+      setMine({ items: r.data?.items || [], incoming: r.data?.incoming || [] });
+      setFailed(false);
     } catch (err) {
-      toast.error("Грешка при зареждане");
+      setFailed(true);
+      toast.error(t("wp11.error"));
     } finally {
       setLoading(false);
     }
-  }, [user]);
+  }, [user, t]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -104,23 +100,8 @@ export default function MyToolsPage() {
     }
   };
 
-  const doAction = async (unit) => {
-    if (!target) { toast.error("Избери къде"); return; }
-    setBusy(true);
-    try {
-      const body = actionFor.mode === "handover"
-        ? { action: "handover", to_type: "employee", to_id: target }
-        : { action: "return", to_type: "warehouse", to_id: target };
-      await API.post(`/assets/units/${unit.id}/move`, body);
-      toast.success(actionFor.mode === "handover" ? "Предаде инструмента" : "Върна в склада");
-      setActionFor(null); setTarget("");
-      load();
-    } catch (err) {
-      toast.error(err.response?.data?.detail || "Грешка");
-    } finally {
-      setBusy(false);
-    }
-  };
+  const tools = mine.items;
+  const changed = () => { setActionFor(null); load(); };
 
   return (
     <div className="min-h-screen bg-background p-4 max-w-md mx-auto">
@@ -149,43 +130,43 @@ export default function MyToolsPage() {
         </Button>
       )}
 
-      <p className="text-xs text-muted-foreground mb-2">При теб ({tools.length})</p>
+      {mine.incoming.length > 0 && (
+        <div className="mb-4 space-y-2" data-testid="incoming">
+          <p className="text-xs font-semibold text-amber-500">{t("wp11.my.incoming", { n: mine.incoming.length })}</p>
+          {mine.incoming.map((r) => <PendingHandover key={r.id} rec={r} canAccept onChanged={changed} />)}
+        </div>
+      )}
+
+      <p className="text-xs text-muted-foreground mb-2">{t("wp11.my.held", { n: tools.length })}</p>
       {loading ? (
         <div className="py-12 flex justify-center"><Loader2 className="w-6 h-6 animate-spin text-muted-foreground" /></div>
+      ) : failed ? (
+        <div className="py-10 text-center text-sm">
+          <p className="text-muted-foreground mb-3">{t("wp11.error")}</p>
+          <Button variant="outline" onClick={load}>{t("wp11.retry")}</Button>
+        </div>
       ) : tools.length === 0 ? (
-        <div className="py-10 text-center text-muted-foreground text-sm">Нямаш зачислени инструменти. Сканирай инструмент, за да го вземеш.</div>
+        <div className="py-10 text-center text-muted-foreground text-sm">{t("wp11.my.none")}</div>
       ) : (
         <div className="flex flex-col gap-2">
           {tools.map((it) => (
-            <div key={it.id} className="rounded-xl border border-border p-3">
+            <div key={it.id} className="rounded-xl border border-border p-3" data-testid={`mine-${it.id}`}>
               <div className="flex items-center gap-3">
-                <Wrench className="w-5 h-5 text-muted-foreground shrink-0" />
+                {it.kind === "vehicle" ? <Truck className="w-5 h-5 text-muted-foreground shrink-0" /> : <Wrench className="w-5 h-5 text-muted-foreground shrink-0" />}
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-semibold truncate">{it.item_name || "Актив"}{it.model ? ` · ${it.model}` : ""}</p>
                   <p className="text-[11px] text-muted-foreground font-mono">{it.qr_id}</p>
                 </div>
               </div>
-              {actionFor?.id === it.id ? (
-                <div className="mt-3 flex flex-col gap-2">
-                  <Select value={target} onValueChange={setTarget}>
-                    <SelectTrigger><SelectValue placeholder={actionFor.mode === "handover" ? "Избери колега" : "Избери склад"} /></SelectTrigger>
-                    <SelectContent>
-                      {(actionFor.mode === "handover" ? colleagues : warehouses).map((o) => (
-                        <SelectItem key={o.id} value={o.id}>
-                          {actionFor.mode === "handover" ? (`${o.first_name || ""} ${o.last_name || ""}`.trim() || o.email) : o.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <div className="flex gap-2">
-                    <Button onClick={() => doAction(it)} disabled={busy} className="flex-1">{busy ? <Loader2 className="w-4 h-4 animate-spin" /> : "Потвърди"}</Button>
-                    <Button variant="outline" onClick={() => { setActionFor(null); setTarget(""); }}>Отказ</Button>
-                  </div>
-                </div>
+              {it.kind === "vehicle" && <div className="mt-3"><VehicleCard vehicleId={it.id} /></div>}
+              {it.pending ? (
+                <div className="mt-3"><PendingHandover rec={it.pending} showUnit={false} canCancel canAccept={it.pending.recipient_type === "guest"} onChanged={changed} /></div>
+              ) : actionFor?.id === it.id ? (
+                <div className="mt-3"><HandoverForm key={actionFor.start} unitId={it.id} start={actionFor.start} onDone={changed} onCancel={() => setActionFor(null)} /></div>
               ) : (
                 <div className="mt-2 flex gap-2">
-                  <Button variant="outline" size="sm" className="flex-1" onClick={() => { setActionFor({ id: it.id, mode: "handover" }); setTarget(""); }}><Send className="w-3.5 h-3.5 mr-1" />Предай</Button>
-                  <Button variant="outline" size="sm" className="flex-1" onClick={() => { setActionFor({ id: it.id, mode: "return" }); setTarget(""); }}><Warehouse className="w-3.5 h-3.5 mr-1" />Върни в склад</Button>
+                  <Button variant="outline" className="flex-1 h-11" onClick={() => setActionFor({ id: it.id, start: "people" })} data-testid={`give-${it.id}`}><Send className="w-3.5 h-3.5 mr-1" />{t("wp11.give.button")}</Button>
+                  <Button variant="outline" className="flex-1 h-11" onClick={() => setActionFor({ id: it.id, start: "warehouses" })} data-testid={`return-${it.id}`}><Warehouse className="w-3.5 h-3.5 mr-1" />{t("wp11.return")}</Button>
                 </div>
               )}
             </div>

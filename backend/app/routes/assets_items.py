@@ -14,6 +14,7 @@ from app.db import db
 from app.master_data.legacy_adapter import guarded_identity_delete
 from app.deps.auth import get_current_user, require_admin
 from app.routes.asset_item_types import all_type_keys
+from app.services.assets.custody import hide_money
 from app.tenancy.data_access import TenantData
 
 
@@ -158,6 +159,7 @@ async def list_asset_items(
     )
     for it in items:
         it["asset_count"] = await _count_units(user["org_id"], it["id"])
+        hide_money(user, it, "purchase_price")               # R20 / Р182
 
     return {
         "items": items,
@@ -209,7 +211,7 @@ async def get_asset_item(item_id: str, user: dict = Depends(get_current_user)):
     if not item:
         raise HTTPException(status_code=404, detail="Not found")
     item["asset_count"] = await _count_units(user["org_id"], item_id)
-    return item
+    return hide_money(user, item, "purchase_price")
 
 
 @router.put("/assets/items/{item_id}")

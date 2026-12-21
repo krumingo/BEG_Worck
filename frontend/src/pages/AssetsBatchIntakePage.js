@@ -65,7 +65,7 @@ export default function AssetsBatchIntakePage() {
         avatar: x.avatar_url || null,
         role: roleLabels[x.role] || x.role || "",
       }));
-      setLocOptions(type === "employee" ? [{ id: "__guest__", name: "Гост (външен)", role: "външен" }, ...mapped] : mapped);
+      setLocOptions(mapped);        // RC90 WP-11: на гост се предава след заскладяването (телефон + срок)
     }).catch(() => setLocOptions([]));
   }, []);
 
@@ -139,7 +139,7 @@ export default function AssetsBatchIntakePage() {
       // Заскладяването НЕ влиза директно в склада — подава се за одобрение
       await API.post("/assets/intake/submit", {
         location_type: locType,
-        location_id: locId === "__guest__" ? null : locId,
+        location_id: locId,
         location_name: locName,
         suggestion: {
           name: s.name.trim(), type_label: s.type_label || null, type_key: s.type_key || null,

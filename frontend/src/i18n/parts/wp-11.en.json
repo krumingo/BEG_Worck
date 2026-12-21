@@ -1,1 +1,145 @@
-{}
+{
+  "nav": {
+    "vehicles": "Vehicles"
+  },
+  "wp11": {
+    "error": "That did not work — try again",
+    "retry": "Try again",
+    "save": "Save",
+    "saved": "Saved",
+    "cancel": "Back",
+    "confirm": "Confirm",
+    "holder": "Responsible",
+    "nobody": "nobody",
+    "you": "you",
+    "dueShort": "due back",
+    "return": "Return to store",
+    "to": {
+      "people": "Person",
+      "projects": "Site",
+      "warehouses": "Store",
+      "guest": "Guest"
+    },
+    "give": {
+      "button": "Hand over",
+      "send": "Hand over",
+      "sent": "Sent — waiting for “Accepted”",
+      "done": "Done",
+      "search": "Search by name",
+      "none": "Nobody to choose",
+      "note": "Note (optional)",
+      "due": "Due back (optional)",
+      "dueRequired": "Due back",
+      "rule": "Until the other person accepts, the responsibility stays as it is."
+    },
+    "guest": {
+      "name": "Guest's name",
+      "phone": "Phone",
+      "company": "Company",
+      "hint": "A guest cannot take a tool without a phone and a return date.",
+      "how": "How did the guest confirm? (signature, photo, in person)"
+    },
+    "accept": {
+      "button": "Accepted",
+      "guest": "The guest accepted",
+      "done": "Accepted — the responsibility has moved"
+    },
+    "refuse": {
+      "button": "Refuse",
+      "refused": "I do not accept it",
+      "problem": "There is a problem",
+      "why": "Why?",
+      "done": "Refused — the responsibility stays"
+    },
+    "takeBack": {
+      "button": "Withdraw",
+      "done": "The handover is withdrawn"
+    },
+    "pending": {
+      "still": "Waiting for “Accepted”. Until then responsible: {{name}}"
+    },
+    "my": {
+      "incoming": "Waiting for your “Accepted” ({{n}})",
+      "held": "You are responsible for ({{n}})",
+      "none": "No tools on your name. Scan a tool to take it."
+    },
+    "scan": {
+      "take": "I take it",
+      "takeFrom": "I take it from {{name}}",
+      "taken": "Accepted — you are now responsible for it",
+      "takeRule": "This accepts it and makes you responsible."
+    },
+    "history": {
+      "tab": "Handovers ({{n}})",
+      "none": "No handovers."
+    },
+    "status": {
+      "given": "Waiting",
+      "accepted": "Accepted",
+      "declined": "Refused",
+      "cancelled": "Withdrawn",
+      "released": "Passed on",
+      "returned": "Returned to store"
+    },
+    "vehicles": {
+      "title": "Vehicles",
+      "subtitle": "Mileage, oil and who is responsible",
+      "new": "New vehicle",
+      "edit": "Edit",
+      "none": "No vehicles yet.",
+      "asset": "Open the asset (QR, repairs)",
+      "name": "Name",
+      "plate": "Plate",
+      "brand": "Brand",
+      "model": "Model",
+      "km": "Mileage now",
+      "oil_last_km": "Last oil change — at km",
+      "oil_last_date": "Last oil change — date",
+      "oil_interval_km": "Oil every … km"
+    },
+    "km": {
+      "unit": "km",
+      "enter": "Mileage",
+      "save": "Save",
+      "saved": "Mileage saved",
+      "history": "Readings ({{n}})",
+      "lower": "lower than before",
+      "void": "remove",
+      "voidWhy": "Why remove this reading?",
+      "voided": "Reading removed"
+    },
+    "oil": {
+      "unknown": "Oil: no data",
+      "ok": "Oil in {{km}} km",
+      "due_soon": "Oil soon — {{km}} km left",
+      "overdue": "Oil overdue by {{km}} km",
+      "last": "Last change: {{km}} km, {{date}}. Next at {{next}} km.",
+      "noLast": "No oil change entered.",
+      "change": "Oil changed",
+      "saved": "Oil change saved"
+    },
+    "source": {
+      "initial": "initial",
+      "manual": "by hand",
+      "receipt": "from a receipt",
+      "trip_start": "trip start",
+      "trip_end": "trip end"
+    },
+    "stats": {
+      "title": "Costs of the month",
+      "total": "Total incl. VAT",
+      "per100": "l/100 km"
+    },
+    "costs": {
+      "fuel": "Fuel",
+      "oil": "Oil",
+      "other": "Other"
+    },
+    "receipts": {
+      "button": "Take from receipts",
+      "taken": "New drafts from receipts: {{n}}",
+      "badge": "from a receipt",
+      "accepts": "After approval {{name}} has to press “Accepted”"
+    }
+  }
+}

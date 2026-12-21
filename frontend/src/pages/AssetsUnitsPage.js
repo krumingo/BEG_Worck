@@ -22,9 +22,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Plus, Search, Loader2, Trash2, MapPin, Calendar, User, History, LayoutGrid, List, ShieldCheck, Pencil, X, Wrench, CheckCircle2 } from "lucide-react";
+import { Plus, Search, Loader2, Trash2, MapPin, Calendar, User, History, Send, LayoutGrid, List, ShieldCheck, Pencil, X, Wrench, CheckCircle2 } from "lucide-react";
 import { warrantyStatus } from "@/lib/warranty";
 import UnitQrBlock from "@/components/UnitQrBlock";
+import HandoverForm from "@/components/assets/HandoverForm";
 import { toast } from "sonner";
 
 const STATUS = {
@@ -96,6 +97,9 @@ export default function AssetsUnitsPage() {
   const [rSaving, setRSaving] = useState(false);
   const [employees, setEmployees] = useState([]);
   const [form, setForm] = useState(EMPTY);
+  // RC90 WP-11: „Предай“ (човек, обект, склад, гост) and the warehouse the form opened with
+  const [giveUnit, setGiveUnit] = useState(null);
+  const [placeWas, setPlaceWas] = useState("");
   const [saving, setSaving] = useState(false);
 
   const load = useCallback(async () => {
@@ -164,6 +168,7 @@ export default function AssetsUnitsPage() {
     setEditingId(u.id);
     setEditingName(u.item_name || "");
     setEditingQr(u.qr_id || "");
+    setPlaceWas(u.location_type === "warehouse" ? (u.location_id || "") : "");
     setForm({
       item_id: u.item_id || "",
       serial_no: u.serial_no || "",
@@ -186,8 +191,9 @@ export default function AssetsUnitsPage() {
         serial_no: form.serial_no.trim() || null,
         inventory_no: form.inventory_no.trim() || null,
         status: form.status,
-        location_type: form.location_id ? "warehouse" : null,
-        location_id: form.location_id || null,
+        // SKLAD-10: an edit sends a place only when the person chose another one here
+        ...(form.location_id && form.location_id !== (editingId ? placeWas : "")
+          ? { location_type: "warehouse", location_id: form.location_id } : {}),
         notes: form.notes.trim() || null,
         purchase_date: form.purchase_date || null,
         warranty_months: form.warranty_months === "" ? null : Number(form.warranty_months),
@@ -403,7 +409,10 @@ export default function AssetsUnitsPage() {
                       <p className="text-[10px] font-mono text-muted-foreground">{u.qr_id || u.serial_no || "—"}</p>
                     </div>
                   </div>
-                  <span className="text-sm inline-flex items-center gap-1 min-w-0"><MapPin className="w-3.5 h-3.5 text-primary shrink-0" /><span className="truncate">{u.location_name || "—"}</span></span>
+                  <span className="text-sm inline-flex items-center gap-1 min-w-0"><MapPin className="w-3.5 h-3.5 text-primary shrink-0" /><span className="min-w-0"><span className="block truncate">{u.location_name || "—"}</span>
+                    {u.holder_name && u.holder_name !== u.location_name && <span className="block truncate text-xs text-muted-foreground" data-testid={`holder-${u.id}`}>{t("wp11.holder")}: {u.holder_name}</span>}
+                    {u.pending_handover && <span className="block truncate text-xs text-amber-500" data-testid={`waiting-${u.id}`}>{t("wp11.status.given")}</span>}
+                  </span></span>
                   <span className="text-sm text-muted-foreground">{fmtDate(u.created_at)}</span>
                   <span className="text-sm text-muted-foreground truncate">{u.created_by_name || "—"}</span>
                   <div className="flex items-center justify-end gap-1">
@@ -412,6 +421,7 @@ export default function AssetsUnitsPage() {
                     ) : (
                       <Button variant="ghost" size="icon" onClick={() => openRepairSend(u)} data-testid={`repair-send-${u.id}`} title="На ремонт"><Wrench className="w-4 h-4 text-amber-500" /></Button>
                     )}
+                    {u.status !== "written_off" && <Button variant="ghost" size="icon" onClick={() => (u.pending_handover ? navigate(`/assets/units/${u.id}`) : setGiveUnit(u))} data-testid={`give-${u.id}`} title={t("wp11.give.button")}><Send className="w-4 h-4" /></Button>}
                     <Button variant="ghost" size="icon" onClick={() => openHistory(u)} data-testid={`hist-${u.id}`}><History className="w-4 h-4" /></Button>
                     {canWrite && <Button variant="ghost" size="icon" onClick={() => openEdit(u)} data-testid={`edit-${u.id}`}><Pencil className="w-4 h-4" /></Button>}
                   </div>
@@ -450,6 +460,14 @@ export default function AssetsUnitsPage() {
           )}
         </>
       )}
+
+      {/* RC90 WP-11: предаване */}
+      <Dialog open={!!giveUnit} onOpenChange={(o) => !o && setGiveUnit(null)}>
+        <DialogContent className="max-w-md max-h-[85vh] overflow-y-auto">
+          <DialogHeader><DialogTitle>{t("wp11.give.button")} · {giveUnit?.item_name}</DialogTitle></DialogHeader>
+          {giveUnit && <HandoverForm unitId={giveUnit.id} onDone={() => { setGiveUnit(null); load(); }} onCancel={() => setGiveUnit(null)} />}
+        </DialogContent>
+      </Dialog>
 
       {/* Create / Edit */}
       <Dialog open={modalOpen} onOpenChange={setModalOpen}>

@@ -22,6 +22,7 @@ router = APIRouter(tags=["AssetItemTypes"])
 BUILTIN_TYPES = [
     {"key": "machine", "label_bg": "Машина", "builtin": True},
     {"key": "tool", "label_bg": "Ръчен инструмент", "builtin": True},
+    {"key": "vehicle", "label_bg": "Превозно средство", "builtin": True},   # RC90 WP-11 (Р193)
 ]
 
 

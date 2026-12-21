@@ -5,18 +5,26 @@ Routes - Asset Intake Pending (заскладяване с одобрение).
 Админ преглежда → одобри (поединично или накуп) → ЧАК ТОГАВА се създава реален
 артикул + бройка + QR на избраното място. Или отхвърля.
 Едно правило за всички: и админ минава през pending.
-Нищо съществуващо не се променя — само нова колекция + reuse на създаването.
+
+RC90 WP-11: инструмент или машина, купени на бон, идват тук сами като чернова
+(``source = receipt``, ``services/assets/intake.py``, Р197). Одобрението е веднъж: записът се
+заема (``approving``), преди да се създаде каквото и да е, така че двама одобряващи не правят
+две бройки (SKLAD-14). Човек отговаря за вещта чак след своето „Прието“ — одобрението му я
+предава, не му я записва (FLOW-011).
 """
 from fastapi import APIRouter, Depends, HTTPException
 from typing import Optional, List
 from pydantic import BaseModel
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import uuid
 
 from app.db import db
 from app.deps.auth import get_current_user, require_admin
 from app.routes.asset_item_types import all_type_keys, BUILTIN_TYPES
 from app.routes.assets_qr import _make_qr
+from app.services.assets import custody as cs
+from app.services.assets.intake import drafts_from_invoices
+from app.services.assets.vehicles import new_unit_fields
 from app.tenancy.guard import TenantContext
 from app.permissions.deps import require_permission
 from app.tenancy.data_access import TenantData
@@ -29,6 +37,8 @@ def _tenant(user: dict) -> TenantData:
 router = APIRouter(tags=["AssetIntakePending"])
 
 REVIEW_ROLES = ["Admin", "Owner"]
+#: an approval that died half-way is taken over after this long
+CLAIM_MINUTES = 10
 
 
 class IntakeSubmit(BaseModel):
@@ -67,6 +77,10 @@ async def submit_intake(data: IntakeSubmit, user: dict = Depends(get_current_use
     tenant = _tenant(user)
     if not await _can_submit(user):
         raise HTTPException(status_code=403, detail="Нямате право да заскладявате")
+    if data.location_type == "guest":
+        # FLOW-011: a guest needs a phone and a return date — a handover of an existing asset
+        raise HTTPException(status_code=422,
+                            detail="На гост се предава след заскладяването — с телефон и срок за връщане")
     rec = {
         "id": str(uuid.uuid4()),
         "org_id": user["org_id"],
@@ -91,18 +105,27 @@ async def submit_intake(data: IntakeSubmit, user: dict = Depends(get_current_use
 async def list_pending(user: dict = Depends(require_admin)):
     tenant = _tenant(user)
     recs = await tenant.asset_intake_pending.find(
-        {"org_id": user["org_id"], "status": "pending"}, {"_id": 0}
+        {"org_id": user["org_id"], "status": {"$in": ["pending", "approving"]}}, {"_id": 0}
     ).sort("submitted_at", 1).to_list(500)
     return {"items": recs, "count": len(recs)}
 
 
-async def _materialize(org: str, rec: dict, reviewer: dict, db_handle=None):
-    """Създава реалния артикул + бройка + QR от одобрен pending запис.
+async def _materialize(tenant: TenantData, rec: dict, reviewer: dict) -> dict:
+    """Създава реалния артикул + бройка + QR от зает (``approving``) запис.
 
-    W0-02 PR-04: `db_handle` (tenant-resolved) makes every write of this helper
-    land in the caller's tenant database; default is the legacy global handle.
+    W0-02 PR-04: `tenant` is bound to the tenant-resolved handle of the caller, so every
+    write lands in the caller's tenant database. A second run for the same record (a taken
+    over approval) finds the asset by ``from_intake`` and only finishes the handover.
     """
-    _db = db if db_handle is None else db_handle
+    org, _db = tenant.org_id, tenant._db                              # noqa: SLF001
+    person = rec.get("location_id") if rec.get("location_type") == "employee" else None
+    if person:
+        u = await tenant.users.get(person, {"_id": 0, "id": 1, "is_active": 1})
+        person = person if u and u.get("is_active") is not False else None
+    made = await tenant.asset_units.find_one({"from_intake": rec["id"]}, {"_id": 0})
+    if made:
+        return await _hand_to(tenant, reviewer, person,
+                              {"item_id": made["item_id"], "unit_id": made["id"], "qr_id": made["qr_id"]})
     s = rec.get("suggestion", {})
     # тип
     type_key = s.get("type_key")
@@ -111,13 +134,13 @@ async def _materialize(org: str, rec: dict, reviewer: dict, db_handle=None):
         keys = await all_type_keys(org, db_handle=_db)
         # съпоставяне по label
         label_map = {b["label_bg"].lower(): b["key"] for b in BUILTIN_TYPES}
-        async for t in _db.asset_item_types.find({"org_id": org}, {"_id": 0, "key": 1, "label_bg": 1}):
+        async for t in tenant.asset_item_types.find({}, {"_id": 0, "key": 1, "label_bg": 1}):
             label_map[(t["label_bg"] or "").lower()] = t["key"]
         type_key = label_map.get(label.lower())
         if not type_key:
             import re
             type_key = re.sub(r"[^a-z0-9а-я]+", "_", label.lower()).strip("_") or "tool"
-            await _db.asset_item_types.insert_one({
+            await tenant.asset_item_types.insert_one({
                 "id": str(uuid.uuid4()), "org_id": org, "key": type_key,
                 "label_bg": label, "created_by": reviewer["id"],
             })
@@ -126,9 +149,11 @@ async def _materialize(org: str, rec: dict, reviewer: dict, db_handle=None):
 
     # артикул — съществуващ или нов
     item_id = rec.get("matched_item_id")
+    if item_id and not await tenant.asset_items.get(item_id, {"_id": 0, "id": 1}):
+        item_id = None
     if not item_id:
         item_id = str(uuid.uuid4())
-        await _db.asset_items.insert_one({
+        await tenant.asset_items.insert_one({
             "id": item_id, "org_id": org, "name": (s.get("name") or "").strip() or "Без име",
             "type": type_key, "group": s.get("group"), "brand": s.get("brand"), "model": s.get("model"),
             "article_no": s.get("article_no"), "unit": "бр",
@@ -144,26 +169,64 @@ async def _materialize(org: str, rec: dict, reviewer: dict, db_handle=None):
 
     # бройка + QR
     unit_id = str(uuid.uuid4())
-    item = await _db.asset_items.find_one({"id": item_id, "org_id": org}, {"_id": 0})
+    item = await tenant.asset_items.get(item_id, {"_id": 0, "name": 1, "type": 1})
     code = (s.get("serial_no") or "").strip()
     qr = await _make_qr(org, reviewer["id"], "asset_unit", unit_id, (item or {}).get("name", ""), code,
                         db_handle=_db)
     loc_type = rec.get("location_type")
     loc_id = rec.get("location_id")
-    # guest локация се пази като тип guest с името
-    await _db.asset_units.insert_one({
+    if loc_type == "employee":
+        loc_type = loc_id = None        # идва при човека чак с неговото „Прието“
+    # guest локация (стари записи) се пази като тип guest с името
+    await tenant.asset_units.insert_one({
         "id": unit_id, "org_id": org, "item_id": item_id, "qr_id": qr["qr_id"],
         "serial_no": code or None, "inventory_no": None, "status": "available",
         "location_type": loc_type if loc_id or loc_type == "guest" else None,
-        "location_id": loc_id, "location_name_cached": rec.get("location_name"),
+        "location_id": loc_id, "location_name_cached": rec.get("location_name") if loc_type else None,
         # дата/гаранция/цена на ниво БРОЙКА (всяка вещ си има своите)
         "purchase_date": s.get("purchase_date") or datetime.now(timezone.utc).date().isoformat(),
         "warranty_months": s.get("warranty_months"),
         "purchase_price": s.get("estimated_price_eur"),
         "notes": None, "is_active": True, "created_at": _now(), "created_by": reviewer["id"],
         "from_intake": rec["id"],
+        **{k: rec[k] for k in ("source_receipt_id", "source_invoice_id", "source_line_id",
+                               "supplier_name", "document_no") if rec.get(k)},
+        **new_unit_fields((item or {}).get("type")),
     })
-    return {"item_id": item_id, "unit_id": unit_id, "qr_id": qr["qr_id"]}
+    return await _hand_to(tenant, reviewer, person,
+                          {"item_id": item_id, "unit_id": unit_id, "qr_id": qr["qr_id"]})
+
+
+async def _hand_to(tenant: TenantData, reviewer: dict, person: Optional[str], refs: dict) -> dict:
+    if not person:
+        return refs
+    unit = await cs.state(tenant, refs["unit_id"], reviewer)
+    if unit["holder_user_id"] != person and not unit["pending"]:
+        await cs.handover(tenant, reviewer, refs["unit_id"], {"custodian_user_id": person}, system=True)
+    return {**refs, "waiting_for": person}
+
+
+async def _approve(tenant: TenantData, intake_id: str, user: dict) -> Optional[dict]:
+    """Одобрение веднъж: ``None`` = някой друг вече го е разгледал."""
+    stale = (datetime.now(timezone.utc) - timedelta(minutes=CLAIM_MINUTES)).isoformat()
+    rec = await tenant.asset_intake_pending.find_one_and_update(
+        {"id": intake_id, "$or": [{"status": "pending"},
+                                  {"status": "approving", "claimed_at": {"$lt": stale}}]},
+        {"$set": {"status": "approving", "claimed_at": _now(), "claimed_by": user["id"]}},
+        projection={"_id": 0})
+    if rec is None:
+        return None
+    try:
+        created = await _materialize(tenant, rec, user)
+    except Exception:
+        await tenant.asset_intake_pending.update_one(
+            {"id": intake_id, "status": "approving"}, {"$set": {"status": "pending"}})
+        raise
+    await tenant.asset_intake_pending.update_one(
+        {"id": intake_id, "status": "approving"},
+        {"$set": {"status": "approved", "reviewed_by": user["id"], "reviewed_at": _now(), "created_refs": created}},
+    )
+    return created
 
 
 @router.post("/assets/intake/{intake_id}/approve")
@@ -178,18 +241,15 @@ async def approve_intake(
     # W0-02 PR-04: ONE tenant for authorization, ownership and data. In
     # off/shadow ctx is the legacy compat context (user["org_id"] + global db,
     # exactly as before); in enforce it is the registry-resolved active tenant.
-    org = ctx.org_id
     tdb = await ctx.db()
     rec = await tdb.asset_intake_pending.find_one({"id": intake_id, **ctx.owner_filter()}, {"_id": 0})
     if not ctx.owns(rec):
         raise HTTPException(status_code=404, detail="Not found")   # foreign == missing
-    if rec["status"] != "pending":
+    if rec["status"] not in ("pending", "approving"):
         raise HTTPException(status_code=400, detail="Already reviewed")
-    created = await _materialize(org, rec, user, db_handle=tdb)
-    await tdb.asset_intake_pending.update_one(
-        {"id": intake_id, **ctx.owner_filter()},
-        {"$set": {"status": "approved", "reviewed_by": user["id"], "reviewed_at": _now(), "created_refs": created}},
-    )
+    created = await _approve(TenantData.for_context(tdb, ctx), intake_id, user)
+    if created is None:
+        raise HTTPException(status_code=400, detail="Already reviewed")
     return {"ok": True, **created}
 
 
@@ -200,22 +260,21 @@ class BulkApprove(BaseModel):
 @router.post("/assets/intake/approve-bulk")
 async def approve_bulk(data: BulkApprove, user: dict = Depends(require_admin)):
     tenant = _tenant(user)
-    org = user["org_id"]
     done, failed = [], []
-    for iid in data.ids:
-        rec = await tenant.asset_intake_pending.find_one({"id": iid, "org_id": org, "status": "pending"}, {"_id": 0})
-        if not rec:
-            failed.append(iid); continue
+    for iid in dict.fromkeys(data.ids):
         try:
-            created = await _materialize(org, rec, user)
-            await tenant.asset_intake_pending.update_one(
-                {"id": iid, "org_id": org},
-                {"$set": {"status": "approved", "reviewed_by": user["id"], "reviewed_at": _now(), "created_refs": created}},
-            )
-            done.append(iid)
+            created = await _approve(tenant, iid, user)
         except Exception:
-            failed.append(iid)
+            created = None
+        (failed if created is None else done).append(iid)
     return {"approved": done, "failed": failed}
+
+
+@router.post("/assets/intake/sync-receipts")
+async def sync_receipts(user: dict = Depends(require_admin)):
+    """„Вземи от боновете“ — черновите за инструменти от вече одобрени бонове, които още
+    нямат такива. Може да се пуска колкото пъти трябва: нищо не се дублира."""
+    return {"created": len(await drafts_from_invoices(_tenant(user), None))}
 
 
 @router.get("/assets/intake/locations")
@@ -251,11 +310,10 @@ async def intake_locations(type: str, user: dict = Depends(get_current_user)):
 async def reject_intake(intake_id: str, user: dict = Depends(require_admin)):
     tenant = _tenant(user)
     org = user["org_id"]
-    rec = await tenant.asset_intake_pending.find_one({"id": intake_id, "org_id": org, "status": "pending"}, {"_id": 0})
-    if not rec:
-        raise HTTPException(status_code=404, detail="Not found")
-    await tenant.asset_intake_pending.update_one(
-        {"id": intake_id, "org_id": org},
+    res = await tenant.asset_intake_pending.update_one(
+        {"id": intake_id, "org_id": org, "status": "pending"},
         {"$set": {"status": "rejected", "reviewed_by": user["id"], "reviewed_at": _now()}},
     )
+    if res.matched_count != 1:
+        raise HTTPException(status_code=404, detail="Not found")
     return {"ok": True}
