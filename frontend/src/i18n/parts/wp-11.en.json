@@ -116,7 +116,8 @@
       "last": "Last change: {{km}} km, {{date}}. Next at {{next}} km.",
       "noLast": "No oil change entered.",
       "change": "Oil changed",
-      "saved": "Oil change saved"
+      "saved": "Oil change saved",
+      "needsKm": "Enter the mileage for an oil change"
     },
     "source": {
       "initial": "initial",
@@ -128,18 +129,30 @@
     "stats": {
       "title": "Costs of the month",
       "total": "Total incl. VAT",
-      "per100": "l/100 km"
+      "per100": "l/100 km",
+      "own": "My receipts of the month",
+      "documents": "Documents ({{n}})"
     },
     "costs": {
       "fuel": "Fuel",
       "oil": "Oil",
-      "other": "Other"
+      "other": "Other",
+      "repair": "Repair",
+      "consumables": "Consumables"
     },
     "receipts": {
       "button": "Take from receipts",
       "taken": "New drafts from receipts: {{n}}",
       "badge": "from a receipt",
       "accepts": "After approval {{name}} has to press “Accepted”"
+    },
+    "car": {
+      "title": "My car",
+      "none": "You have no car. When one is handed to you, “Accepted” will appear here.",
+      "give": "Hand over the car",
+      "receipt": "Receipt for the car",
+      "receipts": "My receipts",
+      "warranty": "Warranty until {{date}}"
     }
   }
 }

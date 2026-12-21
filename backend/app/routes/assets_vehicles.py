@@ -13,7 +13,8 @@ person like any other asset; these routes add the plate, the kilometres and the 
   POST /assets/vehicles/{id}/km              a reading by hand, or of a trip start / end
   POST /assets/vehicles/{id}/oil-change      km + date; the counter starts again
   POST /assets/vehicles/{id}/km/{rid}/void   the office takes back a wrong reading
-  GET  /assets/vehicles/{id}/stats?month=    costs, l/100 km, € per km (office / own car)
+  GET  /assets/vehicles/{id}/stats?month=    costs, l/100 km, € per km (office / own car;
+                                             a field role: only his own receipts, Р182)
 
 A reading from a fuel or car receipt needs no call: the receipt carries ``odometer_km``.
 """
@@ -63,7 +64,7 @@ class VehicleUpdate(BaseModel):
 
 
 class KmReading(BaseModel):
-    km: Any
+    km: Any = None                     # missing → 422 with a plain text, not a schema error
     date: Optional[str] = None
     note: Optional[str] = None
     trip_id: Optional[str] = None
@@ -225,6 +226,8 @@ async def add_km(vehicle_id: str, data: KmReading, user: dict = Depends(get_curr
 @router.post("/assets/vehicles/{vehicle_id}/oil-change")
 async def oil_change(vehicle_id: str, data: KmReading, user: dict = Depends(get_current_user)):
     tenant = _tenant(user)
+    if data.km is None:
+        raise HTTPException(status_code=422, detail=vh.OIL_NEEDS_KM)
     await _writable(tenant, user, vehicle_id)
     await vh.record_km(tenant, user, vehicle_id, vh.parse_km(data.km), on=vh.parse_date(data.date),
                        source=vh.SRC_MANUAL, oil_change=True, note=cs.text(data.note))
@@ -248,4 +251,4 @@ async def vehicle_stats(vehicle_id: str, month: Optional[str] = None,
     v = await vh.get_vehicle(tenant, vehicle_id)
     if not await vh.may_see_costs(tenant, user, v):
         raise HTTPException(status_code=403, detail="Разходите се виждат от офиса и от този, при когото е колата")
-    return await vh.stats(tenant, v, month or vh.today()[:7])
+    return await vh.stats(tenant, v, month or vh.today()[:7], user)
