@@ -248,7 +248,6 @@ async def _closed(c, status):
 
 
 @real
-@pytest.mark.xfail(strict=True, reason="BOT4-08")
 def test_15_financially_closed_object_takes_no_new_extra_work(monkeypatch):
     async def sc(c, op):
         await _closed(c, "FinanciallyClosed")
@@ -258,7 +257,6 @@ def test_15_financially_closed_object_takes_no_new_extra_work(monkeypatch):
 
 
 @real
-@pytest.mark.xfail(strict=True, reason="BOT4-08")
 def test_16_financially_closed_object_takes_no_attendance(monkeypatch):
     async def sc(c, op):
         await _closed(c, "FinanciallyClosed")

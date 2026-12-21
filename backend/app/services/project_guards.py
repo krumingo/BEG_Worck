@@ -6,10 +6,12 @@ from fastapi import HTTPException
 from app.db import db
 from app.tenancy.data_access import TenantData
 
-BLOCKED_STATUSES = {"Completed", "Cancelled", "Archived"}
+# BOT4-08 (FLOW-001 P-10): „Приключен финансово“ comes after Completed and is just as closed
+BLOCKED_STATUSES = {"Completed", "FinanciallyClosed", "Cancelled", "Archived"}
 
 STATUS_BG = {
     "Completed": "Приключен",
+    "FinanciallyClosed": "Приключен финансово",
     "Cancelled": "Отменен",
     "Archived": "Архивиран",
 }
@@ -31,7 +33,7 @@ async def refuse_if_deleted(tenant: TenantData, project_id) -> None:
 
 async def check_project_writable(project_id: str, org_id: str, action: str = "запис"):
     """
-    Raises 400 if project is Completed/Cancelled/Archived.
+    Raises 400 if project is Completed/FinanciallyClosed/Cancelled/Archived.
     Call before any write that adds new operational data to a project.
     """
     tenant = TenantData.for_resolved_org(db, org_id)
