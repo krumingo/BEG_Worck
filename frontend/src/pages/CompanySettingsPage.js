@@ -6,6 +6,7 @@ import { canEditCompanySettings, canReadFinanceSettings } from "@/lib/screenAcce
 import PaymentLimitSettings from "@/components/approvals/PaymentLimitSettings";   // RC90 WP-14 (Р118)
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import AiSettings from "@/components/AiSettings";   // RC90 WP-09 (Р76)
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
@@ -482,6 +483,8 @@ export default function CompanySettingsPage() {
           </div>
         </div>
       )}
+
+      <AiSettings />
 
       <div className="rounded-xl border border-border bg-card p-4 mt-4">
         <h3 className="font-semibold mb-1 flex items-center gap-2"><Building2 className="w-4 h-4" />Заскладяване на активи</h3>

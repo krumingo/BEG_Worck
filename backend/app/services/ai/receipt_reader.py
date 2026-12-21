@@ -22,7 +22,7 @@ Order of things (CLAUDE.md §4, §10):
 
 Statuses of a reading: ``read`` · ``unreadable`` (the AI could not read it —
 "Изпрати така — офисът ще я провери") · ``ai_disabled`` · ``refused`` ·
-``failed`` · ``unsupported`` (file type the AI cannot take) · ``missing``.
+``failed`` · ``unsupported`` (file type the AI cannot take) · ``missing`` · ``archived`` (FLOW-029: refused before any call).
 """
 from __future__ import annotations
 
@@ -33,7 +33,7 @@ from typing import Any, Dict, List, Optional
 
 from app.db import db
 from app.services.ai import provider
-from app.services.ai.files import OriginalNotFound, load_original
+from app.services.ai.files import OriginalArchived, OriginalNotFound, load_original
 from app.services.ai.redact import redact_personal
 from app.tenancy.data_access import TenantData
 
@@ -49,6 +49,7 @@ STATUS_REFUSED = "refused"
 STATUS_FAILED = "failed"
 STATUS_UNSUPPORTED = "unsupported"
 STATUS_MISSING = "missing"
+STATUS_ARCHIVED = "archived"
 
 MANUAL_WARNING = "Въведете данните ръчно от документа."
 AI_DISABLED_WARNING = "AI не е настроен — данните не са разчетени автоматично."
@@ -57,6 +58,7 @@ REFUSED_WARNING = "AI отказа да разчете документа."
 FAILED_WARNING = "AI е недостъпен в момента — опитай пак или въведи ръчно."
 UNSUPPORTED_WARNING = "Този вид файл не може да се разчете от AI (снимка JPG/PNG/WEBP или PDF)."
 MISSING_WARNING = "Оригиналът не е намерен — първо се качва файлът."
+ARCHIVED_WARNING = "Файлът е архивиран — AI не го чете."
 LOW_CONFIDENCE_WARNING = "Някои редове са разчетени с ниска увереност — провери ги."
 
 #: Below this a line is marked for checking.
@@ -273,6 +275,8 @@ async def read_receipt(org_id: str, file_id: str, user_id: Optional[str]) -> Dic
     status of the returned reading says what happened."""
     try:
         original = await load_original(org_id, file_id)
+    except OriginalArchived:
+        return _empty_reading(STATUS_ARCHIVED, [ARCHIVED_WARNING, MANUAL_WARNING], file_id=file_id)
     except OriginalNotFound:
         return _empty_reading(STATUS_MISSING, [MISSING_WARNING, MANUAL_WARNING], file_id=file_id)
     sha = original["sha256"]

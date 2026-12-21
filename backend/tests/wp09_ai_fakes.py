@@ -35,6 +35,23 @@ class FakeMessages:
             usage=types.SimpleNamespace(input_tokens=o.usage[0], output_tokens=o.usage[1]))
 
 
+class FakeModels:
+    """``client.models.list()`` — an async iterator, as the SDK's paginator."""
+
+    def __init__(self, owner: "FakeClient"):
+        self._owner = owner
+
+    def list(self, **kw):
+        self._owner.model_lists.append(kw)
+
+        async def _pages():
+            if self._owner.models_fail is not None:
+                raise self._owner.models_fail
+            for m in self._owner.model_rows:
+                yield m
+        return _pages()
+
+
 class FakeClient:
     """Callable like ``client_factory(api_key)``; records keys and request kwargs."""
 
@@ -43,6 +60,10 @@ class FakeClient:
         self.answer, self.fail, self.stop_reason, self.usage = answer, fail, stop_reason, usage
         self.calls: List[Dict[str, Any]] = []
         self.keys: List[str] = []
+        self.model_rows: List[Any] = []
+        self.model_lists: List[Dict[str, Any]] = []
+        self.models_fail: Optional[BaseException] = None
+        self.models = FakeModels(self)
         self.messages = FakeMessages(self)
         self.beta = types.SimpleNamespace(messages=FakeMessages(self))
 
@@ -63,7 +84,7 @@ def install_configured_ai(setattr_fn: Callable[[Any, str, Any], None], answer: A
     ``{"client": FakeClient, "events": [...]}``. ``setattr_fn`` is
     ``monkeypatch.setattr`` (restored after the test) or ``setattr`` (a child
     process that ends anyway). ``db`` / ``upload_dir``: where stored originals
-    of the photo paths go (``app/services/ai/files.py``)."""
+    of the photo paths go (``app/services/media/storage.upload_dir``)."""
     from app.services.ai import files, provider
     client = FakeClient(answer)
     events: List[Dict[str, Any]] = []
@@ -83,7 +104,8 @@ def install_configured_ai(setattr_fn: Callable[[Any, str, Any], None], answer: A
         setattr_fn(files, "db", db)
     if upload_dir is not None:
         from pathlib import Path
-        setattr_fn(files, "UPLOAD_DIR", Path(upload_dir))
+        from app.services.media import storage
+        setattr_fn(storage, "upload_dir", lambda: Path(upload_dir))
     return {"client": client, "events": events}
 
 

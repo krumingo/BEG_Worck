@@ -11,25 +11,24 @@ RC90 WP-09 / CLAUDE.md §4 — the original is stored BEFORE any AI processing.
 ``media_files`` is the existing file collection (FLOW-016 for the test = fields
 on ``media_files``, WP-10). Fields written here: the existing ones plus
 ``sha256`` (new for rows written by this module; WP-10 owns the general
-registry fields and duplicate detection).
+registry fields and duplicate detection). The folder is the uploader's own
+(``services/media/storage.upload_dir``), so the reader finds what was uploaded.
 """
 from __future__ import annotations
 
 import base64
 import binascii
 import hashlib
-import os
 import re
 import uuid
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import Any, Dict, Optional
 
 from app.db import db
+from app.services.media import storage
+from app.services.media.registry import is_archived
 from app.tenancy.data_access import TenantData
 
-#: Same folder the existing upload routes write to (media.py, ocr_invoice.py).
-UPLOAD_DIR = Path(os.environ.get("BEG_UPLOAD_DIR") or "/app/backend/uploads")
 _SAFE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,200}$")
 _DATA_URL = re.compile(r"^data:([a-zA-Z0-9.+/-]+);base64,", re.IGNORECASE)
 _EXT = {"image/jpeg": "jpg", "image/png": "png", "image/gif": "gif", "image/webp": "webp"}
@@ -37,6 +36,10 @@ _EXT = {"image/jpeg": "jpg", "image/png": "png", "image/gif": "gif", "image/webp
 
 class OriginalNotFound(LookupError):
     """No stored original for this file id in this tenant."""
+
+
+class OriginalArchived(OriginalNotFound):
+    """The original is archived (FLOW-029): out of normal use, so AI does not read it."""
 
 
 def _tenant(org_id: str) -> TenantData:
@@ -51,17 +54,20 @@ async def load_original(org_id: str, file_id: str) -> Dict[str, Any]:
     """``{"media": row, "content": bytes, "sha256": hex}`` of a stored original.
 
     The row is read in THIS tenant only; a file id of another tenant is
-    :class:`OriginalNotFound`, as is a missing file on disk."""
+    :class:`OriginalNotFound`, as is a missing file on disk. An archived file is
+    :class:`OriginalArchived` for every role — its content is not even opened."""
     if not file_id:
         raise OriginalNotFound("no file id")
     media = await _tenant(org_id).media_files.find_one(
         {"id": file_id, "org_id": org_id}, {"_id": 0})
     if not media:
         raise OriginalNotFound("unknown file id")
+    if is_archived(media):
+        raise OriginalArchived("archived file")
     name = str(media.get("stored_filename") or "")
     if not _SAFE_NAME.match(name):
         raise OriginalNotFound("stored file name is not a plain file name")
-    path = UPLOAD_DIR / name
+    path = storage.upload_dir() / name
     if not path.is_file():
         raise OriginalNotFound("stored file is missing")
     content = path.read_bytes()
@@ -88,8 +94,9 @@ async def store_original(user: Dict[str, Any], content: bytes, *, context_type: 
     mt = media_type or sniff_image_type(content[:16]) or "application/octet-stream"
     file_id = str(uuid.uuid4())
     stored = "%s.%s" % (file_id, _EXT.get(mt, "bin"))
-    UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
-    (UPLOAD_DIR / stored).write_bytes(content)
+    folder = storage.upload_dir()
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / stored).write_bytes(content)
     now = datetime.now(timezone.utc).isoformat()
     row = {
         "id": file_id, "org_id": org_id, "owner_user_id": user.get("id"),

@@ -80,7 +80,6 @@ def test_every_screen_that_uploads_a_file_uses_the_shared_uploader():
 
 
 # ═════════════════════════════════════════ WP-09: where the firm switches AI on, where a receipt is read
-@pytest.mark.xfail(strict=True, reason="BOT6-05")
 def test_there_is_a_screen_where_the_owner_puts_the_ai_key_and_model():
     """Р76: «ключът и моделът са в настройките». The API (PUT /api/ai/settings) exists; without a
     screen the Owner cannot enter the key without a tool."""

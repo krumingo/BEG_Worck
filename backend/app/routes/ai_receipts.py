@@ -3,6 +3,8 @@ RC90 WP-09 — AI settings of the firm and Claude reading a receipt / invoice.
 
     GET  /api/ai/status                      any user: is AI available for my firm?
     GET  /api/ai/settings                    Owner / Admin: switch, model, key source (never the key)
+                                             ?with_models=true (Owner): also the models the
+                                             key may use, asked from the provider now
     PUT  /api/ai/settings                    Owner only: switch, model, key (stored encrypted)
     POST /api/ai/receipts/read-file          read a stored original -> reading (writes nothing)
     POST /api/ai/receipts/{intake_id}/read   read the intake's original -> fills the
@@ -11,6 +13,7 @@ RC90 WP-09 — AI settings of the firm and Claude reading a receipt / invoice.
 
 Р76: without key / model / switch the AI is off and every path answers with an
 empty reading + "AI не е настроен" — never a 500; manual entry continues.
+An archived file is refused with 410 before any call (FLOW-029).
 """
 from __future__ import annotations
 
@@ -23,6 +26,7 @@ from app.db import db
 from app.deps.auth import get_current_user
 from app.services.ai import provider, receipt_reader
 from app.services.ai import settings as ai_settings
+from app.services.media.registry import refuse
 from app.tenancy.data_access import TenantData
 
 router = APIRouter(tags=["AI"])
@@ -70,10 +74,16 @@ async def ai_status(user: dict = Depends(get_current_user)):
 
 
 @router.get("/ai/settings")
-async def get_ai_settings(user: dict = Depends(get_current_user)):
+async def get_ai_settings(with_models: bool = False, user: dict = Depends(get_current_user)):
     if user.get("role") not in SETTINGS_READ_ROLES:
         raise HTTPException(status_code=403, detail="Само собственик или администратор")
-    return ai_settings.public_view(await ai_settings.resolve(user["org_id"]))
+    if with_models and user.get("role") not in SETTINGS_WRITE_ROLES:
+        raise HTTPException(status_code=403, detail="Моделът се избира само от собственика")
+    view = ai_settings.public_view(await ai_settings.resolve(user["org_id"]))
+    if with_models:
+        found = await provider.list_models(user["org_id"])
+        view.update(models=found["models"], models_status=found["status"])
+    return view
 
 
 @router.put("/ai/settings")
@@ -97,6 +107,13 @@ async def put_ai_settings(data: AISettingsUpdate, user: dict = Depends(get_curre
 
 # ── reading ────────────────────────────────────────────────────────
 
+async def _read(user: dict, file_id: Optional[str]) -> dict:
+    reading = await receipt_reader.read_receipt(user["org_id"], file_id, user["id"])
+    if reading["status"] == receipt_reader.STATUS_ARCHIVED:
+        raise refuse(410, "MEDIA_ARCHIVED", receipt_reader.ARCHIVED_WARNING)
+    return reading
+
+
 @router.post("/ai/receipts/read-file")
 async def read_file(data: ReadFile, user: dict = Depends(get_current_user)):
     media = await _tenant(user).media_files.find_one(
@@ -105,7 +122,7 @@ async def read_file(data: ReadFile, user: dict = Depends(get_current_user)):
         raise HTTPException(status_code=404, detail="Файлът не е намерен")
     if media.get("owner_user_id") != user["id"] and user.get("role") not in OFFICE_ROLES:
         raise HTTPException(status_code=403, detail="Само своите файлове")
-    return await receipt_reader.read_receipt(user["org_id"], data.file_id, user["id"])
+    return await _read(user, data.file_id)
 
 
 @router.post("/ai/receipts/{intake_id}/read")
@@ -120,7 +137,7 @@ async def read_into_intake(intake_id: str, user: dict = Depends(get_current_user
         raise HTTPException(status_code=403, detail="Само своите бележки")
     if doc.get("status") in receipt_reader.FINAL_STATUSES:
         raise HTTPException(status_code=409, detail="Already finalized")
-    reading = await receipt_reader.read_receipt(user["org_id"], doc.get("media_id"), user["id"])
+    reading = await _read(user, doc.get("media_id"))
     try:
         return await receipt_reader.apply_reading_to_intake(user["org_id"], intake_id, reading)
     except receipt_reader.IntakeNotFound:
