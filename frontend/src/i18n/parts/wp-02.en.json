@@ -1,1 +1,218 @@
-{}
+{
+  "nav": {
+    "portal": "Field",
+    "portalBoard": "Board",
+    "portalProjects": "Projects",
+    "portalPeople": "People",
+    "portalCheck": "Review"
+  },
+  "wp02": {
+    "h": "{{n}} h",
+    "hours": "Hours",
+    "less": "Less",
+    "more": "More",
+    "close": "Close",
+    "remove": "Remove",
+    "note": "Note",
+    "photo": "Photo",
+    "send": "Send",
+    "search": "Search",
+    "retry": "Try again",
+    "refresh": "Refresh",
+    "loading": "Loading",
+    "object": "Site",
+    "back": "Back to {{screen}}",
+    "screen": {
+      "home": "Today",
+      "board": "Board",
+      "report": "Report",
+      "hours": "Hours",
+      "team": "Team",
+      "management": "Management",
+      "projects": "Projects",
+      "project": "Site",
+      "check": "Review",
+      "stats": "Statistics",
+      "people": "People",
+      "previous": "the previous screen"
+    },
+    "tile": {
+      "report": "Report",
+      "team": "Team",
+      "management": "Management",
+      "check": "Review",
+      "people": "People",
+      "projects": "Projects",
+      "stats": "Statistics",
+      "hours": "Hours",
+      "tools": "Tools",
+      "absence": "Absence",
+      "panel": "More",
+      "office": "Office",
+      "trip": "My trip",
+      "requests": "Requests",
+      "delivery": "Deliveries",
+      "receipts": "Purchases",
+      "accountable": "Accountable"
+    },
+    "home": {
+      "today": "Reported today",
+      "noReport": "No report yet",
+      "custody": "Tools waiting for you to accept: {{n}}"
+    },
+    "day": {
+      "today": "Today",
+      "yesterday": "Yesterday"
+    },
+    "period": {
+      "today": "Today",
+      "week": "Week",
+      "month": "Month",
+      "prev": "Previous period",
+      "next": "Next period"
+    },
+    "status": {
+      "submitted": "Waiting for review",
+      "approved": "Reviewed",
+      "rejected": "Returned",
+      "late": "Late — waiting for the office",
+      "draft": "Draft"
+    },
+    "stamp": {
+      "technician": "reported by technician {{name}}",
+      "other": "entered by {{name}}"
+    },
+    "over8": {
+      "badge": "over 8 h",
+      "title": "Over 8 hours",
+      "text": "The report goes to review marked “over 8 h”.",
+      "confirm": "I confirm",
+      "fix": "Correct the hours"
+    },
+    "sites": {
+      "none": "You are not added to any site. Call your manager.",
+      "pick": "Choose site",
+      "change": "Change sites",
+      "pickOne": "Choose site",
+      "pickMany": "Choose sites",
+      "done": "Done ({{n}})"
+    },
+    "activity": {
+      "title": "Activity",
+      "pick": "Choose activity",
+      "add": "Activity",
+      "search": "Search or type an activity",
+      "use": "Use “{{name}}”",
+      "none": "This site has no activity list. Type what was done."
+    },
+    "report": {
+      "mine": "My report",
+      "day": "Report day",
+      "total": "Total",
+      "dayTotal": "Total for the day",
+      "already": "With the {{n}} h already reported",
+      "sent": "Sent for review — {{n}} h",
+      "sentLate": "Sent to the office — {{n}} h",
+      "sentTitle": "Sent",
+      "fix": "Correct",
+      "fixSend": "Send again",
+      "fixed": "The corrected report was sent for review",
+      "fixReason": "Corrected after return",
+      "presence": "I was on site — mark it and send"
+    },
+    "late": {
+      "title": "Report for yesterday",
+      "label": "Why is it late?",
+      "send": "Send to the office"
+    },
+    "problem": {
+      "empty": "Choose an activity and set the hours.",
+      "activity": "The activity is missing. {{site}}",
+      "hours": "Set the hours. {{activity}}",
+      "duplicate": "The same activity is added twice. {{activity}}",
+      "max": "One day cannot be over 24 hours.",
+      "project": "Choose a site.",
+      "people": "Choose at least one person."
+    },
+    "team": {
+      "none": "No people are added to this site. Add a person with the button below.",
+      "noReport": "no report",
+      "allMissing": "Report everyone without a report ({{n}})",
+      "report": "Report ({{n}})",
+      "add": "Add person",
+      "same": "Same for everyone",
+      "own": "Each their own",
+      "sent": "Sent for review — {{n}} people",
+      "partly": "{{n}} of {{all}} activities are saved. “Send” sends only the rest.",
+      "presence": "Open the presence list"
+    },
+    "management": {
+      "save": "Save {{n}} h",
+      "saved": "Saved",
+      "checked": "Saved and reviewed — {{n}} h",
+      "waiting": "Sent for review — {{n}} h"
+    },
+    "hoursOf": {
+      "approved": "Reviewed {{n}} h",
+      "pending": "Waiting {{n}} h",
+      "rejected": "Returned {{n}} h",
+      "days": "Days worked {{n}}",
+      "none": "No reports in this period."
+    },
+    "site": {
+      "noAddress": "No address entered",
+      "navigate": "Navigation",
+      "owner": "Owner",
+      "contact": "Site contact",
+      "call": "Call",
+      "today": "On site today ({{n}})",
+      "nobody": "No reports for today yet."
+    },
+    "check": {
+      "empty": "No reports to review.",
+      "partial": "Too many are waiting — the first 1000 are shown. Refresh after the review.",
+      "approve": "Approve",
+      "return": "Return",
+      "approveAll": "Approve all up to 8 h ({{n}})",
+      "approved": "Approved lines: {{n}}",
+      "returned": "Returned lines: {{n}}",
+      "reason": "Reason",
+      "confirm": "Confirm",
+      "fourEyes": "you entered this report — another person approves it",
+      "lateTitle": "Late — waiting for the office ({{n}})",
+      "accept": "Accept",
+      "refuse": "Refuse",
+      "lateAccepted": "Late reports accepted: {{n}}",
+      "lateRefused": "Late reports refused: {{n}}"
+    },
+    "people": {
+      "reported": "reported",
+      "noReport": "no report",
+      "leave": "leave",
+      "sick": "sick",
+      "absent": "absent",
+      "noSite": "No site",
+      "none": "No people."
+    },
+    "stats": {
+      "hours": "hours",
+      "people": "people",
+      "waiting": "waiting",
+      "men": "{{n}} people",
+      "none": "No reports in this period.",
+      "partial": "{{n}} of {{all}} lines are shown — the totals are not complete."
+    },
+    "notReady": {
+      "title": "Not ready yet",
+      "text": "This screen is not in the program yet. Go back and call your manager."
+    },
+    "err": {
+      "network": "No connection. The report was not sent — try again.",
+      "generic": "That did not work. Try again.",
+      "forbidden": "This screen is not for your role."
+    },
+    "myDay": {
+      "report": "Report for the day"
+    }
+  }
+}

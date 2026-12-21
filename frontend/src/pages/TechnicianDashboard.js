@@ -4,7 +4,7 @@
  */
 import { useState, useEffect, useCallback } from "react";
 import { useTranslation } from "react-i18next";
-import { useNavigate } from "react-router-dom";
+import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
 import API from "@/lib/api";
 import { sendOrQueue, STATUS, ONLINE_ONLY_MESSAGE } from "@/lib/offline";
@@ -21,10 +21,11 @@ import {
   Building2, Clock, Users, Plus, Loader2, Check, Camera, Package,
   FileText, ArrowLeft, Send, Save, AlertTriangle, Trash2, Copy, UserPlus,
   MapPin, Phone, Pencil, Eye, Mail, ChevronDown, CornerDownRight,
-  QrCode, Truck, Bell, Calendar, Wallet,
+  QrCode, Truck, Bell, Calendar,
 } from "lucide-react";
 import { toast } from "sonner";
 import { toastLaborConflict, apiErrorText } from "@/lib/laborConflict";
+import { PORTAL, PORTAL_HOME_ROLES, quickLink } from "@/lib/portal/registry";
 
 // FG-665: the reason for removing a presence someone else marked (the server voids it)
 export function askRemovalReason(prompt = (typeof window !== "undefined" ? window.prompt : null)) {
@@ -43,7 +44,18 @@ export function refusedReasonText(r) {
   return "присъствието се ползва";
 }
 
+// RC90 WP-02 (FLOW-037): the phone of a field role opens on the portal home; this panel (roster,
+// offline report, site details) stays reachable from the tile „Още“ → /tech?panel=1.
 export default function TechnicianDashboard() {
+  const { user } = useAuth();
+  const { search } = useLocation();
+  if (PORTAL_HOME_ROLES.includes(user?.role) && !new URLSearchParams(search).has("panel")) {
+    return <Navigate to={PORTAL.home} replace />;
+  }
+  return <TechnicianPanel />;
+}
+
+function TechnicianPanel() {
   const { t } = useTranslation();
   const { user } = useAuth();
   const navigate = useNavigate();
@@ -63,7 +75,6 @@ export default function TechnicianDashboard() {
   const [siteMachines, setSiteMachines] = useState({}); // { project_id: [units] }
   const [pendingCustody, setPendingCustody] = useState([]); // вещи, дадени на мен, чакащи приемане
   const [canIntake, setCanIntake] = useState(false);
-  const [canSeeOwnPay, setCanSeeOwnPay] = useState(false);
 
   // Roster
   const [roster, setRoster] = useState([]);
@@ -106,6 +117,8 @@ export default function TechnicianDashboard() {
   // Quick actions
   const [quickScreen, setQuickScreen] = useState(null); // quickSmr | photoInvoice
 
+  const openPortal = (to) => navigate(to, { state: { from: "/tech?panel=1" } });
+
   const loadSites = useCallback(async () => {
     try {
       const res = await API.get("/technician/my-sites");
@@ -145,7 +158,6 @@ export default function TechnicianDashboard() {
   }, []);
   useEffect(() => { loadPendingCustody(); }, [loadPendingCustody]);
   useEffect(() => { API.get("/assets/intake/can-submit").then((r) => setCanIntake(!!r.data?.allowed)).catch(() => {}); }, []);
-  useEffect(() => { API.get("/settings/workers-see-pay").then((r) => setCanSeeOwnPay(!!r.data?.enabled)).catch(() => {}); }, []);
 
   const actCustody = async (custodyId, action) => {
     try {
@@ -453,14 +465,13 @@ export default function TechnicianDashboard() {
       <div>
         <h2 className="text-sm font-semibold text-muted-foreground uppercase tracking-wider mb-2">Бързи действия</h2>
         <div className="grid grid-cols-3 gap-2">
-          <button onClick={() => sites.length === 1 ? openObject(sites[0]) : toast.info("Избери обект по-долу")} className="rounded-2xl border border-border bg-card p-3 flex flex-col items-center gap-1.5 active:scale-95 transition-all"><Users className="w-5 h-5 text-violet-400" /><span className="text-[10px] text-center leading-tight">Отчети персонал</span></button>
-          <button onClick={() => toast.info("Идва скоро")} className="rounded-2xl border border-border bg-card p-3 flex flex-col items-center gap-1.5 active:scale-95 transition-all"><FileText className="w-5 h-5 text-blue-400" /><span className="text-[10px] text-center leading-tight">Сканирай фактура</span></button>
+          <button data-testid="qa-team" onClick={() => openPortal(PORTAL.team)} className="rounded-2xl border border-border bg-card p-3 flex flex-col items-center gap-1.5 active:scale-95 transition-all"><Users className="w-5 h-5 text-violet-400" /><span className="text-[10px] text-center leading-tight">Отчети персонал</span></button>
+          <button data-testid="qa-invoice" onClick={() => openPortal(quickLink("invoice", sites.length === 1 ? sites[0].project_id : null))} className="rounded-2xl border border-border bg-card p-3 flex flex-col items-center gap-1.5 active:scale-95 transition-all"><FileText className="w-5 h-5 text-blue-400" /><span className="text-[10px] text-center leading-tight">Сканирай фактура</span></button>
           <button onClick={() => navigate("/tech/tools")} className="rounded-2xl border border-border bg-card p-3 flex flex-col items-center gap-1.5 active:scale-95 transition-all"><Package className="w-5 h-5 text-emerald-400" /><span className="text-[10px] text-center leading-tight">Вземи/Дай инструмент</span></button>
           {canIntake && (<button onClick={() => navigate("/assets/batch-intake")} className="rounded-2xl border border-border bg-card p-3 flex flex-col items-center gap-1.5 active:scale-95 transition-all" data-testid="qa-batch-intake"><Camera className="w-5 h-5 text-amber-400" /><span className="text-[10px] text-center leading-tight">Заскладяване</span></button>)}
-          {canSeeOwnPay && (<button onClick={() => navigate("/tech/my-money")} className="rounded-2xl border border-border bg-card p-3 flex flex-col items-center gap-1.5 active:scale-95 transition-all" data-testid="qa-my-money"><Wallet className="w-5 h-5 text-amber-400" /><span className="text-[10px] text-center leading-tight">Моите пари</span></button>)}
-          <button onClick={() => toast.info("Идва скоро")} className="rounded-2xl border border-border bg-card p-3 flex flex-col items-center gap-1.5 active:scale-95 transition-all"><Truck className="w-5 h-5 text-amber-400" /><span className="text-[10px] text-center leading-tight">Заявка за курс</span></button>
-          <button onClick={() => toast.info("Идва скоро")} className="rounded-2xl border border-border bg-card p-3 flex flex-col items-center gap-1.5 active:scale-95 transition-all"><Trash2 className="w-5 h-5 text-red-400" /><span className="text-[10px] text-center leading-tight">Извозване отпадък</span></button>
-          <button onClick={() => toast.info("Идва скоро")} className="rounded-2xl border border-border bg-card p-3 flex flex-col items-center gap-1.5 active:scale-95 transition-all"><AlertTriangle className="w-5 h-5 text-red-400" /><span className="text-[10px] text-center leading-tight">Докладвай проблем</span></button>
+          <button data-testid="qa-trip" onClick={() => openPortal(quickLink("trip", sites.length === 1 ? sites[0].project_id : null))} className="rounded-2xl border border-border bg-card p-3 flex flex-col items-center gap-1.5 active:scale-95 transition-all"><Truck className="w-5 h-5 text-amber-400" /><span className="text-[10px] text-center leading-tight">Заявка за курс</span></button>
+          <button data-testid="qa-waste" onClick={() => openPortal(quickLink("waste", sites.length === 1 ? sites[0].project_id : null))} className="rounded-2xl border border-border bg-card p-3 flex flex-col items-center gap-1.5 active:scale-95 transition-all"><Trash2 className="w-5 h-5 text-red-400" /><span className="text-[10px] text-center leading-tight">Извозване отпадък</span></button>
+          <button data-testid="qa-problem" onClick={() => openPortal(quickLink("problem", sites.length === 1 ? sites[0].project_id : null))} className="rounded-2xl border border-border bg-card p-3 flex flex-col items-center gap-1.5 active:scale-95 transition-all"><AlertTriangle className="w-5 h-5 text-red-400" /><span className="text-[10px] text-center leading-tight">Докладвай проблем</span></button>
         </div>
       </div>
       {myTools.length > 0 && (
