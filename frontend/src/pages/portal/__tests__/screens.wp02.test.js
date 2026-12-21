@@ -135,6 +135,12 @@ describe("„Проверка“", () => {
     await tap("reason-confirm");
     expect(mockPost.mock.calls[0]).toEqual(["/daily-reports/n1/reject", { reason: "грешен обект" }]);
   });
+  test("back names the manager's own home", async () => {
+    as("Owner");
+    render(<CheckPage />);
+    await screen.findByTestId("check-empty");
+    expect(screen.getByTestId("portal-back").textContent).toBe("Назад — към Табло");
+  });
   test("own record: four eyes is explained with the person's name", async () => {
     as("Admin"); answers["/all-reports"] = page([queue[0]]);
     mockPost.mockRejectedValue(refuse(403, { error_code: "FOUR_EYES", message: "x" }));
