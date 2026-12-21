@@ -50,7 +50,7 @@ _TEXT_FIELDS = frozenset((
     "warehouse_id", "supplier_id", "supplier_name", "type", "delivery_mode", "decision",
     "status", "date", "needed_when", "needed_date", "stage_name", "notes", "note", "reason",
     "source_channel", "source_offer_id", "source_offer_type", "item_id", "material_name",
-    "unit", "category", "linked_offer_line_id"))
+    "unit", "category", "linked_offer_line_id", "pause_reason"))
 _TEXT_LISTS = frozenset(("line_ids", "file_ids"))
 
 
