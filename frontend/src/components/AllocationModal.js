@@ -1,6 +1,8 @@
 import { useState, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import API from "@/lib/api";
+import { apiErrorText } from "@/lib/idempotency";
+import { listVehicles } from "@/pages/portal/receipts/receiptsApi";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -27,6 +29,8 @@ import {
   User,
   AlertTriangle,
   Check,
+  Landmark,
+  Truck,
 } from "lucide-react";
 import CreateWarehouseModal from "./CreateWarehouseModal";
 
@@ -42,6 +46,8 @@ export default function AllocationModal({
   const [projects, setProjects] = useState([]);
   const [warehouses, setWarehouses] = useState([]);
   const [clients, setClients] = useState([]);
+  const [people, setPeople] = useState([]);      // RC90 WP-08: who a tool is written on
+  const [vehicles, setVehicles] = useState([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
@@ -73,6 +79,14 @@ export default function AllocationModal({
       setProjects(projectsRes.data || []);
       setWarehouses(warehousesRes.data || []);
       setClients(personsRes.data || []);
+      // RC90 WP-08 (Р196, Р197): the two destinations from the receipts; a role without
+      // these lists still allocates to projects, warehouses and clients
+      const [usersRows, carRows] = await Promise.all([
+        API.get("/users").then((r) => r.data?.items || r.data || []).catch(() => []),
+        listVehicles().catch(() => []),
+      ]);
+      setPeople(Array.isArray(usersRows) ? usersRows : []);
+      setVehicles(carRows);
       
       // Initialize with existing allocations
       if (line?.allocations && line.allocations.length > 0) {
@@ -111,7 +125,7 @@ export default function AllocationModal({
     updated[idx] = { ...updated[idx], [field]: value };
     // Reset ref_id when type changes
     if (field === "type") {
-      updated[idx].ref_id = "";
+      updated[idx].ref_id = value === "company_asset" ? "company" : "";
     }
     setAllocations(updated);
   };
@@ -224,7 +238,7 @@ export default function AllocationModal({
       onSave();
       onOpenChange(false);
     } catch (err) {
-      setError(err.response?.data?.detail || "Грешка при запис");
+      setError(apiErrorText(err, "Грешка при запис"));
     } finally {
       setSaving(false);
     }
@@ -238,6 +252,11 @@ export default function AllocationModal({
         return warehouses.map(w => ({ id: w.id, label: `${w.code} - ${w.name}` }));
       case "client":
         return clients.map(c => ({ id: c.id, label: `${c.first_name} ${c.last_name}` }));
+      case "company_asset":
+        return [{ id: "company", label: "Фирмата" },
+          ...people.map(p => ({ id: p.id, label: [p.first_name, p.last_name].filter(Boolean).join(" ") || p.id }))];
+      case "vehicle":
+        return vehicles.map(v => ({ id: v.id, label: v.name }));
       default:
         return [];
     }
@@ -248,6 +267,8 @@ export default function AllocationModal({
       case "project": return <Building2 className="w-4 h-4" />;
       case "warehouse": return <Package className="w-4 h-4" />;
       case "client": return <User className="w-4 h-4" />;
+      case "company_asset": return <Landmark className="w-4 h-4" />;
+      case "vehicle": return <Truck className="w-4 h-4" />;
       default: return null;
     }
   };
@@ -342,6 +363,16 @@ export default function AllocationModal({
                             <SelectItem value="client">
                               <div className="flex items-center gap-2">
                                 <User className="w-4 h-4" /> Клиент
+                              </div>
+                            </SelectItem>
+                            <SelectItem value="company_asset">
+                              <div className="flex items-center gap-2">
+                                <Landmark className="w-4 h-4" /> Имущество
+                              </div>
+                            </SelectItem>
+                            <SelectItem value="vehicle">
+                              <div className="flex items-center gap-2">
+                                <Truck className="w-4 h-4" /> Кола
                               </div>
                             </SelectItem>
                           </SelectContent>

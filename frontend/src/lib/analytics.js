@@ -69,6 +69,11 @@ export const ROUTE_TEMPLATES = [
   // === RC90 WP-06 END ===
 
   // === RC90 WP-08 BEGIN ===
+  "/portal/receipts",
+  "/portal/receipts/new",
+  "/portal/receipts/checks",
+  "/portal/money",
+  "/finance/receipts",
   // === RC90 WP-08 END ===
 
   // === RC90 WP-10 BEGIN ===

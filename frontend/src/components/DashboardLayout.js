@@ -47,6 +47,7 @@ import { roleTabsFor } from "@/lib/roleTabs";
 // === RC90 WP-06 IMPORTS END ===
 
 // === RC90 WP-08 IMPORTS BEGIN ===
+import { Inbox as ReceiptInboxIcon, ReceiptText } from "lucide-react";
 // === RC90 WP-08 IMPORTS END ===
 
 // === RC90 WP-10 IMPORTS BEGIN ===
@@ -188,6 +189,8 @@ const NAV_GROUPS = [
   // === RC90 WP-06 NAV END ===
 
   // === RC90 WP-08 NAV BEGIN ===
+  { id: "my-receipts", to: "/portal/receipts", icon: ReceiptText, labelKey: "nav.myReceipts", standalone: true },
+  { id: "receipts-inbox", to: "/finance/receipts", icon: ReceiptInboxIcon, labelKey: "nav.receiptsInbox", standalone: true, finance: true },
   // === RC90 WP-08 NAV END ===
 
   // === RC90 WP-10 NAV BEGIN ===

@@ -1,5 +1,8 @@
 /**
- * OCRInvoicePage — OCR invoice intake: upload, review, approve.
+ * OCRInvoicePage — OCR invoice intake: upload, review, then into the receipts flow.
+ * RC90 WP-08 (BOT6-04): the file goes through the shared uploader (File Registry: one file
+ * per SHA-256) and the reviewed document becomes a receipt (WP-07) — with lines, a paying
+ * way and the four-eyes approval — instead of a loose „pending expense“.
  * Route: /ocr-invoices
  */
 import { useState, useEffect, useCallback } from "react";
@@ -20,16 +23,26 @@ import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
 import {
-  ScanLine, Upload, Loader2, Search, Eye, Check, X, FileText, ChevronDown,
+  ScanLine, Loader2, Search, Check, X, FileText, ChevronDown,
 } from "lucide-react";
 import { toast } from "sonner";
 import SmartAutocomplete from "@/components/common/SmartAutocomplete";
+import { MediaUploader } from "@/components/media";
+import { aiAvailable, intakeFromMedia, readReceipt, receiptFromIntake } from "@/pages/portal/receipts/receiptsApi";
+import ReceiptEdit from "@/pages/portal/receipts/ReceiptEdit";
 
 // FIX-SEC-06 (CLAUDE §10): the OCR never invents a currency. When the invoice text shows
 // none, the reviewer picks one of these; the approval needs the picked one saved.
 export const OCR_CURRENCIES = ["BGN", "EUR"];
 export const savedCurrencyOk = (item) =>
   OCR_CURRENCIES.includes((item?.reviewed_data || {}).currency);
+/** „20.12.2026“ or „2026-12-20“ → ISO; anything else is left for the person to type. */
+export const isoDate = (v) => {
+  const s = String(v || "").trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  const m = s.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{4})$/);
+  return m ? `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}` : null;
+};
 const errText = (err, fallback) => {
   const d = err?.response?.data?.detail;
   return (d && typeof d === "object" ? d.message : d) || fallback;
@@ -52,6 +65,7 @@ export default function OCRInvoicePage() {
   const [allClients, setAllClients] = useState([]);
   const [fStatus, setFStatus] = useState("");
   const [uploading, setUploading] = useState(false);
+  const [receiptId, setReceiptId] = useState(null);   // the document as a receipt, being filled in
   const [uploadProject, setUploadProject] = useState("");
 
   // Detail/review
@@ -72,27 +86,23 @@ export default function OCRInvoicePage() {
       const p = new URLSearchParams();
       if (fStatus) p.append("status", fStatus);
       const res = await API.get(`/ocr-invoice?${p}`);
-      setItems(res.data.items || []);
+      // a document taken into the receipts flow lives in „Бонове от хората“
+      setItems((res.data.items || []).filter((it) => it.flow !== "receipt"));
     } catch { /* */ }
     finally { setLoading(false); }
   }, [fStatus]);
 
   useEffect(() => { load(); }, [load]);
 
-  const handleUpload = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const handleUploaded = async ([file]) => {
     setUploading(true);
     try {
-      const fd = new FormData();
-      fd.append("file", file);
-      if (uploadProject) fd.append("project_id", uploadProject);
-      const res = await API.post("/ocr-invoice/upload", fd, { headers: { "Content-Type": "multipart/form-data" } });
+      const intake = await intakeFromMedia(file.id, uploadProject);
       toast.success(t("ocrInvoice.uploaded"));
       load();
-      openDetail(res.data);
-    } catch (err) { toast.error(err.response?.data?.detail || t("common.error")); }
-    finally { setUploading(false); e.target.value = ""; }
+      openDetail(intake);
+    } catch (err) { toast.error(errText(err, t("common.error"))); }
+    finally { setUploading(false); }
   };
 
   const openDetail = (item) => {
@@ -129,12 +139,21 @@ export default function OCRInvoicePage() {
 
   const handleApprove = async () => {
     if (!selected) return;
+    const d = selected.reviewed_data || {};
+    setSaving(true);
     try {
-      const res = await API.put(`/ocr-invoice/${selected.id}/approve`);
-      setSelected(res.data);
-      toast.success(t("ocrInvoice.approved"));
+      // the reviewed values, said explicitly: the server takes only the detected ones by itself
+      const doc = await receiptFromIntake(selected.id, {
+        document_type: "invoice", supplier_name: d.supplier_name || null, receipt_no: d.invoice_number || null,
+        receipt_date: isoDate(d.invoice_date), currency: d.currency, note: d.notes || null,
+      });
+      // the lines: read by the AI when it is on, otherwise typed in the next screen
+      if (await aiAvailable()) await readReceipt(doc.id).catch(() => null);
+      setShowDetail(false);
+      setReceiptId(doc.id);
       load();
     } catch (err) { toast.error(errText(err, t("ocrInvoice.currencyRequired"))); }
+    finally { setSaving(false); }
   };
 
   const handleReject = async () => {
@@ -144,7 +163,7 @@ export default function OCRInvoicePage() {
       setShowDetail(false);
       toast.success(t("ocrInvoice.rejected"));
       load();
-    } catch (err) { toast.error(err.response?.data?.detail || t("common.error")); }
+    } catch (err) { toast.error(errText(err, t("common.error"))); }
   };
 
   return (
@@ -159,10 +178,8 @@ export default function OCRInvoicePage() {
             <SelectTrigger className="w-40"><SelectValue placeholder={t("ocrInvoice.project")} /></SelectTrigger>
             <SelectContent><SelectItem value="none">—</SelectItem>{projects.map(p => <SelectItem key={p.id} value={p.id}>{p.code || p.name}</SelectItem>)}</SelectContent>
           </Select>
-          <label className="cursor-pointer">
-            <input type="file" accept=".pdf,.jpg,.jpeg,.png,.txt,.csv" className="hidden" onChange={handleUpload} data-testid="ocr-upload-input" />
-            <Button asChild disabled={uploading}><span>{uploading ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Upload className="w-4 h-4 mr-2" />}{t("ocrInvoice.upload")}</span></Button>
-          </label>
+          <MediaUploader accept="file" capture={false} category="receipt" showList={false} disabled={uploading}
+            label={t("ocrInvoice.upload")} onUploaded={handleUploaded} onError={(m) => toast.error(m)} testId="ocr-upload" />
         </div>
       </div>
 
@@ -248,9 +265,9 @@ export default function OCRInvoicePage() {
                 <Button variant="outline" size="sm" onClick={handleReview} disabled={saving}>{saving && <Loader2 className="w-4 h-4 mr-1 animate-spin" />}{t("ocrInvoice.saveReview")}</Button>
                 {selected?.status === "reviewed" && (
                   <Button size="sm" onClick={handleApprove} data-testid="ocr-approve"
-                    disabled={!savedCurrencyOk(selected) || reviewForm.currency !== selected.reviewed_data.currency}
+                    disabled={saving || !savedCurrencyOk(selected) || reviewForm.currency !== selected.reviewed_data.currency}
                     title={savedCurrencyOk(selected) ? undefined : t("ocrInvoice.currencyRequired")}>
-                    <Check className="w-4 h-4 mr-1" />{t("ocrInvoice.approve")}
+                    <Check className="w-4 h-4 mr-1" />{t("wp08.toReceipt")}
                   </Button>
                 )}
               </>
@@ -258,6 +275,7 @@ export default function OCRInvoicePage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      {receiptId && <ReceiptEdit receiptId={receiptId} onBack={() => setReceiptId(null)} onSaved={() => { setReceiptId(null); load(); }} />}
     </div>
   );
 }

@@ -129,6 +129,9 @@ import PlatformMobileSettingsPage from "@/pages/PlatformMobileSettingsPage";
 // === RC90 WP-06 IMPORTS END ===
 
 // === RC90 WP-08 IMPORTS BEGIN ===
+import ReceiptsInboxPage from "@/pages/ReceiptsInboxPage";
+import { AccountableMoneyPage, MyReceiptsPage, NewReceiptPage } from "@/pages/portal/receipts/pages";
+import { SiteReceiptChecks } from "@/pages/portal/receipts";
 // === RC90 WP-08 IMPORTS END ===
 
 // === RC90 WP-10 IMPORTS BEGIN ===
@@ -416,6 +419,11 @@ function AppRoutes() {
       {/* === RC90 WP-06 ROUTES END === */}
 
       {/* === RC90 WP-08 ROUTES BEGIN === */}
+      <Route path="/portal/receipts" element={<CompanyProtectedRoute><MyReceiptsPage /></CompanyProtectedRoute>} />
+      <Route path="/portal/receipts/new" element={<CompanyProtectedRoute><NewReceiptPage /></CompanyProtectedRoute>} />
+      <Route path="/portal/receipts/checks" element={<CompanyProtectedRoute><SiteReceiptChecks /></CompanyProtectedRoute>} />
+      <Route path="/portal/money" element={<CompanyProtectedRoute><AccountableMoneyPage /></CompanyProtectedRoute>} />
+      <Route path="/finance/receipts" element={<FinanceRoute><ReceiptsInboxPage /></FinanceRoute>} />
       {/* === RC90 WP-08 ROUTES END === */}
 
       {/* === RC90 WP-10 ROUTES BEGIN === */}
