@@ -208,6 +208,7 @@ const NAV_GROUPS = [
   // === RC90 WP-12 NAV END ===
 
   // === RC90 WP-13 NAV BEGIN ===
+  { id: "statistics", to: "/statistics", icon: BarChart3, labelKey: "nav.statistics", standalone: true, finance: true },
   // === RC90 WP-13 NAV END ===
 
   // === RC90 WP-14 NAV BEGIN ===

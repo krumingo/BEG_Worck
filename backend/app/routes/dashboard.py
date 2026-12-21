@@ -74,6 +74,11 @@ async def get_pending_payments(
 
 
 
+from app.services.leave_vocabulary import TYPES as _DAY_TYPES, canonical as canonical_day
+
+_DAY_KIND = {t["code"]: t["kind"] for t in _DAY_TYPES}
+
+
 # ── Personnel Today ────────────────────────────────────────────────
 
 @router.get("/dashboard/personnel-today")
@@ -164,14 +169,16 @@ async def get_personnel_today(user: dict = Depends(get_current_user)):
         rpt = report_map.get(uid)
 
         # Determine status
-        cal_status = (cal.get("status", "") if cal else "").lower()
-        if cal_status in ("sick", "болен"):
+        # RC90 WP-13: the calendar stores sick_paid / vacation_paid / absent_unauthorized
+        # (one dictionary, leave_vocabulary) — the raw "sick" / "leave" never matched them
+        cal_kind = _DAY_KIND.get(canonical_day(cal.get("status")) if cal else None)
+        if cal_kind == "sick":
             day_status = "sick"
-        elif cal_status in ("leave", "отпуска", "vacation"):
+        elif cal_kind == "vacation":
             day_status = "leave"
-        elif cal_status in ("absent_unexcused", "самоотлъчка", "absent"):
+        elif cal_kind == "absence":
             day_status = "absent"
-        elif in_roster or cal_status == "working":
+        elif in_roster or cal_kind == "work":
             day_status = "working"
         elif rpt and rpt["has_report"]:
             day_status = "working"
@@ -1093,3 +1100,48 @@ async def get_top_counterparties(
         })
     
     return {"items": enriched, "direction": direction}
+
+
+# ── RC90 WP-13: attention cards (FLOW-015) and „Статистика“ (Р182) ──
+
+@router.get("/dashboard/attention")
+async def get_attention_cards(days: int = Query(7, ge=1, le=31), user: dict = Depends(get_current_user)):
+    """Неотчетени дни / чакащи / неприети доставки / инструменти без място — COUNTS only."""
+    from app.services.manager_stats import OFFICE_ROLES, attention
+    if user.get("role") not in (*OFFICE_ROLES, "SiteManager"):
+        raise HTTPException(status_code=403, detail="Access denied")
+    return await attention(_tenant(user), user, days=days)
+
+
+def _stats_day(value: Optional[str]):
+    from datetime import date
+    if value is None:
+        return None
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        raise HTTPException(status_code=422, detail="Датата е ГГГГ-ММ-ДД")
+
+
+@router.get("/reports/manager-stats")
+async def get_manager_stats(
+    date: Optional[str] = None,
+    _sec02: dict = Depends(require_finance_read(
+        "finance.manager_stats.read", module=None, resource_type="manager_stats")),  # SEC-02 (R20-1): before any read
+    user: dict = Depends(get_current_user)):
+    """Р182 „Статистика“: the company — people and money."""
+    from app.services.manager_stats import finance_stats, people_stats
+    tenant, day = _tenant(user), _stats_day(date)
+    return {"people": await people_stats(tenant, user["org_id"], day),
+            "finance": await finance_stats(tenant, user["org_id"], day)}
+
+
+@router.get("/reports/manager-stats/projects")
+async def get_manager_stats_projects(
+    date: Optional[str] = None,
+    _sec02: dict = Depends(require_finance_read(
+        "finance.manager_stats_projects.read", module=None, resource_type="manager_stats")),  # SEC-02 (R20-1): before any read
+    user: dict = Depends(get_current_user)):
+    """Р182 „Статистика“: per project."""
+    from app.services.manager_stats import projects_stats
+    return {"projects": await projects_stats(_tenant(user), user["org_id"], _stats_day(date))}

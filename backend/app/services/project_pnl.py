@@ -36,15 +36,43 @@ async def _other_paid_on_supplier_invoices(tenant, org_id: str, payment_ids) -> 
     return out
 
 
+async def accepted_offers(tenant, project_id: str) -> list:
+    """BOT3-02 (FLOW-003, FLOW-008 „договорени приходи“): the contract of a project = its
+    ACCEPTED offers — never Draft / Sent. The versions of one offer are one scope (ACT-01
+    addendum A, ``client_acts.offer_family``): only the latest accepted version counts; an
+    additional offer (``offer_type`` "extra") is its own scope and is added."""
+    from app.services.client_acts import offer_family
+    offers = await tenant.offers.find(
+        {"project_id": project_id, "status": "Accepted"}, {"_id": 0}).to_list(None)
+    out, seen = [], set()
+    for o in sorted(offers, key=lambda x: (str(x.get("offer_no")), int(x.get("version") or 1))):
+        if o["id"] in seen:
+            continue
+        accepted, latest, _ids = await offer_family(tenant, o)
+        seen.update(x["id"] for x in accepted)
+        seen.add(o["id"])
+        out.append(next((x for x in offers if latest and x["id"] == latest["id"]), o))
+    return out
+
+
+#: A client act counts as „актувано“ when the client accepted it. ``confirm_act`` (FLOW-004)
+#: writes "Accepted"; "confirmed" is the older spelling of the same state.
+ACT_CONFIRMED = ("Accepted", "confirmed")
+
+
+def act_net(act: dict) -> float:
+    """The act's value without VAT (a reversal act is negative, so the pair sums to 0)."""
+    v = act.get("subtotal")
+    return float((v if v is not None else act.get("total_amount")) or 0)
+
+
 async def compute_project_pnl(org_id: str, project_id: str) -> dict:
     """Compute complete P&L for a single project."""
     tenant = TenantData.for_resolved_org(db, org_id)
 
     # ── a. BUDGET (planned) ────────────────────────────────────────
-    offers = await tenant.offers.find(
-        {"org_id": org_id, "project_id": project_id, "status": {"$in": ["Accepted", "Sent", "Draft"]}},
-        {"_id": 0, "total": 1, "subtotal": 1, "status": 1},
-    ).to_list(100)
+    # BOT3-02: only the accepted offers are a budget (3 000 -> 1 000 in the bot's case)
+    offers = await accepted_offers(tenant, project_id)
     offer_total = sum(o.get("subtotal") or o.get("total") or 0 for o in offers)
 
     budgets = await tenant.activity_budgets.find(
@@ -78,10 +106,10 @@ async def compute_project_pnl(org_id: str, project_id: str) -> dict:
 
     # Client acts revenue
     acts = await tenant.client_acts.find(
-        {"org_id": org_id, "project_id": project_id, "status": "confirmed"},
-        {"_id": 0, "total_amount": 1},
-    ).to_list(100)
-    acts_total = sum(a.get("total_amount", 0) for a in acts)
+        {"org_id": org_id, "project_id": project_id, "status": {"$in": list(ACT_CONFIRMED)}},
+        {"_id": 0, "total_amount": 1, "subtotal": 1},
+    ).to_list(None)
+    acts_total = sum(act_net(a) for a in acts)
 
     # Additional SMR offered
     additional = await tenant.missing_smr.find(
