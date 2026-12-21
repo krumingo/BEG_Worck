@@ -268,7 +268,6 @@ def test_27_non_client_payer_never_reaches_a_client_offer(monkeypatch):
     run(monkeypatch, sc)
 
 
-@pytest.mark.xfail(strict=True, reason="BOT4-34")
 def test_28_batch_save_respects_the_archived_object(monkeypatch):
     async def sc(c, op):
         await op.projects.update_one({"id": PRJ}, {"$set": {"status": "Archived"}})

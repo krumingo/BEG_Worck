@@ -663,6 +663,8 @@ async def batch_save_drafts(data: dict, user: dict = Depends(require_m2)):
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
     await _require_own_project(user, project_id)
+    from app.services.project_guards import check_project_writable
+    await check_project_writable(project_id, user["org_id"], "допълнителни работи")   # BOT4-34
     
     lines = data.get("lines", [])
     if not lines:
