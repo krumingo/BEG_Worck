@@ -77,7 +77,9 @@ async def _seed_more(op, sysdb):
     for mid, org in (("media-1", ORG_A), ("media-2", ORG_A), ("media-3", ORG_A),
                      ("media-b", ORG_B)):
         await op.media_files.insert_one({"id": mid, "org_id": org, "url": "/api/media/file/" + mid,
-                                         "context_type": "ocr_invoice"})
+                                         "context_type": "ocr_invoice", "owner_user_id": "owner-a",
+                                         # a shared photo: every scenario may use it
+                                         "also_uploaded_by": await op.users.distinct("id")})
 
 
 def run(monkeypatch, backend, mode, scenario):

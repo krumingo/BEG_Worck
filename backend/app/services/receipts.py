@@ -39,7 +39,14 @@ from typing import Any, Dict, Iterable, List, Optional
 
 from fastapi import HTTPException
 
+from app.services.ai_proposal import BGN_PER_EUR     # the one fixed official rate (1,95583)
+
 FLOW = "receipt"
+
+#: BOT3-07 (FLOW-006): the ledger, the project cost and the accountable accounts are in EUR.
+#: A receipt in BGN is kept as written (``currency``, ``lines``, ``totals``) and counted in
+#: EUR: ``totals_eur``, the invoice, its lines and the payment.
+LEDGER_CURRENCY = "EUR"
 
 STATUS_DRAFT = "draft"
 STATUS_SUBMITTED = "submitted"
@@ -94,6 +101,12 @@ def _today() -> str:
 def refuse(status: int, code: str, message: str, **extra) -> HTTPException:
     return HTTPException(status_code=status, detail={"error_code": code, "message": message,
                                                      **extra})
+
+
+def refuse_viewer(user: dict) -> None:
+    """BOT3-01 (FLOW-002): the Viewer only reads — no receipt is made, changed or sent."""
+    if user.get("role") == "Viewer":
+        raise refuse(403, "RECEIPT_READ_ONLY", "Ролята „Наблюдател“ само чете — не въвежда бонове")
 
 
 def is_finance(user: dict) -> bool:
@@ -252,6 +265,33 @@ def draft_totals(lines: List[dict]) -> dict:
     return {"subtotal": ex, "vat_amount": round(inc - ex, 2), "total": inc}
 
 
+def euro_lines(lines: List[dict], currency: Optional[str]) -> List[dict]:
+    """The lines with their prices in EUR (BOT3-07). BGN: each price / 1,95583; what the
+    rounding of the lines leaves over goes to the biggest ones, so the receipt is worth its
+    BGN total / 1,95583 to the cent — what the person really paid."""
+    if currency != "BGN":
+        return lines
+    out = [dict(l, unit_price=round(float(l["unit_price"]) / BGN_PER_EUR, 6),
+                original_unit_price=l["unit_price"]) if l.get("unit_price") else dict(l)
+           for l in lines]
+    target = round(draft_totals(lines)["total"] / BGN_PER_EUR, 2)
+    for ln in sorted((l for l in out if l.get("unit_price")), key=lambda l: -line_totals(l)["ex"]):
+        diff = round(target - draft_totals(out)["total"], 2)
+        if not diff:
+            break
+        ex = line_totals(ln)["ex"] + round(diff / (1 + float(ln.get("vat_percent") or 0) / 100), 2)
+        if ex > 0:
+            ln["unit_price"] = round(ex / float(ln["qty"]), 6)
+    return out
+
+
+def money_fields(lines: List[dict], currency: Optional[str]) -> dict:
+    """``totals`` as written on the receipt, ``totals_eur`` as counted, and the rate used."""
+    return {"totals": draft_totals(lines),
+            "totals_eur": draft_totals(euro_lines(lines, currency)) if currency else None,
+            "fx_rate": BGN_PER_EUR if currency == "BGN" else None}
+
+
 # ═══════════════════════════════════════════════════════════════════ reads
 
 async def get_receipt(tenant, receipt_id: str) -> dict:
@@ -270,15 +310,16 @@ async def receipts_of_buyer(tenant, buyer_id: Optional[str]) -> List[dict]:
 
 def receipt_total(doc: dict, *, with_vat: bool = True) -> float:
     """The money the person paid (with VAT — the worker sees the same one number, only
-    without the VAT split, Р198)."""
-    t = doc.get("totals") or draft_totals(doc.get("lines") or [])
+    without the VAT split, Р198), in EUR (BOT3-07)."""
+    t = doc.get("totals_eur") or draft_totals(euro_lines(doc.get("lines") or [], doc.get("currency")))
     return t["total"]
 
 
 async def project_amounts(tenant, doc: dict, *, with_vat: bool = True) -> Dict[str, float]:
     """{project_id: the receipt's amount on it} — from its invoice lines (inc VAT, the
     money the person paid), else from the draft lines."""
-    lines = await _invoice_line_docs(tenant, doc) or doc.get("lines") or []
+    lines = await _invoice_line_docs(tenant, doc) or \
+        euro_lines(doc.get("lines") or [], doc.get("currency"))
     out: Dict[str, float] = {}
     for ln in lines:
         t = line_totals(ln)
@@ -299,15 +340,28 @@ async def _invoice_line_docs(tenant, doc: dict) -> List[dict]:
         "line_no", 1).to_list(500)
 
 
-async def _media_url(tenant, media_id: Optional[str]) -> Optional[str]:
-    if not media_id:
+async def refuse_foreign_media(actor: dict, media: dict) -> None:
+    """В8, R20: a receipt is made only from a photo the person may open (the one rule of
+    ``deps/media_acl``) — else it would hand him the text or the photo of somebody else's
+    receipt. 403 ``MEDIA_ACCESS_DENIED``; an archived file → 409."""
+    from app.deps.media_acl import enforce_media_access
+    from app.services.media.registry import is_archived
+    await enforce_media_access(actor, media, action="download")
+    if is_archived(media):
+        raise refuse(409, "MEDIA_ARCHIVED", "Файлът е архивиран", field="media_id")
+
+
+async def media_url_for(tenant, doc: dict, viewer: dict) -> Optional[str]:
+    """The photo shows the sum (В8): its address goes to the buyer and the office only."""
+    media_id = doc.get("media_id")
+    if not media_id or not (is_finance(viewer) or doc.get("buyer_user_id") == viewer.get("id")):
         return None
     m = await tenant.media_files.get(media_id, {"_id": 0, "url": 1})
     return (m or {}).get("url")
 
 
 _MONEY_LINE_KEYS = ("unit_price", "line_total_ex_vat", "vat_amount", "line_total_inc_vat",
-                    "totals")
+                    "totals", "totals_eur")
 _VAT_KEYS = ("vat_percent", "vat_amount", "line_total_ex_vat", "subtotal")
 
 
@@ -331,8 +385,9 @@ def view_for(doc: dict, viewer: dict) -> dict:
     if doc.get("buyer_user_id") == viewer.get("id"):
         if viewer.get("role") == "Worker":
             out = _strip(doc, _VAT_KEYS)
-            if isinstance(doc.get("totals"), dict):
-                out["totals"] = {"total": doc["totals"].get("total")}
+            for f in ("totals", "totals_eur"):
+                if isinstance(doc.get(f), dict):
+                    out[f] = {"total": doc[f].get("total")}
             return out
         return doc
     return _strip(doc, _MONEY_LINE_KEYS + ("total_amount", "payment_id", "obligation"))
@@ -415,7 +470,7 @@ async def validate_for_submit(tenant, doc: dict, actor: dict) -> None:
                                                                    {"_id": 0, "id": 1}):
             raise refuse(422, "HOLDER_NOT_FOUND", "Няма такъв човек за инструмента",
                          field="lines[%d].holder_user_id" % i)
-    totals = draft_totals(lines)
+    totals = draft_totals(euro_lines(lines, doc.get("currency")))      # the cap is in EUR
     if doc.get("document_type") == DOCUMENT_CASH_RECEIPT:
         # Р59: a cash receipt without a counterparty — with the file; Р202: no cap unless
         # the firm set one
@@ -454,10 +509,15 @@ async def sync_invoice(tenant, actor: dict, doc: dict) -> str:
         datetime.strptime(issue, "%Y-%m-%d") + timedelta(days=14)).strftime("%Y-%m-%d"))
     invoice_no = _invoice_no(doc)
     vat_rates = [float(l.get("vat_percent") or 0) for l in doc["lines"]]
+    in_bgn = doc.get("currency") == "BGN"
     header = {
         "invoice_no": invoice_no, "counterparty_name": doc.get("supplier_name") or "Касов бон",
         "counterparty_eik": doc.get("supplier_eik"), "supplier_counterparty_id": doc.get("supplier_id"),
-        "issue_date": issue, "due_date": due, "currency": doc.get("currency") or "EUR",
+        "issue_date": issue, "due_date": due, "currency": LEDGER_CURRENCY,
+        # BOT3-07: what the receipt says, when it is not in EUR (None otherwise)
+        "original_currency": doc["currency"] if in_bgn else None,
+        "original_total": draft_totals(doc["lines"])["total"] if in_bgn else None,
+        "fx_rate": BGN_PER_EUR if in_bgn else None,
         "vat_percent": max(set(vat_rates), key=vat_rates.count) if vat_rates else 20.0,
         "project_id": doc.get("project_id"),
         "notes": "Бон %s — %s" % (doc["id"], doc.get("note") or ""),
@@ -474,7 +534,7 @@ async def sync_invoice(tenant, actor: dict, doc: dict) -> str:
             "counterparty_eik": doc.get("supplier_eik"),
             "counterparty_name": doc.get("supplier_name")}, exclude_id=inv_id)
     line_docs = []
-    for i, ln in enumerate(doc["lines"]):
+    for i, ln in enumerate(euro_lines(doc["lines"], doc.get("currency"))):
         ld = {"id": ln["id"], "org_id": tenant.org_id, "invoice_id": None, "line_no": i + 1,
               "description": ln["description"], "unit": ln.get("unit"), "qty": ln["qty"],
               "unit_price": ln["unit_price"], "vat_percent": ln.get("vat_percent") or 0,
@@ -485,6 +545,7 @@ async def sync_invoice(tenant, actor: dict, doc: dict) -> str:
                                 and doc.get("doc_kind") == DOC_GOODS else "Other"),
               "line_kind": ln.get("line_kind"), "request_id": ln.get("request_id"),
               "holder_user_id": ln.get("holder_user_id"),
+              "original_unit_price": ln.get("original_unit_price"),            # BGN (BOT3-07)
               "source_intake_id": doc["id"], "scan_line_ref": None, "notes": None,
               "created_at": now, "updated_at": now}
         ld = compute_allocation_stats(compute_line_totals(ld))
@@ -603,8 +664,10 @@ async def _header(tenant, actor: dict, body: dict, current: dict) -> dict:
         raise refuse(422, "PROJECT_NOT_FOUND", "Обектът не съществува в тази фирма",
                      field="project_id")
     if out.get("media_id") and out["media_id"] != current.get("media_id"):
-        if not await tenant.media_files.get(out["media_id"], {"_id": 0, "id": 1}):
+        media = await tenant.media_files.get(out["media_id"], {"_id": 0})
+        if not media:
             raise refuse(404, "MEDIA_NOT_FOUND", "Снимката не е намерена", field="media_id")
+        await refuse_foreign_media(actor, media)
     return out
 
 
@@ -634,6 +697,7 @@ def _detected_lines(detected: Optional[dict]) -> List[dict]:
 
 async def create_draft(tenant, actor: dict, body: dict, *, intake: Optional[dict] = None) -> dict:
     """A new receipt draft (or an existing OCR intake taken into the receipt flow)."""
+    refuse_viewer(actor)
     office = is_finance(actor)
     buyer_id = actor["id"]
     if body.get("buyer_user_id") and body["buyer_user_id"] != actor["id"]:
@@ -662,7 +726,7 @@ async def create_draft(tenant, actor: dict, body: dict, *, intake: Optional[dict
         "org_id": tenant.org_id, "flow": FLOW, "status": STATUS_DRAFT,
         "buyer_user_id": buyer_id, "buyer_role": (await tenant.users.get(
             buyer_id, {"_id": 0, "role": 1}) or {}).get("role"),
-        "lines": lines, "totals": draft_totals(lines),
+        "lines": lines, **money_fields(lines, header.get("currency")),
         "linked_supplier_invoice_id": None, "linked_expense_id": None,
         "settlement_id": None, "history": [{"at": now, "by": actor["id"], "event": "created"}],
         "created_by": (intake or {}).get("created_by") or actor["id"],
@@ -708,6 +772,7 @@ async def update_draft(tenant, actor: dict, doc: dict, body: dict) -> dict:
     draft / returned; the office also after it was sent (e.g. the lines of an unreadable
     photo, Р194(2)) — a sent receipt's Draft invoice is re-synced, its checks of a changed
     allocation fall back to ⏳ by themselves."""
+    refuse_viewer(actor)
     if not _may_edit(actor, doc):
         raise refuse(403 if doc.get("buyer_user_id") != actor["id"] and not is_finance(actor) else 409,
                      "RECEIPT_NOT_EDITABLE", "Бонът не може да се поправя сега",
@@ -718,7 +783,8 @@ async def update_draft(tenant, actor: dict, doc: dict, body: dict) -> dict:
     header = await _header(tenant, actor, body, doc)
     lines = await _lines(body, doc, office=office, header=header, buyer_id=doc["buyer_user_id"])
     now = _now()
-    update = {**header, "lines": lines, "totals": draft_totals(lines), "updated_at": now}
+    update = {**header, "lines": lines, **money_fields(lines, header.get("currency")),
+              "updated_at": now}
     if doc.get("status") == STATUS_SUBMITTED and office:
         update["office_entered"] = True
         from app.services.assets.vehicles import check_receipt
@@ -749,6 +815,7 @@ async def update_draft(tenant, actor: dict, doc: dict, body: dict) -> dict:
 async def submit(tenant, actor: dict, doc: dict, key: str) -> dict:
     """„Изпрати“ — the draft goes to the site check and the office. Unreadable photo:
     sent as it is („Изпрати така — Крум ще провери“)."""
+    refuse_viewer(actor)
     if doc.get("buyer_user_id") != actor["id"] and not is_finance(actor):
         raise refuse(403, "NOT_BUYER", "Само купувачът изпраща своя бон")
     if doc.get("status") not in (STATUS_DRAFT, STATUS_RETURNED):
@@ -818,10 +885,11 @@ async def office_check(tenant, actor: dict, doc: dict, line_id: str, body: dict,
     return {"ok": True, "check": check}
 
 
-async def _finish(tenant, actor: dict, doc: dict, status: str, reason: str, event: str) -> dict:
+async def _finish(tenant, actor: dict, doc: dict, status: str, reason: str, event: str,
+                  from_status=(STATUS_SUBMITTED,)) -> dict:
     now = _now()
     res = await tenant.ocr_invoice_intake.update_one(
-        {"id": doc["id"], "status": STATUS_SUBMITTED},
+        {"id": doc["id"], "status": {"$in": list(from_status)}},
         {"$set": {"status": status, "return_reason" if status == STATUS_RETURNED else "rejection_reason": reason,
                   "decided_by": actor["id"], "decided_at": now, "updated_at": now},
          "$push": {"history": {"at": now, "by": actor["id"], "event": event, "reason": reason}}})
@@ -841,14 +909,40 @@ async def reject_receipt(tenant, actor: dict, doc: dict, reason: str) -> dict:
     """Отказ — the Draft invoice is cancelled (kept, never deleted)."""
     if not is_finance(actor):
         raise refuse(403, "OFFICE_ONLY", "Само офисът")
+    await _refuse_if_entered(tenant, doc)
     out = await _finish(tenant, actor, doc, STATUS_REJECTED, reason, "rejected")
+    await _cancel_draft_invoice(tenant, actor, doc, "Бонът е отказан: %s" % reason)
+    await _sync_assets(tenant, actor, out)
+    return out
+
+
+async def withdraw_receipt(tenant, actor: dict, doc: dict, reason: str) -> dict:
+    """The buyer takes back his OWN receipt before the office has approved it."""
+    if doc.get("buyer_user_id") != actor["id"]:
+        raise refuse(403, "OFFICE_ONLY", "Само офисът отказва чужд бон")
+    await _refuse_if_entered(tenant, doc)
+    out = await _finish(tenant, actor, doc, STATUS_REJECTED, reason, "withdrawn",
+                        from_status=(STATUS_DRAFT, STATUS_RETURNED, STATUS_SUBMITTED))
+    await _cancel_draft_invoice(tenant, actor, doc, "Бонът е оттеглен: %s" % reason)
+    await _sync_assets(tenant, actor, out)
+    return out
+
+
+async def _refuse_if_entered(tenant, doc: dict) -> None:
+    """An approval that stopped half-way has already made the invoice official (and its tools
+    may be in the asset queue): a refusal now would leave a refused receipt that is bought."""
+    inv = await tenant.invoices.get(doc.get("linked_supplier_invoice_id") or "", {"_id": 0, "status": 1})
+    if inv and inv.get("status") not in ("Draft", "Cancelled"):
+        raise refuse(409, "RECEIPT_APPROVAL_STARTED", "Одобрението на бона е започнало — довършете го "
+                     "или анулирайте фактурата му, преди да го откажете")
+
+
+async def _cancel_draft_invoice(tenant, actor: dict, doc: dict, reason: str) -> None:
     if doc.get("linked_supplier_invoice_id"):
         await tenant.invoices.update_one(
             {"id": doc["linked_supplier_invoice_id"], "status": "Draft"},
             {"$set": {"status": "Cancelled", "cancelled_at": _now(), "cancelled_by": actor["id"],
-                      "cancel_reason": "Бонът е отказан: %s" % reason}})
-    await _sync_assets(tenant, actor, out)
-    return out
+                      "cancel_reason": reason}})
 
 
 async def payment_account(tenant, actor: dict, doc: dict, body: dict) -> Optional[dict]:

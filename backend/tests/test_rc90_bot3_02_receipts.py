@@ -362,7 +362,6 @@ def test_15_technician_own_purchase_self_confirmed_office_still_approves(monkeyp
     run(monkeypatch, backend, mode, scenario)
 
 
-@pytest.mark.xfail(strict=True, reason="BOT3-01")
 def test_16_viewer_cannot_create_a_receipt(monkeypatch, backend, mode):
     """Viewer (само четене) не пише. API-документът казва «всеки» — но Viewer не е купувач."""
     async def scenario(c, op):
@@ -371,7 +370,6 @@ def test_16_viewer_cannot_create_a_receipt(monkeypatch, backend, mode):
     run(monkeypatch, backend, mode, scenario)
 
 
-@pytest.mark.xfail(strict=True, reason="BOT3-07")
 def test_17_bgn_receipt_is_converted_or_refused_not_counted_as_euro(monkeypatch, backend, mode):
     """API-документът допуска валута EUR/BGN. 195,58 BGN = 100 € (курс 1,95583). Днес разходът по
     обекта и плащането броят 195,58 «€» — валутата се пази, но нищо не се преобразува."""

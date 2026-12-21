@@ -38,7 +38,7 @@ def project_id(auth_headers):
 def test_upload(auth_headers, project_id):
     content = b"Firma Test EOOD\nFaktura No 12345\nData: 01.04.2026\nObshto: 1500.00 lv\nDDS: 250.00"
     r = httpx.post(f"{API}/ocr-invoice/upload",
-        files={"file": ("test_invoice.txt", content, "text/plain")},
+        files={"file": ("test_invoice.pdf", b"%PDF-1.4\n" + content, "application/pdf")},
         data={"project_id": project_id},
         headers=auth_headers,
     )
@@ -105,7 +105,7 @@ def test_approve_after_review(auth_headers):
 def test_reject(auth_headers, project_id):
     content = b"Reject test invoice"
     intake = httpx.post(f"{API}/ocr-invoice/upload",
-        files={"file": ("reject.txt", content, "text/plain")},
+        files={"file": ("reject.pdf", b"%PDF-1.4\n" + content, "application/pdf")},
         data={"project_id": project_id},
         headers=auth_headers,
     ).json()
