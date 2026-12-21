@@ -274,7 +274,6 @@ def test_s2_technician_three_people_through_the_old_endpoint_is_stamped_too(monk
     run(monkeypatch, backend, scenario)
 
 
-@pytest.mark.xfail(strict=True, reason="BOT1-05 FLOW-013 Р183: техник отчита несъществуващ човек; с В1 се създават и присъствие, и труд")
 def test_s2_technician_cannot_file_for_a_person_that_does_not_exist(monkeypatch, backend):
     """FLOW-013: отчет се прави за човек, който е в системата; „хората, за които отговаря“ (Р183).
     С включен В1 несъществуващ ``worker_id`` не бива да създава присъствие и труд."""

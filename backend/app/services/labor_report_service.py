@@ -77,6 +77,7 @@ ERR_EXISTS = "LABOR_LINE_EXISTS"
 ERR_FORBIDDEN = "LABOR_REPORT_FORBIDDEN"
 ERR_BACKDATE = "LABOR_BACKDATE_FORBIDDEN"
 ERR_FUTURE = "LABOR_FUTURE_DATE"
+ERR_WORKER = "WORKER_NOT_FOUND"
 ERR_SELF = "FOUR_EYES"
 SELF_APPROVAL_MSG = "Не можете да одобрите отчет, който сте създали или поправили — одобрява друг човек."
 
@@ -141,6 +142,24 @@ async def check_may_report(tenant: TenantData, actor: dict, worker_id: str, proj
             return
         raise _forbidden("Можете да отчитате хора само на обект, в чийто екип сте.")
     raise _forbidden("Можете да отчитате само собствения си труд.")
+
+
+async def check_workers_exist(tenant: TenantData, actor: dict, worker_ids: Iterable[str]) -> None:
+    """BOT1-05 (Р183): the person reported is a user / employee of THIS company — no labor and
+    no presence for somebody who does not exist (it could reach a pay run)."""
+    ids = {w for w in worker_ids if w != actor.get("id")}
+    if not ids:
+        return
+    flt = {"org_id": actor["org_id"]}
+    known = {u["id"] for u in await tenant.users.find({**flt, "id": {"$in": list(ids)}},
+                                                      {"_id": 0, "id": 1}).to_list(None)}
+    if ids - known:
+        known |= {p["user_id"] for p in await tenant.employee_profiles.find(
+            {**flt, "user_id": {"$in": list(ids - known)}}, {"_id": 0, "user_id": 1}).to_list(None)}
+    for wid in sorted(ids - known, key=str):
+        raise HTTPException(status_code=404, detail={
+            "error_code": ERR_WORKER, "worker_id": wid,
+            "message": "Човекът не е намерен сред хората на фирмата — отчет за него не се записва."})
 
 
 # ═══════════════════════════════════════════════════════════════════ backdate (FLOW-014)
@@ -352,6 +371,7 @@ async def plan_lines(actor: dict, project_id: str, date: str, entries: List[dict
     for e in entries:
         wid = e["worker_id"]
         await check_may_report(tenant, actor, wid, project_id)
+    await check_workers_exist(tenant, actor, [e["worker_id"] for e in entries])
     missing = await _names(tenant, [e["worker_id"] for e in entries if not e.get("worker_name")])
     for e in entries:
         if not e.get("worker_name"):

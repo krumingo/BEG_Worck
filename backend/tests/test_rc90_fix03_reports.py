@@ -154,3 +154,23 @@ def test_04_the_day_of_the_tenant_or_utc_is_today(monkeypatch, backend):
             with pytest.raises(Exception):
                 await labor.check_backdate(tech, day, None)
     run(monkeypatch, backend, scenario)
+
+
+# ═══════════════════════════════════════════════ BOT1-05 — човек, който го няма
+def test_05_one_unknown_person_stops_the_whole_request_on_every_path(monkeypatch, backend):
+    async def scenario(c, op):
+        await op.users.insert_one({"id": "other-org", "org_id": "ORG-OTHER", "role": "Worker", "is_active": True})
+        org = (await op.users.find_one({"id": W0}))["org_id"]
+        await op.employee_profiles.insert_one({"id": "ep-1", "org_id": org, "user_id": "only-profile"})
+        for r in (
+            await legacy_tech(c, [(W0, 4), ("ghost", 4)]),
+            await legacy_tech(c, [("other-org", 4)]),
+            await c.post("/api/daily-reports", headers=headers("admin"), json={
+                "employee_id": "ghost", "report_date": TODAY, "day_status": "WORKING",
+                "day_entries": [{"project_id": P, "work_description": A, "hours_worked": 5}]}),
+        ):
+            assert r.status_code == 404 and detail(r)["error_code"] == "WORKER_NOT_FOUND", r.text
+        assert await lines(op) == []
+        assert await op.attendance_entries.count_documents({"user_id": {"$in": ["ghost", "other-org"]}}) == 0
+        assert (await legacy_tech(c, [("only-profile", 4)])).status_code == 200
+    run(monkeypatch, backend, scenario, auto_presence=True)
