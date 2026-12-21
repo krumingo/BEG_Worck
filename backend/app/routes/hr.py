@@ -481,6 +481,7 @@ async def create_advance(
             advance["master_person_id"] = master_person["master_person_id"]
         if gate.approval_id:
             advance["payment_approval_id"] = gate.approval_id
+        advance.update(payment_core.warnings_of(ctx))       # Р205: a replay answers the same
         async with mw.insert_once():
             await tenant.advances.insert_one(mw.unique(advance))
 
@@ -1539,6 +1540,7 @@ async def _write_tranche_payment(mw, ctx, tenant, user, doc, tranche, idx, accou
                                 "contract_payment_id": payment_id, "tranche_index": idx},
                          key, doc.get("site_id"), approval_id)
     result = await tenant.contract_payments.find_one({"id": payment_id}, {"_id": 0})
+    result.update(payment_core.warnings_of(ctx))            # Р205: in the answer only
     mw.result_payload = result
     return result
 

@@ -1,0 +1,31 @@
+/** RC90 fix-04c (Р205): the warning of a payment is shown once, from the answer of a POST only. */
+import { readFileSync } from "fs";
+import { join } from "path";
+import { toast } from "sonner";
+import { showPaymentWarnings } from "@/lib/paymentWarnings";
+
+jest.mock("sonner", () => ({ toast: { warning: jest.fn() } }));
+
+const W = { payment_id: "p1", message: "Иван Тест: 2 плащания днес, общо 1200.00 EUR" };
+beforeEach(() => toast.warning.mockClear());
+
+test("a payment with a warning shows it, keyed by the payment", () => {
+  showPaymentWarnings({ config: { method: "post" }, data: { id: "a1", payment_warnings: [W, { payment_id: "p2", message: "Втори" }] } });
+  expect(toast.warning.mock.calls.map(([m, o]) => [m, o.id])).toEqual([
+    [W.message, "payment-warning-p1"], ["Втори", "payment-warning-p2"]]);
+});
+
+test.each([
+  ["a list or a record read later", { config: { method: "get" }, data: { payment_warnings: [W] } }],
+  ["a payment without a warning", { config: { method: "post" }, data: { id: "a1" } }],
+  ["an empty answer", { config: { method: "post" }, data: "" }],
+  ["no answer", undefined],
+])("%s shows nothing", (_name, res) => {
+  showPaymentWarnings(res);
+  expect(toast.warning).not.toHaveBeenCalled();
+});
+
+test("the API client shows it for every screen", () => {
+  const src = readFileSync(join(__dirname, "..", "api.js"), "utf8");
+  expect(src).toMatch(/showPaymentWarnings\(res\)/);
+});

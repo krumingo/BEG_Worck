@@ -67,10 +67,12 @@ historical names (debt P2-S1-D2: move the seams here when the suites are next to
 """
 from __future__ import annotations
 
+import logging
 import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Iterable, List, Optional
+from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
 from pymongo.errors import DuplicateKeyError
@@ -82,6 +84,8 @@ from app.services.payment_state import (
 )
 from app.tenancy.data_access import TenantData
 
+logger = logging.getLogger(__name__)
+
 SOURCE_FLOW = "FLOW-006"
 
 #: The canonical actions this module records (one per operation).
@@ -91,6 +95,7 @@ EVENT_PAYMENT_ALLOCATED = "finance.payment.allocated"
 EVENT_ALLOCATION_CANCELLED = "finance.allocation.cancelled"
 EVENT_PAYMENT_REVERSED = "finance.payment.reversed"
 EVENT_PAYMENT_PARTIALLY_REVERSED = "finance.payment.partially_reversed"
+EVENT_DAY_TOTAL_WARNING = "finance.payment.day_total_warning"      # Р205
 
 #: The two collections only this module writes.
 LEDGER_COLLECTIONS = ("finance_payments", "payment_allocations")
@@ -119,15 +124,17 @@ DEFAULT_STEPS = _DefaultSteps()
 class PaymentContext:
     """Who writes (the session user), in which tenant (``tenant``: the server-resolved
     TenantData view, Tenant Guard / D-15) and the database handle of the tenant's
-    AuditEvent chain (``db``: the same database as the business write)."""
+    AuditEvent chain (``db``: the same database as the business write). ``warnings``: the
+    Р205 warnings of the payments recorded under this context (:func:`warnings_of`)."""
 
-    __slots__ = ("user", "db", "tenant", "steps")
+    __slots__ = ("user", "db", "tenant", "steps", "warnings")
 
     def __init__(self, *, user: dict, db, tenant: TenantData, steps=None):
         self.user = user
         self.db = db
         self.tenant = tenant
         self.steps = steps or DEFAULT_STEPS
+        self.warnings: List[dict] = []
 
     @property
     def org_id(self) -> str:
@@ -323,7 +330,109 @@ async def record_payment(ctx: PaymentContext, *, direction: str, amount: float, 
     else:
         await record_event_once(ctx, EVENT_PAYMENT_RECORDED, "finance.payment", payment["id"], None,
                                 diff, idempotency_key, **scope)
+    if direction == "Outflow":
+        warning = await _day_total_check(ctx, payment["id"], idempotency_key, scope)
+        if warning:
+            payment["payment_warnings"] = [warning]
+            ctx.warnings.append(warning)
     return payment
+
+
+# ═══════════════════════════════════════════════════════════════════ Р205: the day's total
+# Р205 (Krum, 21.12.2026, „Само предупреждение“): the limit (Р118) is about ONE payment. When
+# the payments out to the same person / counterparty of one day (Bulgarian time, by the
+# moment they are recorded) pass the limit TOGETHER and the new one alone does not, the new
+# payment goes through at once and carries a warning: in the answer, on its ledger row
+# (``payment_warnings``) and as one AuditEvent with the count, the total and the limit.
+# Counted: the active Outflow rows of :func:`record_payment` (salary, advance, tranche,
+# invoice, …). Not counted: reversed rows; both legs of :func:`transfer` (own accounts, Р132,
+# and the accountable cash, Р194); an approved receipt (``receipt_id``) — that money left
+# when the thing was bought, its approval day says nothing about it.
+WARNING_DAY_TOTAL = "DAY_TOTAL_ABOVE_LIMIT"
+PAY_DAY_ZONE = ZoneInfo("Europe/Sofia")
+#: fallback names the modules write when the payee has none: they identify nobody
+_NO_NAME = frozenset({"", "служител", "работник", "подизпълнител"})
+
+
+def pay_day(created_at: str) -> tuple:
+    """``(day, from, to)``: the Bulgarian calendar day of a UTC ISO moment and its bounds
+    as UTC ISO strings (``from`` <= created_at < ``to``), as ``created_at`` is stored."""
+    day = datetime.fromisoformat(created_at).astimezone(PAY_DAY_ZONE).date()
+
+    def midnight(d):
+        return datetime(d.year, d.month, d.day, tzinfo=PAY_DAY_ZONE).astimezone(timezone.utc).isoformat()
+    return day.isoformat(), midnight(day), midnight(day + timedelta(days=1))
+
+
+def _payee_name(row: dict) -> str:
+    name = " ".join(str(row.get("counterparty_name") or "").split()).strip("\"'„“”«» ").casefold()
+    return "" if name in _NO_NAME else name
+
+
+def same_payee(a: dict, b: dict) -> bool:
+    """The same person: by ``user_id`` when both rows have one, else by the payee's name
+    (a subcontractor, supplier or manual payment row has no user id)."""
+    if a.get("user_id") and b.get("user_id"):
+        return a["user_id"] == b["user_id"]
+    name = _payee_name(a)
+    return bool(name) and name == _payee_name(b)
+
+
+async def _day_total_check(ctx: PaymentContext, payment_id: str, idempotency_key: Optional[str],
+                           scope: dict) -> Optional[dict]:
+    """The Р205 warning of a payment just written, or None. Runs after the write (two
+    concurrent payments see each other). The money has already moved, so a failure here is
+    logged and never fails the request — a retry could pay twice."""
+    try:
+        return await _day_total_warning(ctx, payment_id, idempotency_key, scope)
+    except Exception:
+        logger.exception("Р205 day-total check failed for payment %s", payment_id)
+        return None
+
+
+async def _day_total_warning(ctx: PaymentContext, payment_id: str, idempotency_key: Optional[str],
+                             scope: dict) -> Optional[dict]:
+    tenant = ctx.tenant
+    limit = await approval_limit(tenant)
+    if limit is None:
+        return None
+    row = await tenant.finance_payments.get(payment_id, {"_id": 0})
+    if not row:
+        return None
+    if row.get("payment_warnings"):             # a retry of the same key: the same warning
+        warning = row["payment_warnings"][0]
+    else:
+        if row.get("receipt_id") or approval_policy(row["amount"], limit) != POLICY_NONE:
+            return None                         # alone above the limit: the second person (Р118)
+        day, start, end = pay_day(row["created_at"])
+        rows = await tenant.finance_payments.find(active_payments({
+            "direction": "Outflow", "currency": row.get("currency"),
+            "created_at": {"$gte": start, "$lt": end},
+            "transfer_id": {"$exists": False}, "receipt_id": {"$exists": False}}),
+            {"_id": 0, "id": 1, "amount": 1, "partially_reversed_amount": 1, "user_id": 1,
+             "counterparty_name": 1}).to_list(None)
+        rows = [r for r in rows if r["id"] == row["id"] or same_payee(r, row)]
+        total = round(sum(float(r.get("amount") or 0) - float(r.get("partially_reversed_amount") or 0)
+                          for r in rows), 2)
+        if approval_policy(total, limit) == POLICY_NONE:
+            return None
+        payee, currency = row.get("counterparty_name") or "", row.get("currency") or "EUR"
+        warning = {
+            "code": WARNING_DAY_TOTAL, "payment_id": payment_id, "payee": payee, "day": day,
+            "count": len(rows), "total": total, "limit": limit, "currency": currency,
+            "message": "%s: %d плащания днес, общо %.2f %s. Заедно са над лимита от %.2f за едно "
+                       "плащане. Плащането е записано." % (payee, len(rows), total, currency, limit)}
+        await tenant.finance_payments.update_one(
+            {"id": payment_id}, {"$set": {"payment_warnings": [warning]}})
+    await record_event_once(ctx, EVENT_DAY_TOTAL_WARNING, "finance.payment", payment_id, None, {
+        **{k: warning[k] for k in ("day", "count", "total", "limit", "currency")},
+        "amount": row["amount"], "payee_user_id": row.get("user_id")}, idempotency_key, **scope)
+    return warning
+
+
+def warnings_of(ctx: PaymentContext) -> dict:
+    """``{"payment_warnings": [...]}`` for the answer of a paying route; ``{}`` without any."""
+    return {"payment_warnings": list(ctx.warnings)} if ctx.warnings else {}
 
 
 # ═══════════════════════════════════════════════════════════════════ transfer

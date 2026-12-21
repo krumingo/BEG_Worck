@@ -1078,6 +1078,7 @@ async def _write_subcontractor_payment(mw, tenant, user, pkg, account, payment, 
         source_ref={"subcontractor_payment_id": payment["id"], "package_id": pkg_id,
                     "act_id": payment.get("act_id")},
         insert_once=True, now=now, approval_id=approval_id)
+    payment.update(payment_core.warnings_of(ctx))           # Р205: a replay answers the same
     async with mw.insert_once():
         await tenant.subcontractor_payments.insert_one(mw.unique(payment))
     await mw.step("audit", lambda: log_audit(
@@ -1304,6 +1305,7 @@ async def create_subcontractor_advance(
             payment_id=ledger_id, idempotency_key=key, source="subcontractor_advance",
             source_ref={"subcontractor_payment_id": advance["id"], "package_id": pkg_id},
             insert_once=True, now=now, approval_id=gate.approval_id)
+        advance.update(payment_core.warnings_of(ctx))       # Р205: a replay answers the same
         async with mw.insert_once():
             await tenant.subcontractor_payments.insert_one(mw.unique(advance))
         await mw.step("audit", lambda: log_audit(

@@ -673,7 +673,8 @@ async def create_other_expense(data: dict, user: dict = Depends(require_m5),
             idempotency_key=key, source="other_expense", approval_id=approval_id)
         await log_audit(org, user["id"], user["email"], "other_expense_created", "payment", payment["id"],
                         {"amount": amount, "project_id": project_id})
-        return {"id": payment["id"], "amount": amount, "project_id": project_id}
+        return {"id": payment["id"], "amount": amount, "project_id": project_id,
+                **payment_core.warnings_of(ctx)}
 
     return _approval_answer(await _once(user, key, "finance.other_expense.create", {"body": data}, work))
 
@@ -1522,6 +1523,7 @@ async def add_invoice_payment(invoice_id: str, data: dict, user: dict = Depends(
             "allocation_id": ids["allocation_id"],
             "amount": amount,
             "invoice": updated_invoice,
+            **{k: ids[k] for k in ("payment_warnings",) if k in ids},      # Р205
         }
 
     return _approval_answer(await _once(user, key, "finance.invoice_payment.create",
@@ -1590,7 +1592,7 @@ async def _quick_pay_locked(tenant: TenantData, user: dict, invoice_id: str, dat
     await update_invoice_status(tenant, invoice_id)
     await log_audit(org_id, user["id"], user["email"], "invoice_payment_added", "invoice", invoice_id,
                     {"amount": amount, "payment_id": payment_id})
-    return {"payment_id": payment_id, "allocation_id": allocation_id}
+    return {"payment_id": payment_id, "allocation_id": allocation_id, **payment_core.warnings_of(ctx)}
 
 
 # ── PAY-01: reversal instead of delete (FLOW-006 §Корекции, FG-34) ──────────────

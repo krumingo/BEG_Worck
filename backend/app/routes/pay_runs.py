@@ -1766,7 +1766,8 @@ async def mark_pay_run_paid(run_id: str, body: Optional[MarkPaidInput] = None, u
             "payment_method": payment_info["payment_method"],
             "payment_reference": payment_info["payment_reference"],
             "paid_accounts": payment_info["paid_accounts"],
-            "payment_approval_id": approval_id}
+            "payment_approval_id": approval_id,
+            **payment_core.warnings_of(ctx)}                # Р205: one per worker, if any
 
 
 async def _apply_paid_effects(tenant: TenantData, org_id: str, run: dict, payment_info: dict, now: str,

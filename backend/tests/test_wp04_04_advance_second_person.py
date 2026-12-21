@@ -75,7 +75,7 @@ def test_02_at_or_under_the_limit_or_without_a_limit_pays_at_once(monkeypatch, b
         assert (await _give(c, amount=5000)).status_code == 201          # лимитът е изключен
         await set_limit(op, 1000.0)
         assert (await _give(c, amount=1000)).status_code == 201          # точно на лимита
-        # всяко плащане се мери само (без сбор за деня — въпросът е открит)
+        # всяко плащане се мери само (сборът за деня само предупреждава: Р205, test_wp04_09)
         assert (await _give(c, amount=900)).status_code == 201
         assert await op.payment_approvals.count_documents({}) == 0
         assert await op.finance_payments.count_documents({"org_id": ORG_A}) == 3
