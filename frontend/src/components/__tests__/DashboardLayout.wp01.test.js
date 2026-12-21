@@ -65,7 +65,7 @@ test("Technician keeps the old tabs (the portal is WP-02)", () => {
   expect(hrefs(tabsAs("Technician"))).toEqual(["/my-day", "/attendance-history"]);
 });
 
-test("Driver and Admin keep the old tabs", () => {
-  expect(hrefs(tabsAs("Driver"))).toEqual(["/my-day", "/attendance-history"]);
+test("Driver has the WP-06 portal tabs, Admin keeps the old ones", () => {
+  expect(hrefs(tabsAs("Driver"))).toEqual(["/portal/driver", "/portal/driver/pool", "/portal/trip", "/portal/driver/invoices"]);
   expect(hrefs(tabsAs("Admin", "/"))).toEqual(["/", "/review-reports", "/attendance-history"]);
 });

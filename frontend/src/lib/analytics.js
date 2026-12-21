@@ -66,6 +66,17 @@ export const ROUTE_TEMPLATES = [
   // === RC90 WP-05 END ===
 
   // === RC90 WP-06 BEGIN ===
+  "/requests",
+  "/portal/requests",
+  "/portal/requests/new",
+  "/portal/requests/:requestId",
+  "/portal/delivery",
+  "/portal/trip",
+  "/portal/driver",
+  "/portal/driver/pool",
+  "/portal/driver/invoices",
+  "/portal/driver/hours",
+  "/portal/driver/history",
   // === RC90 WP-06 END ===
 
   // === RC90 WP-08 BEGIN ===

@@ -126,6 +126,15 @@ import PlatformMobileSettingsPage from "@/pages/PlatformMobileSettingsPage";
 // === RC90 WP-05 IMPORTS END ===
 
 // === RC90 WP-06 IMPORTS BEGIN ===
+import RequestsPage from "@/pages/RequestsPage";
+import MyRequestsScreen from "@/pages/portal/requests/MyRequestsScreen";
+import NewRequestScreen from "@/pages/portal/requests/NewRequestScreen";
+import RequestScreen from "@/pages/portal/requests/RequestScreen";
+import DeliveriesScreen from "@/pages/portal/delivery/DeliveriesScreen";
+import DriverTodayScreen from "@/pages/portal/driver/DriverTodayScreen";
+import DriverPoolScreen from "@/pages/portal/driver/DriverPoolScreen";
+import DriverTripScreen from "@/pages/portal/driver/DriverTripScreen";
+import { DriverHistoryScreen, DriverHoursScreen, DriverInvoicesScreen } from "@/pages/portal/driver/DriverListScreens";
 // === RC90 WP-06 IMPORTS END ===
 
 // === RC90 WP-08 IMPORTS BEGIN ===
@@ -413,6 +422,17 @@ function AppRoutes() {
       {/* === RC90 WP-05 ROUTES END === */}
 
       {/* === RC90 WP-06 ROUTES BEGIN === */}
+      <Route path="/requests" element={<AdminRoute><RequestsPage /></AdminRoute>} />
+      <Route path="/portal/requests" element={<CompanyProtectedRoute><MyRequestsScreen /></CompanyProtectedRoute>} />
+      <Route path="/portal/requests/new" element={<CompanyProtectedRoute><NewRequestScreen /></CompanyProtectedRoute>} />
+      <Route path="/portal/requests/:requestId" element={<CompanyProtectedRoute><RequestScreen /></CompanyProtectedRoute>} />
+      <Route path="/portal/delivery" element={<CompanyProtectedRoute><DeliveriesScreen /></CompanyProtectedRoute>} />
+      <Route path="/portal/trip" element={<CompanyProtectedRoute><DriverTripScreen /></CompanyProtectedRoute>} />
+      <Route path="/portal/driver" element={<CompanyProtectedRoute><DriverTodayScreen /></CompanyProtectedRoute>} />
+      <Route path="/portal/driver/pool" element={<CompanyProtectedRoute><DriverPoolScreen /></CompanyProtectedRoute>} />
+      <Route path="/portal/driver/invoices" element={<CompanyProtectedRoute><DriverInvoicesScreen /></CompanyProtectedRoute>} />
+      <Route path="/portal/driver/hours" element={<CompanyProtectedRoute><DriverHoursScreen /></CompanyProtectedRoute>} />
+      <Route path="/portal/driver/history" element={<CompanyProtectedRoute><DriverHistoryScreen /></CompanyProtectedRoute>} />
       {/* === RC90 WP-06 ROUTES END === */}
 
       {/* === RC90 WP-08 ROUTES BEGIN === */}

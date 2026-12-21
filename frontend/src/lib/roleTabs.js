@@ -56,7 +56,20 @@ const WP02 = {};
 // === RC90 WP-02 ROLE_TABS END ===
 
 // === RC90 WP-06 ROLE_TABS BEGIN ===
-const WP06 = {};
+// The driver (Р192): Днес / Заявки (the free ones) / Моят курс / Фактури and the profile sheet
+// (logout). "Часове" is a card on "Днес" (Р190) — there is no sixth place on the bar.
+import { Hand, House, ReceiptText, Truck, UserRound } from "lucide-react";
+const WP06 = {
+  Driver: {
+    replace: [
+      { to: "/portal/driver", icon: House, labelKey: "nav.driverToday", end: true },
+      { to: "/portal/driver/pool", icon: Hand, labelKey: "nav.driverPool" },
+      { to: "/portal/trip", icon: Truck, labelKey: "nav.driverTrip" },
+      { to: "/portal/driver/invoices", icon: ReceiptText, labelKey: "nav.driverInvoices" },
+      { to: "/profile", icon: UserRound, labelKey: "nav.profile" },
+    ],
+  },
+};
 // === RC90 WP-06 ROLE_TABS END ===
 
 // === RC90 WP-08 ROLE_TABS BEGIN ===
