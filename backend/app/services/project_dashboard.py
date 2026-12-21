@@ -497,7 +497,9 @@ async def _other(tenant, org_id: str, pid: str, mat: Dict[str, Any]) -> Dict[str
                 paid.append(record("contract_tranche", "%s:%d" % (c["id"], i), name, tr.get("amount"),
                                    "/contract-payments", date=tr.get("paid_date"), group="contract"))
                 attrib[("contract", c["id"])] -= _f(tr.get("amount"))
-            elif (tr.get("due_date") or "9999")[:10] <= today and c.get("status") != "cancelled":
+            # Р97: the tranche itself is the obligation → without a date it is owed now (it was
+            # never counted). A FUTURE date is still not owed — how it shows waits for Krum.
+            elif (tr.get("due_date") or today)[:10] <= today and c.get("status") != "cancelled":
                 owed.append(record("contract_tranche", "%s:%d" % (c["id"], i), name, tr.get("amount"),
                                    "/contract-payments", date=tr.get("due_date"), group="contract"))
     others = await tenant.finance_payments.find(
@@ -551,8 +553,10 @@ def negative_reasons(figs: Dict[str, Any], budget: Dict[str, Any], last_act_date
     """FLOW-008 „Обект на минус“ — the reason(s), each with its sum and the figure it opens.
 
     Only facts from the records; no thresholds. ``labor_high``: more labor (paid + owed) than
-    the labor budget of the project (without a budget — than the money the client paid).
-    ``acting_late``: approved labor after the last accepted act (or with no act at all)."""
+    the labor budget of the project. Without a budget nobody can say „над бюджета“ — then
+    ``labor_over_client_paid`` only explains the minus: more labor than the client paid.
+    ``acting_late``: „има труд без акт“ — approved labor after the last accepted act (or with
+    no act at all); the canon sets no deadline for an act, so nothing is called late."""
     a = {k: v["amount"] for k, v in figs.items()}
     out: List[dict] = []
 
@@ -568,9 +572,9 @@ def negative_reasons(figs: Dict[str, Any], budget: Dict[str, Any], last_act_date
         add("materials_prepaid", a["materials_paid"], "materials_paid")
     labor = a["labor_paid"] + a["labor_unpaid"]
     limit = sum(r["labor"] for r in budget["rows"].values())
-    limit = limit if limit > EPS else a["client_paid"]
+    code, limit = ("labor_high", limit) if limit > EPS else ("labor_over_client_paid", a["client_paid"])
     if labor > limit + EPS:
-        add("labor_high", labor - limit, "labor_paid" if a["labor_paid"] > a["labor_unpaid"] else "labor_unpaid")
+        add(code, labor - limit, "labor_paid" if a["labor_paid"] > a["labor_unpaid"] else "labor_unpaid")
     if a["subcontractor_advance_open"] > EPS:
         add("subcontractor_advance", a["subcontractor_advance_open"], "subcontractor_advance_open")
     late = sum(r["amount"] for k in ("labor_paid", "labor_unpaid") for r in figs[k]["records"]
@@ -626,6 +630,8 @@ async def object_dashboard(tenant, org_id: str, project: Dict[str, Any]) -> Dict
     mat_budget = round(sum(r["materials"] for r in budget["rows"].values()), 2)
     a = {k: v["amount"] for k, v in figs.items()}
     known = budget["source"] == "activity_budgets"
+    missing = None if known and figs["contract"]["count"] else \
+        "no_budget" if not known else "no_contract"        # the screen says WHY there is no forecast
     return {
         "project": {"id": project["id"], "name": project.get("name"), "code": project.get("code"),
                     "status": project.get("status"),
@@ -646,7 +652,7 @@ async def object_dashboard(tenant, org_id: str, project: Dict[str, Any]) -> Dict
         # договор − целият бюджет труд + материали (без ДДС); without own budgets the offer is
         # its own budget and the difference would say nothing → null
         "to_completion": {"amount": round(figs["contract"]["net"] - labor_budget - mat_budget, 2)
-                          if known and figs["contract"]["count"] else None,
+                          if missing is None else None, "missing": missing,
                           "contract_net": figs["contract"]["net"], "labor_budget": labor_budget,
                           "materials_budget": mat_budget},
         "result": {**pnl["profit"], "revenue": pnl["revenue"]["total_revenue"],

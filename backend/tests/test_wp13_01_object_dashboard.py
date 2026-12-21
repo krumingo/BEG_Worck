@@ -590,3 +590,94 @@ def test_16_personnel_card_reads_the_leave_dictionary(monkeypatch, backend, mode
         st = {x["id"]: x["day_status"] for x in p["personnel"]}
         assert (st[W1], st[W2], st["tech-a"]) == ("sick", "leave", "absent")
     run(monkeypatch, backend, mode, scenario)
+
+
+# ═══════════════════════════════════════════════════════════════════ fix-13: the five rules
+@pytest.mark.parametrize("budget", [True, False])
+def test_17_labor_over_the_budget_or_only_an_explanation(monkeypatch, backend, budget):
+    """With a labor budget: „над бюджета“ (200 − 150 = 50). Without one nobody says „над
+    бюджета“; „над платеното от клиента“ (200 − 120 = 80) only explains a minus."""
+    async def scenario(c, op):
+        if budget:
+            await op.activity_budgets.insert_one({"id": "b-1", "org_id": ORG_A, "project_id": PRJ,
+                                                  "type": ACT, "labor_budget": 150.0, "materials_budget": 0})
+        await client_invoice(op, "ci-1", 100.0)
+        await pay_invoice(c, "ci-1", 120.0)
+        await rate(op, W1)
+        await report(op, "r-1", W1, 20, "2026-12-11")
+        d = await ok(c, f"/api/projects/{PRJ}/object-dashboard")
+        got = {r["code"]: r["amount"] for r in d["negative"]["reasons"]}
+        assert d["negative"]["is_negative"]
+        assert {k: v for k, v in got.items() if k.startswith("labor")} == (
+            {"labor_high": 50} if budget else {"labor_over_client_paid": 80})
+        await client_invoice(op, "ci-2", 1000.0)
+        await pay_invoice(c, "ci-2", 1200.0)
+        d = await ok(c, f"/api/projects/{PRJ}/object-dashboard")
+        assert d["negative"] == {"is_negative": False, "reasons": []}       # no minus → nothing to explain
+    run(monkeypatch, backend, "enforce", scenario)
+
+
+def test_18_tranche_without_a_date_is_owed(monkeypatch, backend):
+    """Р97 „Траншът сам по себе си е задължение“: no date (missing / null / empty) → in
+    „Предстои“; a future date stays out until Krum decides; a cancelled contract owes nothing."""
+    async def scenario(c, op):
+        await op.contract_payments.insert_many([
+            {"id": "cp-1", "org_id": ORG_A, "site_id": PRJ, "worker_name": "Бригада Тест", "status": "active",
+             "tranches": [{"amount": 10.0, "status": "pending"},
+                          {"amount": 20.0, "status": "pending", "due_date": None},
+                          {"amount": 30.0, "status": "pending", "due_date": ""},
+                          {"amount": 500.0, "status": "pending", "due_date": "2099-01-01"},
+                          {"amount": 7.0, "status": "paid", "paid_date": "2026-12-02"}]},
+            {"id": "cp-2", "org_id": ORG_A, "site_id": PRJ, "status": "cancelled",
+             "tranches": [{"amount": 900.0, "status": "pending"}]}])
+        d = await ok(c, f"/api/projects/{PRJ}/object-dashboard")
+        f = {k: v["amount"] for k, v in d["figures"].items()}
+        assert (f["other_unpaid"], f["to_pay"], f["other_paid"], f["left_after_all"]) == (60, 60, 7, -67)
+        rec = await records(c, "other_unpaid")
+        assert sorted(x["id"] for x in rec["records"]) == ["cp-1:0", "cp-1:1", "cp-1:2"]
+    run(monkeypatch, backend, "enforce", scenario)
+
+
+def test_19_presence_on_a_day_of_rest_without_a_report(monkeypatch, backend):
+    """FLOW-014 „присъствие без отчет“: a weekend / day off counts only for who was present."""
+    async def scenario(c, op):
+        from app.services import schedule_calendar as cal
+        from app.services.manager_stats import today
+        rest = next(d for d in (today() - timedelta(days=n) for n in range(1, 8)) if not cal.is_workday(d))
+        off, iso = _workdays_back(1)[0].isoformat(), rest.isoformat()
+
+        def entry(i, who, day, status="Present", **kw):
+            return {"id": i, "org_id": ORG_A, "user_id": who, "project_id": PRJ, "date": day, "status": status, **kw}
+        await op.attendance_entries.insert_many([
+            entry("a1", W1, iso), entry("a2", W2, iso, "Late"), entry("a3", "tech-a", iso, "Absent"),
+            entry("a4", W1, off), {**entry("a5", "tech-a", iso), "org_id": ORG_B},
+            entry("a6", "tech-a", iso, "voided", voided_status="Present")])
+        await report(op, "r-1", W2, 8, iso)                                    # present and reported
+        for who in (W1, W2):                                                   # a marked day off
+            await op.worker_calendar.insert_one({"id": "wc-" + who, "org_id": ORG_A, "worker_id": who,
+                                                 "date": off, "status": "day_off"})
+        items = (await ok(c, "/api/dashboard/attention"))["cards"]["unreported_days"]["items"]
+        assert [(x["user_id"], x["state"]) for x in items if x["date"] == iso] == [(W1, "none")]
+        got = {(x["user_id"], x["date"]): x["rest_day"] for x in items}
+        assert got[(W1, iso)] is True and got[(W1, off)] is True and (W2, off) not in got
+        assert got[("tech-a", off)] is False                                   # an ordinary working day
+        p = (await ok(c, f"/api/reports/manager-stats?date={iso}"))["people"]
+        assert p["workday"] is False
+        assert [x["id"] for x in p["not_reported"]["people"]] == [W1]
+        assert [x["id"] for x in p["reported"]["people"]] == [W2]
+        assert [x["id"] for x in p["rest"]["people"]] == ["tech-a"]
+    run(monkeypatch, backend, "enforce", scenario)
+
+
+def test_20_no_forecast_says_why(monkeypatch, backend):
+    async def scenario(c, op):
+        async def why():
+            return (await ok(c, f"/api/projects/{PRJ}/object-dashboard"))["to_completion"]
+        await offer(op, "of-1", 1000.0)
+        assert ((await why())["amount"], (await why())["missing"]) == (None, "no_budget")
+        await op.activity_budgets.insert_one({"id": "b-1", "org_id": ORG_A, "project_id": PRJ,
+                                              "type": ACT, "labor_budget": 300.0, "materials_budget": 100.0})
+        assert ((await why())["amount"], (await why())["missing"]) == (600, None)
+        await op.offers.update_one({"id": "of-1"}, {"$set": {"status": "Draft"}})
+        assert ((await why())["amount"], (await why())["missing"]) == (None, "no_contract")
+    run(monkeypatch, backend, "enforce", scenario)
