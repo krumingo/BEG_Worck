@@ -12,7 +12,7 @@ from typing import Any, Dict, List, Optional
 
 from app.services.deliveries import warehouse_bridge
 from app.services.deliveries.common import (
-    KeyedOp, audit, err, now_iso, num, r4, user_name,
+    KeyedOp, audit, check_files, err, now_iso, num, r4, user_name,
 )
 from app.services.deliveries.constants import (
     ACCEPTOR_ROLES, APPROVED, ARRIVED, CANCELLED, CLAIM_DECISIONS, CLOSED, CREATOR_ROLES,
@@ -654,6 +654,7 @@ async def accept_self(tenant, user, req_id: str, data: Dict[str, Any], op: Keyed
     items = data.get("lines") or []
     note = (data.get("note") or "").strip() or None
     file_ids = [f for f in data.get("file_ids") or [] if isinstance(f, str) and f]
+    await check_files(tenant, file_ids)
     counted = check_acceptance(req, items, None)
     if not counted:
         return present(req)                              # a retry: already accepted

@@ -373,3 +373,31 @@ def test_under_enforce_only_a_person_who_is_just_a_driver_is_refused(w):
         check("driver")
     check("driver", "warehouse")
     check("warehouse")
+
+
+# ═══════════════ BOT2-08 — a photo is a file of the company (Р187, FLOW-016)
+def test_only_live_files_of_the_company_are_photos_everywhere(w):
+    w.db.media_files.insert_many([
+        {"id": "f-foreign", "org_id": OTHER, "url": "/x"},
+        {"id": "f-archived", "org_id": ORG, "url": "/y", "status": "archived"}])
+    req = w.approved(source="supplier")
+    tid = _ok(w.take(req))["trip"]["id"]
+    before = _state(w)
+    for bad in ("няма такъв", "f-foreign", "f-archived"):
+        r = w.post("drv", "/deliveries/%s/invoice" % tid, {"file_ids": ["file-inv-1", bad]})
+        assert code(r) == "FILE_NOT_FOUND" and r.json()["detail"]["file_ids"] == [bad]
+        assert code(w.load(tid, req, 0, status="ok", file_ids=[bad])) == "FILE_NOT_FOUND"
+    assert _state(w) == before
+    _ok(w.post("drv", "/deliveries/%s/invoice" % tid, {"file_ids": ["file-inv-1"]}))
+    _ok(w.load_all(tid))
+    _ok(w.depart(tid))
+    _ok(w.unload(tid))
+    assert code(w.accept(tid, req, {0: 10}, file_ids=["f-foreign"])) == "FILE_NOT_FOUND"
+    assert w.movements("receive_from_supplier_to_project") == []
+    _ok(w.accept(tid, req, {0: 10}, file_ids=["ph-1"]))
+    mine = w.approved(mode="technician_self")
+    url = "/material-requests/%s/accept" % mine["id"]
+    line = {"line_id": mine["lines"][0]["id"], "qty": 10}
+    assert code(w.post("tech", url, {"lines": [line], "file_ids": ["f-foreign"]})) == \
+        "FILE_NOT_FOUND"
+    _ok(w.post("tech", url, {"lines": [line], "file_ids": ["ph-1"]}))

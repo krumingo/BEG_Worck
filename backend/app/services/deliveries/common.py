@@ -39,6 +39,23 @@ def r4(value: float) -> float:
     return round(float(value or 0), 4)
 
 
+async def check_files(tenant, file_ids: List[str]) -> List[str]:
+    """BOT2-08 — a photo is a file of THIS company in the register (FLOW-016), not archived;
+    any other id → 422, before anything is written. Returns the ids without repeats."""
+    from app.services.media.taxonomy import STATUS_ARCHIVED
+    ids = list(dict.fromkeys(file_ids))
+    if not ids:
+        return ids
+    rows = await tenant.media_files.find(
+        {"id": {"$in": ids}, "status": {"$ne": STATUS_ARCHIVED}},
+        {"_id": 0, "id": 1}).to_list(len(ids))
+    missing = [f for f in ids if f not in {r["id"] for r in rows}]
+    if missing:
+        raise err(422, "FILE_NOT_FOUND", "Снимката не е намерена — снимай я отново",
+                  file_ids=missing)
+    return ids
+
+
 # ═══════════════════════════════════════════════════════════════════ idempotency
 def require_key(raw: Optional[str]) -> str:
     key = (raw or "").strip()

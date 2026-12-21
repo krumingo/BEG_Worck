@@ -177,6 +177,9 @@ class World:
         db.warehouses.insert_many([
             {"id": WH, "org_id": ORG, "name": "Централен склад", "type": "main"},
             {"id": WH_OTHER, "org_id": OTHER, "name": "Чужд склад", "type": "main"}])
+        # the photos the scenarios attach (BOT2-08: a photo is a file of the company)
+        db.media_files.insert_many([{"id": f, "org_id": ORG, "url": "/media/" + f}
+                                    for f in ("ph", "ph-1", "file-inv-1", "file-late")])
         db.counterparties.insert_one({"id": SUP, "org_id": ORG, "name": "Доставчик Измислен"})
         from app.services.warehouse_movements.indexes import ensure_required_indexes
         self.run(ensure_required_indexes, self.adb)

@@ -171,7 +171,6 @@ def test_a_second_trip_after_the_day_close_is_not_lost(w):
 
 
 # ═══════════════ BOT2-08 — „снимка задължителна“ accepts any text as a photo
-@bug(8)
 def test_damage_photo_must_be_a_file_of_the_company(w):
     w.db.media_files.insert_one({"id": "media-foreign", "org_id": "ORG-BOT2-OTHER",
                                  "url": "/x"})

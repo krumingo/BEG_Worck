@@ -15,7 +15,7 @@ from typing import Any, Dict, List, Optional
 
 from app.services.deliveries import driver_day, requests as rq, warehouse_bridge
 from app.services.deliveries.common import (
-    KeyedOp, audit, err, in_tx, load_user, next_trip_number, now_iso, num, r4, user_name,
+    KeyedOp, audit, check_files, err, in_tx, load_user, next_trip_number, now_iso, num, r4, user_name,
 )
 from app.services.deliveries.constants import (
     APPROVED, ARRIVED, CLOSED, DECIDER_ROLES, DRIVER_ROLE, EPS, IN_PROGRESS, LOAD, LOAD_DMG,
@@ -261,6 +261,7 @@ async def load(tenant, user, trip_id: str, data: Dict[str, Any], op: KeyedOp) ->
                   for ln in tlines]
         texts.append("%s: %s %s (%s)" % (tln["material_name"], tln["qty_loaded"], tln["unit"],
                                          tln["load_status"]))
+    await check_files(tenant, [f for it in items for f in it.get("file_ids") or []])
     trip = await save_trip(tenant, trip, {"lines": tlines})
     await audit(tenant, user=user, action="delivery_trip.loaded", entity_type=ENTITY,
                 entity_id=trip["id"], project_id=trip.get("project_id"), op=op,
@@ -308,6 +309,7 @@ async def invoice(tenant, user, trip_id: str, data: Dict[str, Any], op: KeyedOp)
     file_ids = [f for f in data.get("file_ids") or [] if isinstance(f, str) and f]
     if not file_ids:
         raise err(422, "FILE_REQUIRED", "Снимка на фактурата")
+    await check_files(tenant, file_ids)
     merged = list(dict.fromkeys(list(trip.get("invoice_file_ids") or []) + file_ids))
     trip = await save_trip(tenant, trip, {"invoice_file_ids": merged})
     for req_id in sorted({ln["request_id"] for ln in trip["lines"]
@@ -550,6 +552,7 @@ async def accept_stop(tenant, user, trip_id: str, project_id: str, data: Dict[st
     items = data.get("lines") or []
     note = (data.get("note") or "").strip() or None
     file_ids = [f for f in data.get("file_ids") or [] if isinstance(f, str) and f]
+    await check_files(tenant, file_ids)
     by_request: Dict[str, List[Dict[str, Any]]] = {}
     for it in items:
         tln = trip_line(trip, it.get("request_id") or "", it.get("line_id") or "")
