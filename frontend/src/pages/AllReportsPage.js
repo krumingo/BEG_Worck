@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
+import { filedStamp } from "@/lib/filedStamp";
 import API from "@/lib/api";
 import { payTypeLabel } from "@/lib/payTypes";
 import { Button } from "@/components/ui/button";
@@ -36,16 +37,6 @@ const STATUS_BADGE = {
   // RC90 WP-03 (Р61(3)): a technician's / worker's past day waits for the office
   LATEPENDING: { label: "Закъснял — чака офиса", cls: "bg-amber-500/15 text-amber-400 border-amber-500/30" },
 };
-
-// RC90 WP-03: who filed the line for whom (Р183 „отчетен от техник <име>", Р190 ⚡)
-function filedStamp(r, t) {
-  if (!r || !r.filed_by || r.filed_by === r.worker_id) {
-    return r && r.source === "quick_mgmt" ? t("wp03.stamp.quickMgmt") : null;
-  }
-  if (r.source === "technician" || r.source === "technician_bulk") return t("wp03.stamp.technician", { name: r.filed_by_name || "" });
-  if (r.source === "auto_driver_trips") return t("wp03.stamp.driver");
-  return t("wp03.stamp.office", { name: r.filed_by_name || "" });
-}
 
 const PAYROLL_BADGE = {
   none:           { label: "—",          cls: "text-muted-foreground" },

@@ -246,7 +246,6 @@ def test_s2_technician_three_people_at_once_every_line_is_stamped(monkeypatch, b
     run(monkeypatch, backend, scenario)
 
 
-@pytest.mark.xfail(strict=True, reason="BOT1-10 FLOW-013 Р183: /daily-reports/reports-table (ReportsModulePage) не връща filed_by_name — няма „отчетен от техник“")
 def test_s2_the_second_report_table_shows_who_filed_the_line_too(monkeypatch, backend):
     """``/daily-reports/reports-table`` е таблицата на „Отчети“ (ReportsModulePage): „отчетен от
     техник <име>“ (Р183) трябва да се вижда и там, не само в „Всички отчети“."""

@@ -48,7 +48,8 @@ def test_backend_routes_of_wp03_are_registered_in_the_server():
 def test_the_office_screen_can_confirm_and_reject_a_late_report_and_shows_the_stamp():
     page = text(FE / "pages" / "AllReportsPage.js")
     assert "/confirm-late" in page and "/reject-late" in page
-    assert "filed_by_name" in page and "LATEPENDING" in page
+    assert "filedStamp(r, t)" in page and "LATEPENDING" in page
+    assert "filed_by_name" in text(FE / "lib" / "filedStamp.js")      # one text for both tables
     bg = text(FE / "i18n" / "parts" / "wp-03.bg.json")
     assert "отчетен от техник {{name}}" in bg and "Закъснял — чака офиса" in bg
 

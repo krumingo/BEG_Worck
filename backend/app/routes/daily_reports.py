@@ -698,6 +698,16 @@ async def get_reports_table(
             "hourly_rate": hr_rate,
             "cost_basis": cost_basis,
             "entries_count": len(day_entries),
+            # RC90 WP-03 (Р183, BOT1-10): the same stamp and marks as „Всички отчети"
+            "source": r.get("source"),
+            "filed_by": r.get("filed_by"),
+            "filed_by_name": r.get("filed_by_name"),
+            "filed_by_role": r.get("filed_by_role"),
+            "over_8_confirmed": bool(r.get("over_8_confirmed")),
+            "over_8_unconfirmed": bool(r.get("over_8_unconfirmed")),
+            "late_request": bool(r.get("late_request")),
+            "backdated": bool(r.get("backdated")),
+            "moved_from_project_id": r.get("moved_from_project_id"),
         })
 
     return {"rows": rows, "total": len(rows), "currency": "EUR"}

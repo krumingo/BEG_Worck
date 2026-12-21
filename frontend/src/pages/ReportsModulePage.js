@@ -1,6 +1,8 @@
 import { useEffect, useState, useCallback } from "react";
 import { useSearchParams } from "react-router-dom";
+import { useTranslation } from "react-i18next";
 import { useAuth } from "@/contexts/AuthContext";
+import { filedStamp } from "@/lib/filedStamp";
 import API from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -29,6 +31,7 @@ const DAYS_BG = ["Нд", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"];
 
 export default function ReportsModulePage() {
   const { user } = useAuth();
+  const { t } = useTranslation();
   const [searchParams] = useSearchParams();
   const urlProject = searchParams.get("project") || "";
   const [tab, setTab] = useState("table");
@@ -186,7 +189,17 @@ export default function ReportsModulePage() {
                       </div>
                     </TableCell>
                     <TableCell className="font-mono text-sm">{r.report_date}</TableCell>
-                    <TableCell className="text-sm">{r.employee_name}</TableCell>
+                    <TableCell className="text-sm">
+                      {r.employee_name}
+                      {filedStamp(r, t) && <div className="text-[10px] text-muted-foreground" data-testid={`report-stamp-${i}`}>{filedStamp(r, t)}</div>}
+                      {(r.backdated || r.over_8_confirmed || r.over_8_unconfirmed) && (
+                        <div className="flex gap-1 mt-0.5">
+                          {r.backdated && <Badge variant="outline" className="text-[8px] px-1 py-0">{t("wp03.badge.backdated")}</Badge>}
+                          {r.over_8_confirmed && <Badge variant="outline" className="text-[8px] px-1 py-0">{t("wp03.badge.over8")}</Badge>}
+                          {r.over_8_unconfirmed && <Badge variant="outline" className="text-[8px] px-1 py-0 bg-red-500/10 text-red-400 border-red-500/30">{t("wp03.badge.over8Unconfirmed")}</Badge>}
+                        </div>
+                      )}
+                    </TableCell>
                     <TableCell className="font-mono text-sm text-primary">{r.project_codes?.join(", ") || "—"}</TableCell>
                     <TableCell className="text-xs text-muted-foreground">{PT_LABELS[r.pay_type] || r.pay_type}</TableCell>
                     <TableCell className="text-right font-mono text-sm">{r.total_hours}</TableCell>
