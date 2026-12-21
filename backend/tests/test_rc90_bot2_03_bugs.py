@@ -159,7 +159,6 @@ def _drive(w, project, hours=2, who="tech"):
     return tid
 
 
-@bug(7)
 def test_a_second_trip_after_the_day_close_is_not_lost(w):
     w.presence("drv", P1, P2)
     _drive(w, P1)

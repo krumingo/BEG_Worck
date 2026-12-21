@@ -607,7 +607,8 @@ async def accept_stop(tenant, user, trip_id: str, project_id: str, data: Dict[st
 # ═══════════════════════════════════════════════════════════════════ day close
 async def day_close(tenant, user, data: Dict[str, Any], op: KeyedOp) -> Dict:
     """"🏁 Приключвам за днес" (Р188(5), Р189): refused while a trip is unfinished;
-    the day's trips go to WP-03's ``create_driver_day_report``."""
+    the day's trips go to WP-03's ``create_driver_day_report``. A trip after the close is
+    closed by pressing it again (BOT2-07)."""
     require_driver(user)
     date = data.get("date") or _today()
     if date != _today():
@@ -627,14 +628,14 @@ async def day_close(tenant, user, data: Dict[str, Any], op: KeyedOp) -> Dict:
         return {"date": date, "report": closed[0].get("day_report"), "trips": len(trips),
                 "replay": True}
     driver = await load_user(tenant, user["id"]) or user
-    report = await driver_day.create_driver_day_report(
-        driver, date, driver_day.to_wp03_deliveries(trips),
-        total_hours=driver_day.day_total_hours(trips),
+    report = await driver_day.close_day(
+        tenant, driver, date, [t for t in trips if not t.get("day_closed_at")], closed,
         over_8_confirmed=bool(data.get("over_8_confirmed")),
         idempotency_key=op.ref(), actor=user)
     now = now_iso()
-    for t in trips:
-        await save_trip(tenant, t, {"day_closed_at": now, "day_report": report})
+    for t in trips:         # every trip shows the report of the whole day
+        await save_trip(tenant, t, {"day_closed_at": t.get("day_closed_at") or now,
+                                    "day_report": report})
     await audit(tenant, user=user, action="delivery_trip.day_closed", entity_type="driver_day",
                 entity_id="%s:%s" % (user["id"], date), project_id=None, op=op,
                 endpoint="POST /deliveries/day-close",

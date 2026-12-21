@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from tests.rc90_bot2_support import (
-    GLUE, ITEM_OTHER, ORG, OTHER, P1, SUP, TILE, World, code, today,
+    GLUE, ITEM_OTHER, ORG, OTHER, P1, P2, SUP, TILE, World, code, today,
 )
 
 
@@ -253,3 +253,84 @@ def test_a_trip_over_midnight_belongs_to_the_day_it_ends(w):
     assert _ok(w.unload(tid))["trip"]["work_date"] == today()
     w.presence("drv", P1)
     assert _ok(w.post("drv", "/deliveries/day-close"))["report"]["total_hours"] == 3
+
+
+# ═══════════════ BOT2-07 — „Приключвам за днес“ again after one more trip (Р188(5), Р198)
+def _driven(w, project=P1, minutes=120, who="tech"):
+    req = w.approved(project=project, who=who)
+    tid = w.to_the_road(req)
+    w.db.deliveries.update_one({"id": tid}, {"$set": {"departed_at": (
+        datetime.now(timezone.utc) - timedelta(minutes=minutes)).isoformat()}})
+    _ok(w.unload(tid, project))
+    return tid
+
+
+def _day_hours(w):
+    return {x["project_id"]: x["hours"]
+            for x in w.db.employee_daily_reports.find({"worker_id": "drv"})}
+
+
+def test_a_second_trip_to_the_same_project_adds_to_its_line(w):
+    w.presence("drv", P1, P2)
+    first = _driven(w)
+    _ok(w.post("drv", "/deliveries/day-close"))
+    second = _driven(w, minutes=60)
+    third = _driven(w, P2, 60, who="tech2")
+    res = _ok(w.post("drv", "/deliveries/day-close"))
+    assert _day_hours(w) == {P1: 3, P2: 1}
+    line = w.db.employee_daily_reports.find_one({"worker_id": "drv", "project_id": P1})
+    assert line["status"] == "Submitted" and line["delivery_ids"] == [first, second]
+    assert res["report"]["total_hours"] == 4 and res["report"]["split"] == {P1: 3, P2: 1}
+    assert _ok(w.post("drv", "/deliveries/day-close"))["replay"] is True     # nothing new
+    assert _day_hours(w) == {P1: 3, P2: 1}
+    for tid in (first, second, third):
+        trip = w.db.deliveries.find_one({"id": tid})
+        assert trip["day_closed_at"] and trip["day_report"]["total_hours"] == 4
+
+
+def test_two_short_trips_round_once_for_the_whole_day(w):
+    w.presence("drv", P1)
+    _driven(w, minutes=70)                                    # 1.0 h
+    _ok(w.post("drv", "/deliveries/day-close"))
+    _driven(w, minutes=10)                                    # 80 min → 1.5 h for the day
+    _ok(w.post("drv", "/deliveries/day-close"))
+    assert _day_hours(w) == {P1: 1.5}
+    _driven(w, minutes=5)                                     # 85 min → still 1.5 h
+    _ok(w.post("drv", "/deliveries/day-close"))
+    assert _day_hours(w) == {P1: 1.5}
+    assert w.db.deliveries.count_documents({"day_closed_at": None}) == 0
+
+
+def test_a_reviewed_line_is_not_changed_and_over_8_asks_again(w):
+    w.presence("drv", P1, P2)
+    _driven(w, minutes=300)
+    _ok(w.post("drv", "/deliveries/day-close"))
+    late = _driven(w, minutes=240)
+    before = _day_hours(w)
+    assert code(w.post("drv", "/deliveries/day-close")) == "OVER_8_CONFIRM_REQUIRED"
+    assert _day_hours(w) == before
+    w.db.employee_daily_reports.update_one({"worker_id": "drv"}, {"$set": {"status": "APPROVED"}})
+    r = w.post("drv", "/deliveries/day-close", {"over_8_confirmed": True})
+    assert code(r) == "DAY_LINE_APPROVED" and _day_hours(w) == before
+    assert not w.db.deliveries.find_one({"id": late}).get("day_closed_at")
+    w.db.employee_daily_reports.update_one({"worker_id": "drv"}, {"$set": {"status": "Submitted"}})
+    _ok(w.post("drv", "/deliveries/day-close", {"over_8_confirmed": True}))
+    assert _day_hours(w) == {P1: 9}
+
+
+def test_a_day_close_repeated_after_a_failure_adds_nothing_twice(w, monkeypatch):
+    from app.services.deliveries import trips
+    w.presence("drv", P1, P2)
+    _driven(w)
+    _ok(w.post("drv", "/deliveries/day-close"))
+    _driven(w, minutes=60)
+    _driven(w, P2, 60, who="tech2")
+    real = trips.save_trip
+
+    async def down(*_a, **_kw):
+        raise RuntimeError("the connection dropped")
+    monkeypatch.setattr(trips, "save_trip", down)
+    assert w.post("drv", "/deliveries/day-close").status_code == 500
+    monkeypatch.setattr(trips, "save_trip", real)
+    _ok(w.post("drv", "/deliveries/day-close"))               # another tap, another key
+    assert _day_hours(w) == {P1: 3, P2: 1}
