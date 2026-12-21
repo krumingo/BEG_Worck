@@ -6,17 +6,33 @@
 import API from "@/lib/api";
 import { createIdempotencyHolder, idempotencyHeaders } from "@/lib/idempotency";
 import { laborConflictText, laborConflict } from "@/lib/laborConflict";
-import { sendOrQueue } from "@/lib/offline";
+import { isConnectivityError, offlineQueue, readOrKept, readTimeout, sendOrQueue, servedFromPhone, snapshot } from "@/lib/offline";
 import { LABOR } from "@/lib/offline/laborReports";
+import { slimPeople, slimSites, slimTasks, SLOT, slotObject } from "./offlineData";
+import { MANAGER_ROLES, TEAM_REPORT_ROLES } from "./registry";
 
 const get = async (url, params) => (await API.get(url, params ? { params } : undefined)).data;
+// the lists a report starts from: with the offline queue on they are also kept on the phone (fix-03d)
+const getKept = async (url, params) => {
+  const cfg = { ...(params ? { params } : {}), ...readTimeout() };
+  return (await API.get(url, Object.keys(cfg).length ? cfg : undefined)).data;
+};
 
 // ── reads ──────────────────────────────────────────────────────────────────────────────
-export const mySites = async () => (await get("/technician/my-sites")).sites || [];
+export const mySites = async () => {
+  const sites = await readOrKept(SLOT.sites, async () => (await getKept("/technician/my-sites")).sites || [], slimSites);
+  // an object that is no longer mine leaves nothing behind
+  if (!servedFromPhone(SLOT.sites)) {
+    const ids = new Set(sites.map((s) => s.project_id));
+    snapshot.drop((slot) => slotObject(slot) !== null && !ids.has(slotObject(slot))).catch(() => {});
+  }
+  return sites;
+};
 export const siteCard = (id) => get(`/projects/${encodeURIComponent(id)}/site-card`);
-export const siteTasks = async (id) => (await get(`/technician/site/${encodeURIComponent(id)}/tasks`)).tasks || [];
-export const sitePeople = async (id, date) =>
-  (await get(`/daily-reports/project-day-status/${encodeURIComponent(id)}`, date ? { date } : undefined)).employees || [];
+export const siteTasks = (id) => readOrKept(SLOT.tasks(id),
+  async () => (await getKept(`/technician/site/${encodeURIComponent(id)}/tasks`)).tasks || [], slimTasks);
+export const sitePeople = (id, date) => readOrKept(SLOT.people(id),
+  async () => (await getKept(`/daily-reports/project-day-status/${encodeURIComponent(id)}`, date ? { date } : undefined)).employees || [], slimPeople);
 export const availablePeople = async (id) =>
   (await get(`/technician/site/${encodeURIComponent(id)}/roster/available`)).available || [];
 export const dayHours = async (ids, date) => {
@@ -54,6 +70,52 @@ export async function latePending(today) {
   const named = await reportLines({ report_status: "LatePending", date_from: from, date_to: today }).catch(() => ({ items: [] }));
   const byId = new Map(named.items.map((l) => [l.id, l]));
   return items.map((l) => ({ ...l, site_name: byId.get(l.id)?.site_name || "", worker_name: l.worker_name || byId.get(l.id)?.worker_name || "" }));
+}
+
+/**
+ * My report lines of one day. Without a connection, when the objects come from the phone, the day
+ * cannot be read → { items: [], unknown: true }: a new report can still be written.
+ */
+export async function myDayLines(userId, date) {
+  const [sites, sent] = await Promise.all([
+    mySites(),
+    reportLines({ worker_id: userId, date_from: date, date_to: date }, 1).catch((error) => ({ error })),
+  ]);
+  if (!sent.error) return { sites, items: sent.items, unknown: false };
+  if (isConnectivityError(sent.error) && servedFromPhone(SLOT.sites)) return { sites, items: [], unknown: true };
+  throw sent.error;
+}
+
+const FULL_EVERY_MS = 2 * 3600 * 1000;
+const FULL_SITES = 20;
+let filling = false;
+/**
+ * fix-03d — on the home screen, with a connection: keep my objects with their people and activities,
+ * so the report can be started where there is no signal. One request at a time, at most every 2
+ * hours; Admin / Owner keep only the objects (⚡), their lists are saved when they open them.
+ */
+export async function keepForOffline(role) {
+  if (filling || !offlineQueue.isEnabled()) return false;
+  filling = true;
+  const mark = snapshot.mark();
+  try {
+    const full = await snapshot.get(SLOT.full);
+    if (full && Date.now() - full.savedAt < FULL_EVERY_MS) return false;
+    const sites = await mySites();
+    if (servedFromPhone(SLOT.sites)) return false;
+    const office = MANAGER_ROLES.includes(role) && role !== "SiteManager";
+    for (const s of office ? [] : sites.slice(0, FULL_SITES)) {
+      if (snapshot.mark() !== mark) return false;              // logged out meanwhile
+      try {
+        // eslint-disable-next-line no-await-in-loop
+        await siteTasks(s.project_id);
+        // eslint-disable-next-line no-await-in-loop
+        if (TEAM_REPORT_ROLES.includes(role) && snapshot.mark() === mark) await sitePeople(s.project_id);
+      } catch (err) { if (isConnectivityError(err)) return false; }   // refused for one object: the next
+      if (servedFromPhone(SLOT.tasks(s.project_id)) || servedFromPhone(SLOT.people(s.project_id))) return false;  // the connection went
+    }
+    return await snapshot.put(SLOT.full, 1, mark);
+  } catch { return false; } finally { filling = false; }
 }
 
 // ── writes ─────────────────────────────────────────────────────────────────────────────

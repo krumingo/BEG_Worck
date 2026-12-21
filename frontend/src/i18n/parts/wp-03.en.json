@@ -40,7 +40,18 @@
       "fixingPast": "You are correcting a report for {{day}} that was not accepted. The day has passed, so a reason is needed.",
       "lateTitle": "Report for a past day",
       "sentLate": "Sent to the office",
-      "fixReason": "Written on the phone at {{at}}, corrected after a refusal"
+      "fixReason": "Written on the phone at {{at}}, corrected after a refusal",
+      "kept": "No connection, data from {{at}}",
+      "sentUnknown": "Reports sent earlier for the day cannot be seen without a connection and are not in the total.",
+      "teamUnknown": "Without a connection it is not known who already has a report for today.",
+      "teamAll": "The whole team ({{n}})",
+      "addPerson": "Without a connection only people from the team of the object can be chosen.",
+      "discard": "Remove from the phone",
+      "discardTitle": "Remove this record?",
+      "discardText": "The record is deleted from the phone and will not become a report. This cannot be undone.",
+      "discardOffice": "The refusal stays with the office, in the console.",
+      "discardNowhere": "The server does not keep this record. After the deletion it is nowhere.",
+      "discardKeep": "Keep it"
     }
   }
 }

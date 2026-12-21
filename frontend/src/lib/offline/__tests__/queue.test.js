@@ -372,3 +372,25 @@ test("a late record and a conflict cannot be thrown away", async () => {
   expect([await q.discard(late), await q.discard(conflict), await q.discard("none")]).toEqual([false, false, false]);
   expect(await q.unsentCount()).toBe(2);
 });
+
+// fix-03d
+test("the first use from several places at once makes one key", async () => {
+  const store = memoryStore();
+  const keys = await Promise.all([1, 2, 3].map(() => ownerKey(store, "org-a:u-1")));
+  expect(new Set(keys).size).toBe(1);
+  expect(await store.get("keys", "org-a:u-1")).toBe(keys[0]);
+});
+
+test("a refusal says if the server holds the record; it can be removed, what waits cannot", async () => {
+  const { q, api } = await setup();
+  const held = await q.enqueue("labor.day_report", {}); const unknown = await q.enqueue("labor.day_report", {});
+  const result = { error_code: "HTTP_400", message: "Приключен" };
+  api.batchAnswer = () => ({ server_time: SERVER_TIME, results: [
+    { local_id: held, status: "rejected", result, received_at: SERVER_TIME }, { local_id: unknown, status: "rejected", result }] });
+  await q.flush();
+  const waiting = await q.enqueue("labor.day_report", {});
+  const at = Object.fromEntries(q.state.get().items.map((r) => [r.local_id, r.on_server]));
+  expect([at[held], at[unknown]]).toEqual([true, false]);
+  expect([await q.discard(held), await q.discard(unknown), await q.discard(waiting)]).toEqual([true, true, false]);
+  expect(q.state.get().items.map((r) => r.local_id)).toEqual([waiting]);
+});

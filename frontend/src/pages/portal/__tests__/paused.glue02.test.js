@@ -13,7 +13,8 @@ jest.mock("react-i18next", () => { const { tBg } = require("@/pages/portal/testK
 const mockGet = jest.fn(); const mockPost = jest.fn(); const mockPut = jest.fn();
 jest.mock("@/lib/api", () => ({ __esModule: true, default: { get: (...a) => mockGet(...a), post: (...a) => mockPost(...a), put: (...a) => mockPut(...a) } }));
 let mockQueue = null;                       // set = no connection, the records land here
-jest.mock("@/lib/offline", () => ({ __esModule: true, useOfflineQueue: () => ({ enabled: false, items: [] }), sendOrQueue: async (op) => {
+jest.mock("@/lib/offline", () => ({ __esModule: true, useOfflineQueue: () => ({ enabled: false, items: [] }), useKeptAt: () => ({}), servedFromPhone: () => null, readTimeout: () => ({}), readOrKept: (_slot, load) => load(), snapshot: { drop: async () => {}, mark: () => 0 },
+    sendOrQueue: async (op) => {
   if (!mockQueue) return { queued: false, response: await op.send() };
   mockQueue.push(op); return { queued: true, localId: "l1" }; } }));
 let mockUser;

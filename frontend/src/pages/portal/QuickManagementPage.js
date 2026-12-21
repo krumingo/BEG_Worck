@@ -9,9 +9,11 @@ import { useTranslation } from "react-i18next";
 import { useAuth } from "@/contexts/AuthContext";
 import { createLaborWriter, mySites, refusal, refusalCode, refusalText } from "@/lib/portal/api";
 import { hoursOf, LABOR } from "@/lib/offline/laborReports";
+import { SLOT } from "@/lib/portal/offlineData";
 import { MANAGEMENT_ROLES } from "@/lib/portal/registry";
 import { fmtHours, isOver8, r2 } from "@/lib/portal/rules";
 import { useLoad } from "@/lib/portal/useLoad";
+import KeptData from "./KeptData";
 import OfflineReports, { FixNotice, useOfflineFix } from "./OfflineReports";
 import PausedField, { usePauseReason } from "./PausedField";
 import PortalLayout from "./PortalLayout";
@@ -71,6 +73,7 @@ export default function QuickManagementPage() {
     <PortalLayout title={`⚡ ${t("wp02.screen.management")}`} roles={MANAGEMENT_ROLES} testId="portal-management">
       <OfflineReports fixing={fix.id} />
       <FixNotice fix={fix} />
+      <KeptData slots={[SLOT.sites]} onBack={state.reload} />
       {done && (
         <Notice tone="ok" testId="management-done">{t(done.checked ? "wp02.management.checked" : "wp02.management.waiting", { n: fmtHours(done.total) })}</Notice>
       )}

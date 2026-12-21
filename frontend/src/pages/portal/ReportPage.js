@@ -11,13 +11,15 @@ import { Building2, HardHat, Pencil, Send, User, Zap } from "lucide-react";
 import { toast } from "sonner";
 import { useTranslation } from "react-i18next";
 import { useAuth } from "@/contexts/AuthContext";
-import { correctLine, createLaborWriter, dayReport, markPresent, mySites, refusal, refusalCode, refusalText, reportLines } from "@/lib/portal/api";
+import { correctLine, createLaborWriter, dayReport, markPresent, myDayLines, refusal, refusalCode, refusalText } from "@/lib/portal/api";
 import { usePortalNav } from "@/lib/portal/navigation";
 import { blocksOf, LABOR } from "@/lib/offline/laborReports";
+import { SLOT } from "@/lib/portal/offlineData";
 import { MANAGEMENT_ROLES, PORTAL, portalKind, REPORT_ROLES } from "@/lib/portal/registry";
 import { addDays, buildDayEntries, countsForDay, emptyItem, fmtHours, isOver8, lineStatus, r2, sumHours, todayStr } from "@/lib/portal/rules";
 import { useLoad } from "@/lib/portal/useLoad";
 import PausedField, { usePauseReason } from "./PausedField";
+import KeptData from "./KeptData";
 import OfflineReports, { FixNotice, useOfflineFix } from "./OfflineReports";
 import PortalLayout from "./PortalLayout";
 import ReportPhoto from "./ReportPhoto";
@@ -26,17 +28,14 @@ import { BigButton, BottomSheet, FIELD, HoursStepper, LoadState, Notice, Over8Sh
 import WorkRows from "./WorkRows";
 
 async function loadDay(userId, date) {
-  const [sites, sent] = await Promise.all([
-    mySites(),
-    reportLines({ worker_id: userId, date_from: date, date_to: date }, 1),
-  ]);
+  const { sites, items, unknown } = await myDayLines(userId, date);
   // The list has no reason of a returned line; it is read only for those (never shown: money).
-  const returned = sent.items.filter((l) => lineStatus(l) === "rejected");
+  const returned = items.filter((l) => lineStatus(l) === "rejected");
   const reasons = {};
   await Promise.all(returned.map(async (l) => {
     try { reasons[l.id] = (await dayReport(l.id)).reject_reason || ""; } catch { /* the line is still shown */ }
   }));
-  return { sites, lines: sent.items, reasons };
+  return { sites, lines: items, reasons, unknown };
 }
 
 export default function ReportPage() {
@@ -154,6 +153,9 @@ export default function ReportPage() {
       </div>)}
       <OfflineReports fixing={fix.id} onSent={state.reload} />
       <FixNotice fix={fix} />
+      <KeptData slots={[SLOT.sites]} onBack={state.reload}>
+        {state.data?.unknown && <p data-testid="sent-unknown">{t("wp03.offline.sentUnknown")}</p>}
+      </KeptData>
       <LoadState state={state}>
         <div className="space-y-4">
           <BigButton tone={blocks.length ? "outline" : "primary"} icon={Building2} onClick={() => setPicking(true)} data-testid="pick-sites">

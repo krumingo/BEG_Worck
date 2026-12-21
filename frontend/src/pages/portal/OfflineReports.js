@@ -7,13 +7,14 @@ import { useEffect, useRef, useState } from "react";
 import { CloudOff, Pencil } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import DiscardRecord from "@/components/offline/DiscardRecord";
 import { offlineQueue, useOfflineQueue } from "@/lib/offline";
 import { dayOf, fixPath, isLaborOp, LABOR_LABELS, laborState } from "@/lib/offline/laborReports";
 import { usePortalNav } from "@/lib/portal/navigation";
 import { dayLabel, todayStr } from "@/lib/portal/rules";
 import { BigButton, Notice } from "./ui";
 
-const when = (iso, lang) => new Date(iso).toLocaleString(lang === "en" ? "en-GB" : "bg-BG",
+export const when = (iso, lang) => new Date(iso).toLocaleString(lang === "en" ? "en-GB" : "bg-BG",
   { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
 /** `fixing` — the record open in the form now (not listed twice); `onSent` — something just went. */
@@ -55,6 +56,7 @@ export default function OfflineReports({ fixing = null, onSent }) {
           <p><b>{t("wp03.offline.refused", { what: LABOR_LABELS[r.op_type] })}</b> · {written(r)}</p>
           <p className="my-1.5" data-testid="offline-refused-reason">{r.result.message || r.result.error_code}</p>
           <BigButton tone="outline" icon={Pencil} onClick={() => go(fixPath(r))} data-testid={`offline-fix-${r.local_id}`}>{t("wp03.offline.fix")}</BigButton>
+          <DiscardRecord row={r} className="mt-1 w-full" />
         </Notice>
       ))}
     </section>

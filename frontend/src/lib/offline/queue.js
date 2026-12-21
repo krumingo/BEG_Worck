@@ -246,6 +246,8 @@ export function createQueue({ store, api, subtle = globalThis.crypto && globalTh
         await update(fresh, { status: "pending", next_at: now() + 1000 });
         continue;
       }
+      // fix-03d: a receipt exists, so the office console holds this record too
+      fresh.on_server = !!res.received_at;
       if (res.status === "synced") await update(fresh, { status: "synced", result: res.result, last_error: null });
       else if (res.status === "processing") {
         // another sender has it right now: look again shortly (the receipt answers then)
@@ -346,8 +348,9 @@ export function createQueue({ store, api, subtle = globalThis.crypto && globalTh
     return { local_id: r.local_id, op_type: r.op_type, status: r.status, captured_at: env.captured_at, payload: env.payload };
   }
 
-  // … and leaves the phone only after the corrected one took its place. Nothing else can be
-  // thrown away here: what waits, is late or in conflict stays.
+  // … and leaves the phone after the corrected one took its place, or when the person removes it
+  // (fix-03d, asked first). Nothing else can be thrown away here: what waits, is late or in
+  // conflict stays.
   async function discard(localId) {
     const r = await own(localId);
     if (!r || !refusedByServer(r)) return false;
@@ -360,6 +363,7 @@ export function createQueue({ store, api, subtle = globalThis.crypto && globalTh
     state, start, enqueue, flush, retry, read, discard, wipe, refresh, deviceId, refreshReceipts,
     unsentCount: async () => (await rows()).filter((r) => r.status !== "synced").length,
     isEnabled: () => enabled,
+    session: () => session,
     _clockOffset: () => clockOffsetMs,
   };
 }

@@ -25,6 +25,7 @@ jest.mock("@/lib/offline", () => {
   const isConnectivityError = (e) => !!e && !e.response;
   return { isConnectivityError, useOfflineQueue: () => mockQueue,
     offlineQueue: { isEnabled: () => true, read: (...a) => mockRead(...a), discard: (...a) => mockDiscard(...a) },
+    useKeptAt: () => ({}), servedFromPhone: () => null, readTimeout: () => ({}), readOrKept: (_slot, load) => load(), snapshot: { drop: async () => {}, mark: () => 0 },
     sendOrQueue: async ({ opType, payload, send, projectId }) => {
       try { return { queued: false, response: await send() }; } catch (e) {
         if (!isConnectivityError(e)) throw e;

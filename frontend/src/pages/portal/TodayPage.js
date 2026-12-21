@@ -3,9 +3,11 @@
  * No start button and no timer (Р189); no money for any role (Р182) — the company money
  * screens stay in the office menu.
  */
+import { useEffect } from "react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useTranslation } from "react-i18next";
-import { myHours, newAlarms, pendingCustody, personnelToday, reportLines } from "@/lib/portal/api";
+import { useOfflineQueue } from "@/lib/offline";
+import { keepForOffline, myHours, newAlarms, pendingCustody, personnelToday, reportLines } from "@/lib/portal/api";
 import { usePortalNav } from "@/lib/portal/navigation";
 import { APPROVER_ROLES, portalKind, tilesFor } from "@/lib/portal/registry";
 import { addDays, dayLabel, fmtHours, groupForCheck, groupPeople, todayStr } from "@/lib/portal/rules";
@@ -61,6 +63,9 @@ export default function TodayPage() {
   const role = user?.role;
   const kind = portalKind(role);
   const state = useLoad(() => loadHome(role), [role]);
+  // fix-03d: what a report starts from is kept on the phone while there is a connection
+  const { enabled } = useOfflineQueue();
+  useEffect(() => { if (enabled) keepForOffline(role); }, [enabled, role]);
   const d = state.data || {};
   const badges = { check: d.waiting, people: d.noReport, alarms: d.alarms };
   // „Проблем“ (WP-16): reports a problem; with new alarms the manager opens them first

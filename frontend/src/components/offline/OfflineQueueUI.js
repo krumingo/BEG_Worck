@@ -4,7 +4,8 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { CloudOff, RefreshCw, ShieldAlert, AlertTriangle } from "lucide-react";
 import { offlineQueue, useOfflineQueue, STATUS } from "@/lib/offline";
-import { canFix, fixPath, LABOR_LABELS } from "@/lib/offline/laborReports";
+import { canFix, fixPath, isRefused, LABOR_LABELS } from "@/lib/offline/laborReports";
+import DiscardRecord from "./DiscardRecord";
 
 const OP_LABELS = {
   "attendance.mark": "Присъствие",
@@ -67,7 +68,7 @@ export function MyUnsentPage() {
       {!items.length && <p className="rounded-lg border border-border p-6 text-center text-sm text-muted-foreground">Няма записи на телефона.</p>}
       <ul className="space-y-2">
         {items.map((r) => (
-          <li key={r.local_id} className="flex items-center gap-3 rounded-lg border border-border bg-card p-3" data-testid="offline-item">
+          <li key={r.local_id} className="flex flex-wrap items-center gap-3 rounded-lg border border-border bg-card p-3" data-testid="offline-item">
             <div className="min-w-0 flex-1">
               <p className="text-sm font-medium">{OP_LABELS[r.op_type] || r.op_type}</p>
               <p className="text-xs text-muted-foreground">записано {new Date(r.captured_at).toLocaleString("bg-BG")}</p>
@@ -82,6 +83,7 @@ export function MyUnsentPage() {
             ) : (r.status === "needs_review" && r.sub !== "late") || r.status === "error" ? (
               <button type="button" onClick={() => offlineQueue.retry(r.local_id)} className="rounded px-2 py-1 text-xs text-primary hover:bg-primary/10">Опитай пак</button>
             ) : null}
+            {isRefused(r) && <DiscardRecord row={r} />}
           </li>
         ))}
       </ul>
