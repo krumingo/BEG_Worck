@@ -283,3 +283,23 @@ def test_15_a_status_key_is_for_one_request_of_one_person(monkeypatch):
         assert (await put("admin-a", "st-1", **done)).status_code == 400    # чужд ключ
         assert (await op.projects.find_one({"id": PRJ}))["status"] == "Archived"
     run(monkeypatch, sc, backend="real")
+
+
+# ───────────────────────────────────────────────────────── BOT4-28
+def test_16_the_act_key_replays_refuses_another_body_and_is_required(monkeypatch):
+    async def sc(c, op):
+        async def post(key, q):
+            return await c.post("/api/subcontractor-acts", headers=hdr("acct-a", key), json={
+                "package_id": "bot4-pkg", "lines": [{"package_line_id": "bot4-pl",
+                                                     "current_certified_qty": q}]})
+        assert (await post(False, 10)).status_code == 428
+        assert (await post("k1", 999)).status_code == 400              # отказан → ключът е свободен
+        a = ok(await post("k2", 70), 201)
+        ok(await sub_confirm(c, a))
+        b = ok(await post("k2", 70), 201)            # повторение и след потвърждаването (остават 30)
+        assert b["id"] == a["id"] and b["status"] == "confirmed"
+        assert (await post("k2", 5)).status_code == 409
+        assert await op.subcontractor_acts.count_documents({}) == 1
+        acts = [e["action"] async for e in op.audit_events.find({"entity_id": a["id"]})]
+        assert sorted(acts) == ["subcontract.act_confirmed", "subcontract.act_created"]
+    run(monkeypatch, sc)

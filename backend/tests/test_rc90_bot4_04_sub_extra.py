@@ -153,7 +153,6 @@ def test_11_other_company_cannot_confirm_or_create(monkeypatch):
     run(monkeypatch, sc)
 
 
-@pytest.mark.xfail(strict=True, reason="BOT4-28")
 def test_12_create_replay_and_canonical_audit(monkeypatch):
     async def sc(c, op):
         key = "s-" + uuid.uuid4().hex

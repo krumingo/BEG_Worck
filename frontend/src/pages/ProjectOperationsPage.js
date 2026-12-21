@@ -238,12 +238,16 @@ export default function ProjectOperationsPage() {
       .map(l => ({ package_line_id: l.id, current_certified_qty: Number(actQty[l.id]) }));
     setSaving(true);
     try {
-      const res = await API.post("/subcontractor-acts", {
+      const body = {
         package_id: dialog.pkg.id, act_date: form.act_date, notes: form.notes || "", lines,
         // RC90 WP-12 (FLOW-021): retention held from this act, optional
         ...(form.retention_percent !== undefined && form.retention_percent !== ""
           ? { retention_percent: Number(form.retention_percent) } : {}),
-        ...(form.retention_due_date ? { retention_due_date: form.retention_due_date } : {}) });
+        ...(form.retention_due_date ? { retention_due_date: form.retention_due_date } : {}) };
+      // BOT4-28 (R29): a double click or a retry never writes a second act
+      const res = await API.post("/subcontractor-acts", body,
+        idempotencyHeaders(moneyKeys.keyFor("/subcontractor-acts", body)));
+      moneyKeys.done();
       setCreatedAct(res.data);
       fetchAll();
     } catch (err) {

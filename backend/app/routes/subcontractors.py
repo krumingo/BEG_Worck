@@ -501,7 +501,10 @@ def _act_qty(value) -> float:
 
 
 @router.post("/subcontractor-acts", status_code=201)
-async def create_subcontractor_act(data: dict, user: dict = Depends(require_m2)):
+async def create_subcontractor_act(data: dict, user: dict = Depends(require_m2),
+                                   idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key")):
+    """A draft act of the measured quantities. BOT4-28: Idempotency-Key required (R29) — the
+    same request again returns the first act; one canonical AuditEvent per act."""
     await _require_sub_write(user)                       # BOT4-22
     tenant = _tenant(user)
     org_id = user["org_id"]
@@ -510,6 +513,17 @@ async def create_subcontractor_act(data: dict, user: dict = Depends(require_m2))
     if not pkg:
         raise HTTPException(status_code=404, detail="Package not found")
     await _require_sub_write(user, pkg["project_id"])
+    mw = await MoneyWrite.begin(user, "subcontract.act.create", idempotency_key, data)
+    if mw.replay_id:
+        return await tenant.subcontractor_acts.find_one({"id": mw.replay_id}, {"_id": 0})
+    async with mw:
+        act = await _new_subcontractor_act(mw, tenant, user, pkg, data)
+        mw.result_id = act["id"]
+    return act
+
+
+async def _new_subcontractor_act(mw: MoneyWrite, tenant, user: dict, pkg: dict, data: dict) -> dict:
+    org_id, pkg_id = user["org_id"], pkg["id"]
     await refuse_if_closed(tenant, pkg["project_id"], "актове")                     # BOT4-10
     if pkg["status"] == "draft":
         raise HTTPException(status_code=400, detail="Package must be confirmed before creating acts")
@@ -555,7 +569,7 @@ async def create_subcontractor_act(data: dict, user: dict = Depends(require_m2))
     certified_total = sum(al["current_certified_total"] for al in act_lines)
     retention = _act_retention(data, certified_total)            # RC90 WP-12 (FLOW-021)
     act = {
-        "id": str(uuid.uuid4()), "org_id": org_id,
+        "id": mw.new_id("act"), "org_id": org_id,
         "package_id": pkg_id, "subcontractor_id": pkg["subcontractor_id"],
         "project_id": pkg["project_id"],
         "act_no": await _get_next_act_no(org_id),
@@ -570,8 +584,25 @@ async def create_subcontractor_act(data: dict, user: dict = Depends(require_m2))
         "created_by": user["id"],
         **retention,
     }
-    await tenant.subcontractor_acts.insert_one(act)
-    return {k: v for k, v in act.items() if k != "_id"}
+    async with mw.insert_once():
+        await tenant.subcontractor_acts.insert_one(mw.unique(dict(act)))
+    act = await tenant.subcontractor_acts.find_one({"id": act["id"]}, {"_id": 0})
+    await mw.step("audit", lambda: _act_event(user, act, "subcontract.act_created", mw.key))
+    return act
+
+
+async def _act_event(user: dict, act: dict, action: str, key: Optional[str]) -> None:
+    """The canonical AuditEvent (W0-04) of a subcontractor act (FLOW-021)."""
+    from app.services import project_lifecycle as lifecycle
+    await lifecycle.audit(None, user, action=action, entity_type="subcontractor_act",
+                          entity_id=act["id"], reason=None, key=key, source_flow="FLOW-021",
+                          diff={"act_no": act.get("act_no"), "package_id": act.get("package_id"),
+                                "project_id": act.get("project_id"),
+                                "certified_total": act.get("certified_total"),
+                                "retention_amount": act.get("retention_amount"),
+                                "lines": [{"package_line_id": ln.get("package_line_id"),
+                                           "qty": ln.get("current_certified_qty")}
+                                          for ln in act.get("lines") or []]})
 
 
 @router.get("/subcontractor-acts")
@@ -722,6 +753,7 @@ async def confirm_subcontractor_act(
         {"$set": {"status": "confirmed", "confirmed_at": now, "confirmed_by": user["id"],
                   "lines": act_lines, "updated_at": now}})
     await _package_certified_totals(tenant, pkg_id, now)      # + an act confirmed meanwhile
+    await _act_event(user, {**act, "lines": act_lines}, "subcontract.act_confirmed", None)
     await log_audit(user["org_id"], user["id"], user.get("email", ""), "confirmed",
                     "subcontractor_act", act_id,
                     {"created_by": act.get("created_by"), "confirmed_by": user["id"],
