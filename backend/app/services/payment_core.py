@@ -380,12 +380,13 @@ def same_payee(a: dict, b: dict) -> bool:
 
 
 async def _day_total_warning(ctx: PaymentContext, row: dict) -> Optional[dict]:
-    limit = await approval_limit(ctx.tenant)
+    tenant = ctx.tenant
+    limit = await approval_limit(tenant)
     if limit is None or row.get("transfer_id") or row.get("receipt_id") \
             or approval_policy(row["amount"], limit) != POLICY_NONE:
         return None                             # alone above the limit: the second person (Р118)
     day, start, end = pay_day(row["created_at"])
-    rows = await ctx.tenant.finance_payments.find(active_payments({
+    rows = await tenant.finance_payments.find(active_payments({
         "direction": "Outflow", "currency": row.get("currency"),
         "created_at": {"$gte": start, "$lt": end},
         "transfer_id": {"$exists": False}, "receipt_id": {"$exists": False}}),
@@ -434,10 +435,11 @@ def is_cash_desk(account: Optional[dict]) -> bool:
 
 
 async def _cash_negative_warning(ctx: PaymentContext, row: dict) -> Optional[dict]:
-    account = await ctx.tenant.financial_accounts.get(row.get("account_id"), {"_id": 0})
+    tenant = ctx.tenant
+    account = await tenant.financial_accounts.get(row.get("account_id"), {"_id": 0})
     if not is_cash_desk(account):
         return None
-    balance = await account_balance(ctx.tenant, account)
+    balance = await account_balance(tenant, account)
     if balance >= 0:
         return None
     name, currency = account.get("name") or "Каса", account.get("currency") or "EUR"
@@ -464,8 +466,9 @@ async def _warn(ctx: PaymentContext, payment_id: str, idempotency_key: Optional[
     (a retry of the same key finds both). Runs after the write, so two concurrent payments
     see each other. The money has already moved: a failure here is logged and never fails
     the request — a retry could pay twice."""
+    tenant = ctx.tenant
     try:
-        row = await ctx.tenant.finance_payments.get(payment_id, {"_id": 0})
+        row = await tenant.finance_payments.get(payment_id, {"_id": 0})
         if not row:
             return []
         found = row.get("payment_warnings") or []
@@ -479,7 +482,7 @@ async def _warn(ctx: PaymentContext, payment_id: str, idempotency_key: Optional[
                 if warning:
                     found.append(warning)
             if found:
-                await ctx.tenant.finance_payments.update_one(
+                await tenant.finance_payments.update_one(
                     {"id": payment_id}, {"$set": {"payment_warnings": found}})
         ctx.warnings.extend(found)
         for warning in found:
@@ -511,7 +514,8 @@ def warnings_of(ctx: PaymentContext) -> dict:
 async def replayed_warnings(ctx: PaymentContext, payment_id: Optional[str]) -> dict:
     """:func:`warnings_of` for a replayed request, read from its ledger row. The modules do not
     copy the warnings on their own records: those have more readers than the ledger."""
-    row = await ctx.tenant.finance_payments.get(payment_id, {"_id": 0, "payment_warnings": 1}) \
+    tenant = ctx.tenant
+    row = await tenant.finance_payments.get(payment_id, {"_id": 0, "payment_warnings": 1}) \
         if payment_id else None
     found = (row or {}).get("payment_warnings")
     return {"payment_warnings": _visible(ctx, found)} if found else {}

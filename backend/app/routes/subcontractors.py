@@ -60,7 +60,8 @@ async def _ask_second_person(mw, ctx, gate, *, action: str, amount: float, curre
 async def _paid_answer(ctx, row_id: str) -> Optional[dict]:
     """The stored payment / advance row and the warnings of its ledger row (Р205, Р206) —
     the first answer and every replay of the same key alike."""
-    row = await ctx.tenant.subcontractor_payments.find_one({"id": row_id}, {"_id": 0})
+    tenant = ctx.tenant
+    row = await tenant.subcontractor_payments.find_one({"id": row_id}, {"_id": 0})
     return row and {**row, **await payment_core.replayed_warnings(ctx, row.get("finance_payment_id"))}
 
 
