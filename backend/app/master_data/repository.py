@@ -216,6 +216,14 @@ class MasterDataRepository:
         cursor = handle[PENDING_COLLECTION].find(self._scope(query), {"_id": 0})
         return await cursor.to_list(length=min(int(limit), 200))
 
+    async def list_decided(self, query: dict, *, limit: int = 50) -> list:
+        """RC90 fix-14 (FLOW-034 „Решени“): resolved and rejected proposals, newest decision first."""
+        from app.master_data.pending import PENDING_COLLECTION, STATUS_REJECTED, STATUS_RESOLVED
+        handle = await self.db()
+        decided = {"$and": [{"status": {"$in": [STATUS_RESOLVED, STATUS_REJECTED]}}, query]}
+        cursor = handle[PENDING_COLLECTION].find(self._scope(decided), {"_id": 0})
+        return await cursor.sort("resolved_at", -1).to_list(length=int(limit))
+
     async def search_by_text(self, entity_type: str, query: str, limit: int = 10) -> list:
         """Records a PERSON may pick from, for text they typed themselves.
 

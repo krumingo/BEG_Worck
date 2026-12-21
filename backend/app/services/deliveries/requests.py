@@ -375,6 +375,10 @@ async def reject_request(tenant, user, req_id: str, data: Dict[str, Any],
                 entity_id=req_id, project_id=req["project_id"], op=op, reason=reason,
                 endpoint="POST /material-requests/{id}/reject", diff={"status": REJECTED},
                 text="Отказана от %s: %s" % (user_name(user), reason))
+    from app.services import decision_notice                      # RC90 fix-14 (FLOW-034)
+    await decision_notice.refused(tenant, user, kind="material_request", record_id=req_id, reason=reason,
+                                  at=req.get("rejected_at"), about=req.get("request_number"),
+                                  people=[req.get("requested_by"), req.get("created_by")])
     return present(req)
 
 

@@ -1,5 +1,6 @@
 /** RC90 WP-02 — „Часове“: my hours by week or month (Р182: hours, never money). GET /my-hours-summary. */
 import { useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { myHours } from "@/lib/portal/api";
@@ -14,7 +15,9 @@ export default function HoursPage() {
   const { t, i18n } = useTranslation();
   const today = todayStr();
   const [kind, setKind] = useState("week");
-  const [period, setPeriod] = useState(() => weekOf(today));
+  // RC90 fix-14: the notice of a refused report opens the week of that day (?date=YYYY-MM-DD)
+  const asked = useSearchParams()[0].get("date");
+  const [period, setPeriod] = useState(() => weekOf(/^\d{4}-\d{2}-\d{2}$/.test(asked || "") && asked <= today ? asked : today));
   const state = useLoad(() => myHours(period.from, period.to), [period.from, period.to]);
   const d = state.data;
   const choose = (k) => { setKind(k); setPeriod(k === "week" ? weekOf(today) : monthOf(today)); };
@@ -47,7 +50,7 @@ export default function HoursPage() {
             {!(d.days || []).length && <Empty testId="no-hours">{t("wp02.hoursOf.none")}</Empty>}
             <div className="space-y-2.5">
               {(d.days || []).map((day) => (
-                <div key={day.date} className="rounded-2xl border border-border bg-card p-3.5" data-testid={`day-${day.date}`}>
+                <div key={day.date} className={`rounded-2xl border bg-card p-3.5 ${day.date === asked ? "border-primary" : "border-border"}`} data-testid={`day-${day.date}`}>
                   <div className="mb-2 flex items-baseline justify-between">
                     <span className="text-sm font-semibold text-foreground">{dayLabel(day.date, i18n?.language)}</span>
                     <b className={day.total_hours > OVER_8 ? "text-orange-500" : "text-foreground"}>{t("wp02.h", { n: fmtHours(day.total_hours) })}</b>

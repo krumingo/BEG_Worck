@@ -753,7 +753,18 @@ async def reject_report_one(report: dict, actor: dict, reason: str = "") -> dict
     }})
     await audit(actor, "labor_line.rejected", report, {"before": {"status": status},
                                                        "after": {"status": "REJECTED"}}, reason=reason or None)
+    await _tell_author(actor, report, "report", reason, now)
     return {"status": "ok", "report_id": rid}
+
+
+async def _tell_author(actor: dict, line: dict, kind: str, reason: str, at: str) -> None:
+    """RC90 fix-14 (FLOW-034): who filed the report and whose work it is learn the refusal and why."""
+    from app.services import decision_notice
+    await decision_notice.refused(
+        _tenant(actor), actor, kind=kind, record_id=line["id"], reason=reason, at=at,
+        people=[line.get("submitted_by"), line.get("filed_by"), line.get("created_by"),
+                line.get("worker_id") or line.get("employee_id")],
+        about=line.get("worker_name"), day=line.get("date") or line.get("report_date"))
 
 
 # ═══════════════════════════════════════════════════════════════════ old shape (adapters)
@@ -1179,6 +1190,7 @@ async def reject_late(actor: dict, line_id: str, reason: str) -> dict:
     await attendance_void.void_reports(_tenant(actor), actor, [line], reason)
     await audit(actor, "labor_line.late_rejected", line, {"before": {"status": LATE_STATUS},
                                                           "after": {"status": "voided"}}, reason=reason)
+    await _tell_author(actor, line, "late_report", reason, _now())
     return {"id": line_id, "status": "voided", "reason": reason}
 
 

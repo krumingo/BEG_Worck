@@ -189,4 +189,8 @@ async def decide(db, tenant, user: dict, worker_id: str, change_id: str, *, appr
         raise _err(409, "RATE_CHANGE_CONFLICT", "Промяната се реши междувременно — презаредете")
     entry = dict(entry, status=target, decided_by=user["id"], decided_at=now, decision_reason=reason or None)
     await audit(db, user, "hr.employee_rate.%s" % target, worker_id, entry, reason or None)
+    if target == REJECTED:                                        # RC90 fix-14 (FLOW-034)
+        from app.services import decision_notice
+        await decision_notice.refused(tenant, user, kind="rate", record_id=change_id, reason=reason, at=now,
+                                      people=[entry.get("requested_by")])
     return entry

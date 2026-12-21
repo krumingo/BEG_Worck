@@ -3,19 +3,25 @@
  * one place. „Чака мен“ / „Всички“ / „Одобрени, чакат изпълнение“, a filter by kind, approve,
  * refuse with a reason, and a link to the record itself. The list is only a view (GET /approvals);
  * every button calls the record's own existing route (lib/approvals.js).
- * Approving a payment moves no money — the third tab sends the approved request (FLOW-034 §3).
+ * Approving a payment moves no money — „Одобрени, чакат изпълнение“ sends the approved request (§3).
+ * fix-14: „Моите заявки“ (what I asked for: waiting, then answered) and „Решени“ (who decided, when,
+ * why), by kind, period and page. The address keeps the tab and the one record a notice points to:
+ * /approvals?tab=requests&record=<kind>:<id>.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { Check, CheckCircle2, ExternalLink, Loader2, RefreshCw, X } from "lucide-react";
+import { Check, CheckCircle2, ChevronLeft, ChevronRight, ExternalLink, Loader2, RefreshCw, X } from "lucide-react";
 import { toast } from "sonner";
 import { apiErrorText, createIdempotencyHolder } from "@/lib/idempotency";
-import { announceChange, loadApprovals, sendCall } from "@/lib/approvals";
-import { formatCurrency, formatDate } from "@/lib/i18nUtils";
+import { announceChange, HISTORY_TABS, loadApprovals, localDay, sendCall } from "@/lib/approvals";
+import { formatCurrency, formatDate, formatDateTime } from "@/lib/i18nUtils";
 import { Button } from "@/components/ui/button";
 
-const TABS = ["mine", "all", "approved"];
+const TABS = ["mine", "requests", "approved", "decided", "all"];
+const OUTCOME_STYLE = {
+  approved: "bg-emerald-600/15 text-emerald-600", rejected: "bg-destructive/15 text-destructive",
+  returned: "bg-amber-500/15 text-amber-600", withdrawn: "bg-muted text-muted-foreground" };
 const slug = (action) => String(action || "").replace(/\./g, "_");
 
 /** The rate of a worker as one text: "Hourly 10 €/ч". Only the finance roles ever receive it. */
@@ -73,6 +79,23 @@ function ReasonBox({ kind, withdraw, busy, onCancel, onSend }) {
   );
 }
 
+/** The answer: what, who, when and why. */
+function Decision({ item }) {
+  const { t } = useTranslation();
+  return (
+    <div className="mt-2 rounded-lg bg-muted/50 p-3 text-sm" data-testid="decision">
+      <p className="flex flex-wrap items-center gap-2">
+        <span className={`rounded px-1.5 py-0.5 text-xs font-semibold ${OUTCOME_STYLE[item.outcome] || ""}`} data-testid="outcome">{t(`wp14.outcome.${item.outcome}`)}</span>
+        {item.execution && <span className="text-xs text-muted-foreground" data-testid="execution">{t(`wp14.execution.${item.execution}`)}</span>}
+        <span className="text-muted-foreground">{t("wp14.decidedBy", {
+          name: item.decided_by_name || "—", date: item.decided_at ? formatDateTime(item.decided_at) : "—" })}</span>
+      </p>
+      {item.decision_reason && <p className="mt-1 break-words" data-testid="decision-reason">{t("wp14.why", { text: item.decision_reason })}</p>}
+      {!item.decision_reason && item.outcome === "rejected" && <p className="mt-1 text-muted-foreground">{t("wp14.noReason")}</p>}
+    </div>
+  );
+}
+
 function ApprovalCard({ item, busy, locked, onDecide, onExecute }) {
   const { t } = useTranslation();
   const [ask, setAsk] = useState(null);                 // "approve" | "reject" — which one asks why
@@ -96,6 +119,7 @@ function ApprovalCard({ item, busy, locked, onDecide, onExecute }) {
       {d.reason && <p className="mt-1 break-words text-sm">„{d.reason}“</p>}
       <p className="mt-1 text-xs text-muted-foreground">
         {t("wp14.askedBy", { name: item.requested_by_name || "—", date: item.requested_at ? formatDate(item.requested_at) : "—" })}</p>
+      {item.outcome && <Decision item={item} />}
       {item.blocked && (
         <p className="mt-2 text-sm text-amber-600" data-testid="blocked">
           {t(`wp14.blocked.${item.blocked.code}`, { defaultValue: item.blocked.message })}</p>)}
@@ -127,8 +151,14 @@ function ApprovalCard({ item, busy, locked, onDecide, onExecute }) {
 
 export default function ApprovalsPage() {
   const { t } = useTranslation();
-  const [tab, setTab] = useState("mine");
+  const [params, setParams] = useSearchParams();
+  const tab = TABS.includes(params.get("tab")) ? params.get("tab") : "mine";
+  const past = HISTORY_TABS.includes(tab);
+  const record = past ? params.get("record") || "" : "";
   const [kind, setKind] = useState("");
+  const [from, setFrom] = useState(() => localDay(30));
+  const [to, setTo] = useState("");
+  const [page, setPage] = useState(1);
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(null);
@@ -139,12 +169,13 @@ export default function ApprovalsPage() {
   const load = useCallback(async () => {
     const mine = ++asked.current;                       // an older answer never replaces a newer tab
     try {
-      const d = await loadApprovals(tab, kind);
+      const d = await loadApprovals(tab, record ? "" : kind,
+        record ? { record } : past ? { date_from: from, date_to: to, page: page > 1 ? page : null } : {});
       if (mine === asked.current) { setData(d); setError(null); }
     } catch (err) {
       if (mine === asked.current) { setData(null); setError(apiErrorText(err, t("wp14.loadFailed"))); }
     }
-  }, [tab, kind, t]);
+  }, [tab, past, record, kind, from, to, page, t]);
   useEffect(() => { setData(null); load(); }, [load]);
 
   const run = async (item, what, call, extra, done) => {
@@ -177,8 +208,17 @@ export default function ApprovalsPage() {
   const counts = data?.counts || {};
   const tabs = TABS.filter((x) => x !== "approved" || data?.shows_money || tab === "approved");
   const kinds = Object.entries(data?.kinds || {});
+  const waiting = data?.waiting || [];
   const items = data?.items || [];
-  const pick = (next) => { setKind(""); setTab(next); };
+  const pick = (next) => { setKind(""); setPage(1); setParams(next === "mine" ? {} : { tab: next }); };
+  const narrow = (set) => (e) => { setPage(1); set(e.target.value); };
+  const field = "mt-1 h-11 w-full rounded-md border border-border bg-background px-2 text-base text-foreground";
+  const cards = (list) => (
+    <ul className="space-y-3">
+      {list.map((it) => (
+        <ApprovalCard key={it.key} item={it} busy={busy === it.key} locked={!!busy} onDecide={decide} onExecute={execute} />))}
+    </ul>
+  );
 
   return (
     <div className="mx-auto max-w-4xl space-y-4 p-4 md:p-6" data-testid="approvals-page">
@@ -199,7 +239,27 @@ export default function ApprovalsPage() {
       </div>
       {tab === "approved" && <p className="text-sm text-muted-foreground">{t("wp14.approvedHint")}</p>}
 
-      {(kinds.length > 1 || kind) && (
+      {past && !record && (
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3" data-testid="history-filters">
+          <label className="col-span-2 block text-sm text-muted-foreground sm:col-span-1">{t("wp14.filter")}
+            <select value={kind} onChange={narrow(setKind)} data-testid="history-kind" className={field}>
+              <option value="">{t("wp14.allKinds")}</option>
+              {(data?.all_kinds || (kind ? [kind] : [])).map((k) => <option key={k} value={k}>{t(`wp14.kind.${k}`)}</option>)}
+            </select></label>
+          <label className="block text-sm text-muted-foreground">{t("wp14.from")}
+            <input type="date" value={from} max={to || undefined} onChange={narrow(setFrom)} data-testid="history-from" className={field} /></label>
+          <label className="block text-sm text-muted-foreground">{t("wp14.to")}
+            <input type="date" value={to} min={from || undefined} onChange={narrow(setTo)} data-testid="history-to" className={field} /></label>
+        </div>
+      )}
+      {record && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/50 p-3 text-sm" data-testid="one-record">
+          <span>{t("wp14.oneRecord")}</span>
+          <Button variant="outline" className="h-11" onClick={() => pick(tab)} data-testid="show-all">{t("wp14.showAll")}</Button>
+        </div>
+      )}
+
+      {!past && (kinds.length > 1 || kind) && (
         <label className="block text-sm text-muted-foreground">{t("wp14.filter")}
           <select value={kind} onChange={(e) => setKind(e.target.value)} data-testid="kind-filter"
             className="mt-1 h-11 w-full rounded-md border border-border bg-background px-2 text-base text-foreground sm:w-72">
@@ -212,17 +272,30 @@ export default function ApprovalsPage() {
       {error && <p className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive" role="alert">{error}</p>}
       {!data && !error && <div className="flex justify-center py-12"><Loader2 className="h-6 w-6 animate-spin text-primary" /></div>}
       {data?.truncated && <p className="text-sm text-amber-600" data-testid="truncated">{t("wp14.truncated")}</p>}
-      {data && items.length === 0 && (
+      {data && items.length === 0 && waiting.length === 0 && (
         <div className="py-12 text-center" data-testid="approvals-empty">
           <CheckCircle2 className="mx-auto mb-2 h-10 w-10 text-emerald-600" />
-          <p className="font-medium text-foreground">{t(`wp14.empty.${tab}`)}</p>
+          <p className="font-medium text-foreground">{t(`wp14.empty.${record ? "record" : tab}`)}</p>
           {tab === "mine" && counts.all > 0 && <p className="mt-1 text-sm text-muted-foreground">{t("wp14.empty.others", { n: counts.all })}</p>}
         </div>
       )}
-      <ul className="space-y-3">
-        {items.map((it) => (
-          <ApprovalCard key={it.key} item={it} busy={busy === it.key} locked={!!busy} onDecide={decide} onExecute={execute} />))}
-      </ul>
+      {waiting.length > 0 && (
+        <section className="space-y-3" data-testid="waiting-list">
+          <h2 className="text-sm font-semibold text-muted-foreground">{t("wp14.stillWaiting", { n: waiting.length })}</h2>
+          {cards(waiting)}
+        </section>
+      )}
+      {waiting.length > 0 && items.length > 0 && <h2 className="text-sm font-semibold text-muted-foreground">{t("wp14.answered")}</h2>}
+      {cards(items)}
+      {past && data && (page > 1 || data.has_more) && (
+        <div className="flex items-center justify-between gap-2" data-testid="pager">
+          <Button variant="outline" className="h-11" disabled={page <= 1} onClick={() => setPage(page - 1)} data-testid="page-prev">
+            <ChevronLeft className="mr-1 h-4 w-4" />{t("wp14.newer")}</Button>
+          <span className="text-sm text-muted-foreground">{t("wp14.page", { n: page })}</span>
+          <Button variant="outline" className="h-11" disabled={!data.has_more} onClick={() => setPage(page + 1)} data-testid="page-next">
+            {t("wp14.older")}<ChevronRight className="ml-1 h-4 w-4" /></Button>
+        </div>
+      )}
     </div>
   );
 }

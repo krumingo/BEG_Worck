@@ -834,7 +834,17 @@ async def return_receipt(tenant, actor: dict, doc: dict, reason: str) -> dict:
     """Връща за поправка — the reason is visible to the person (Р198)."""
     if not is_finance(actor):
         raise refuse(403, "OFFICE_ONLY", "Само офисът")
-    return await _finish(tenant, actor, doc, STATUS_RETURNED, reason, "returned")
+    out = await _finish(tenant, actor, doc, STATUS_RETURNED, reason, "returned")
+    await _tell_buyer(tenant, actor, out, reason, returned=True)
+    return out
+
+
+async def _tell_buyer(tenant, actor: dict, doc: dict, reason: str, returned: bool = False) -> None:
+    """RC90 fix-14 (FLOW-034): the buyer learns the answer and why."""
+    from app.services import decision_notice
+    await decision_notice.refused(tenant, actor, kind="receipt", record_id=doc["id"], reason=reason,
+                                  at=doc.get("decided_at"), people=[doc.get("buyer_user_id")],
+                                  about=doc.get("supplier_name"), returned=returned)
 
 
 async def reject_receipt(tenant, actor: dict, doc: dict, reason: str) -> dict:
@@ -848,6 +858,7 @@ async def reject_receipt(tenant, actor: dict, doc: dict, reason: str) -> dict:
             {"$set": {"status": "Cancelled", "cancelled_at": _now(), "cancelled_by": actor["id"],
                       "cancel_reason": "Бонът е отказан: %s" % reason}})
     await _sync_assets(tenant, actor, out)
+    await _tell_buyer(tenant, actor, out, reason)
     return out
 
 

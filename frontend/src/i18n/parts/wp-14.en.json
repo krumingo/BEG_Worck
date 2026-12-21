@@ -8,8 +8,10 @@
     "refresh": "Refresh",
     "tab": {
       "mine": "Waiting for me",
-      "all": "All",
-      "approved": "Approved, not executed"
+      "requests": "My requests",
+      "approved": "Approved, not executed",
+      "decided": "Decided",
+      "all": "All waiting"
     },
     "approvedHint": "Approved is not paid yet. The money moves only when you press “Pay”.",
     "filter": "Kind",
@@ -96,7 +98,10 @@
       "mine": "Nothing is waiting for you",
       "all": "No waiting records",
       "approved": "Nothing approved is waiting for execution",
-      "others": "{{n}} wait for other people — see “All”"
+      "others": "{{n}} wait for other people — see “All waiting”",
+      "requests": "You have no requests in this period",
+      "decided": "Nothing was decided in this period",
+      "record": "The record was not found or is not yours"
     },
     "blocked": {
       "SAME_PERSON": "Another person approves — not the one who requested or entered it",
@@ -133,6 +138,28 @@
       "readonly": "Only the Owner and Admin can change it.",
       "failed": "The limit did not load",
       "history": "Changes"
-    }
+    },
+    "from": "From",
+    "to": "To",
+    "page": "Page {{n}}",
+    "newer": "Newer",
+    "older": "Older",
+    "outcome": {
+      "approved": "Approved",
+      "rejected": "Refused",
+      "withdrawn": "Withdrawn",
+      "returned": "Returned for correction"
+    },
+    "execution": {
+      "waiting": "not executed yet",
+      "done": "executed"
+    },
+    "decidedBy": "{{name}}, {{date}}",
+    "why": "Reason: {{text}}",
+    "noReason": "No reason was recorded",
+    "stillWaiting": "Still waiting ({{n}})",
+    "answered": "Decided",
+    "oneRecord": "Only the record from the notification is shown",
+    "showAll": "Show all"
   }
 }

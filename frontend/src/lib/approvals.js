@@ -11,8 +11,22 @@ import { idempotencyHeaders } from "@/lib/idempotency";
 export const APPROVAL_ROLES = ["Owner", "Admin", "Accountant", "SiteManager"];
 export const CHANGED_EVENT = "beg:approvals-changed";
 
-export const loadApprovals = (tab, kind) =>
-  API.get("/approvals", { params: kind ? { tab, kind } : { tab } }).then((r) => r.data);
+/** fix-14: „Моите заявки“ and „Решени“ — read by period and page; record = "kind:id" is one exact record. */
+export const HISTORY_TABS = ["requests", "decided"];
+
+/** extra: date_from, date_to, page, record — only what is set is sent. */
+export const loadApprovals = (tab, kind, extra = {}) => {
+  const params = { tab };
+  Object.entries({ kind, ...extra }).forEach(([k, v]) => { if (v) params[k] = v; });
+  return API.get("/approvals", { params }).then((r) => r.data);
+};
+
+/** The local day, `back` days ago, as the server reads it: YYYY-MM-DD. */
+export function localDay(back = 0) {
+  const d = new Date();
+  d.setDate(d.getDate() - back);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
 
 export const announceChange = () => window.dispatchEvent(new Event(CHANGED_EVENT));
 
