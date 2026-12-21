@@ -350,7 +350,7 @@ async def plan_lines(actor: dict, project_id: str, date: str, entries: List[dict
                      ignore_ids: Iterable[str] = (), skip_presence_for: Iterable[str] = (),
                      late_request: bool = False,
                      over_8_confirmed: Optional[bool] = None, day_checked: bool = False,
-                     pause_reason: Optional[str] = None, pause_missing_ok: bool = False,
+                     pause_reason: Optional[str] = None,
                      check_date: Optional[bool] = None) -> List[LinePlan]:
     """Run every check for every entry BEFORE anything is written (all or nothing).
 
@@ -377,8 +377,7 @@ async def plan_lines(actor: dict, project_id: str, date: str, entries: List[dict
     if (not sync) if check_date is None else check_date:
         date_mode = await check_backdate(actor, date, reason, late_request)
     # Р203: a paused object takes the day only with a reason (offline → kept, marked)
-    paused = await paused_object.check(tenant, org_id, project_id, date, pause_reason,
-                                       missing_ok=sync or pause_missing_ok)
+    paused = await paused_object.check(tenant, org_id, project_id, date, pause_reason, missing_ok=sync)
     plans, seen = [], {}
     for e in entries:
         wid = e["worker_id"]
@@ -1188,7 +1187,7 @@ async def file_day_report(actor: dict, date: Optional[str], entries: List[dict],
                           reason: Optional[str] = None, submit: bool = True,
                           idempotency_key: Optional[str] = None, entry_mode: str = "rc90_portal",
                           source_channel: str = "api", pause_reason: Optional[str] = None,
-                          pause_missing_ok: bool = False, offline: Optional[dict] = None) -> dict:
+                          offline: Optional[dict] = None) -> dict:
     """The ONE write of a day report for any role (worker, technician for his people, driver,
     owner): several objects and activities, every check before any write, then (``submit``)
     straight to „Проверка" (Submitted). ``entries``: ``{worker_id, project_id, activity, hours,
@@ -1213,8 +1212,7 @@ async def file_day_report(actor: dict, date: Optional[str], entries: List[dict],
     plans = []
     for pid, ents in by_project.items():
         plans.append((pid, await plan_lines(actor, pid, date, ents, reason=reason, late_request=late_request,
-                                            day_checked=True, pause_reason=pause_reason,
-                                            pause_missing_ok=pause_missing_ok, sync=bool(offline),
+                                            day_checked=True, pause_reason=pause_reason, sync=bool(offline),
                                             check_date=bool(offline["other_day"]) if offline else None)))
     await check_day(tenant, org_id, date, [p for _pid, pl in plans for p in pl], over_8_confirmed,
                     sync=bool(offline))
@@ -1542,7 +1540,8 @@ def _iso(v: Any) -> Optional[datetime]:
 
 async def create_driver_day_report(driver: dict, date: Optional[str], deliveries: List[dict], *,
                                    total_hours: Optional[float] = None, over_8_confirmed: bool = False,
-                                   idempotency_key: Optional[str] = None, actor: Optional[dict] = None) -> dict:
+                                   idempotency_key: Optional[str] = None, actor: Optional[dict] = None,
+                                   pause_reason: Optional[str] = None) -> dict:
     """RC90 WP-03 → WP-05 contract (published 20.12.2026; WP-05 calls it from „🏁 Приключвам за
     днес" through an adapter). Р188(5): the driver's hours of the day are split EQUALLY between
     the objects of his trips; the report is made automatically and goes to „Проверка".
@@ -1561,6 +1560,9 @@ async def create_driver_day_report(driver: dict, date: Optional[str], deliveries
                     ``OVER_8_CONFIRM_REQUIRED``.
       idempotency_key — the same key again returns the lines it wrote.
       actor       — who triggers it (default the driver himself); same checks as any report.
+      pause_reason — Р203: why there was a delivery to a temporarily paused object; without it 422
+                    ``PROJECT_PAUSED_REASON_REQUIRED`` before any write, once for all paused objects
+                    (``paused_projects``). It is kept only on the lines of the paused objects.
 
     Writes one line per object: activity „Доставка (курс)", ``source=auto_driver_trips``,
     ``delivery_ids`` of that object, ``driver_split`` = {total_hours, objects}, status Submitted.
@@ -1595,8 +1597,11 @@ async def create_driver_day_report(driver: dict, date: Optional[str], deliveries
     total = round(float(total_hours or 0), 2)
     if total <= 0:
         raise HTTPException(status_code=400, detail="Няма часове за деня.")
-    await ensure_system_activities(actor)
     split = dict(zip(projects, split_equally(total, len(projects))))
+    tenant, org_id, date = _tenant(actor), actor["org_id"], date or await local_today(actor)
+    if not await lines_by_idempotency(tenant, org_id, actor["id"], idempotency_key):   # a repeat asks nothing
+        await paused_object.check_all(tenant, org_id, [p for p in projects if split[p] > 0], date, pause_reason)
+    await ensure_system_activities(actor)
     entries = [{"worker_id": driver["id"], "worker_name": actor_name(driver), "project_id": pid,
                 "activity": ACTIVITY_DELIVERY, "hours": split[pid], "source": SOURCE_DRIVER,
                 "notes": "Автоматично от курсовете (%d)" % len(by_project[pid]),
@@ -1605,6 +1610,6 @@ async def create_driver_day_report(driver: dict, date: Optional[str], deliveries
     res = await file_day_report(actor, date, entries, over_8_confirmed=over_8_confirmed,
                                 late_request=True, reason="Автоматичен отчет от курсовете",
                                 idempotency_key=idempotency_key, entry_mode="rc90_driver_day",
-                                source_channel="driver_day", pause_missing_ok=True)   # nobody to ask (Р203)
+                                source_channel="driver_day", pause_reason=pause_reason)
     res["split"] = split
     return res

@@ -490,6 +490,24 @@ describe("🏁 Приключвам за днес (Р188(5), Р189, WP-03)", () 
     expect(screen.getByTestId("day-closed")).toBeInTheDocument();
   });
 
+  test("two paused objects at the first close → one question names both (fix-03e)", async () => {
+    await open(<DriverTodayScreen />, DRIVER, "tile-day-close");
+    await tap("tile-day-close");
+    refuse(422, { error_code: "PROJECT_PAUSED_REASON_REQUIRED", project_id: "p1", message: "Обектът е временно спрян от 21.12.2026.",
+      paused_projects: [{ project_id: "p1", message: "Обектът е временно спрян от 21.12.2026." }, { project_id: "p2", message: "Обектът е временно спрян от 18.12.2026." }] });
+    await tap("confirm-day-close");
+    const box = screen.getByTestId("day-paused");
+    expect(box).toHaveTextContent("Обект А");
+    expect(box).toHaveTextContent("от 21.12.2026");
+    expect(box).toHaveTextContent("от 18.12.2026");
+    expect(screen.getAllByTestId("pause-reason")).toHaveLength(1);
+    fireEvent.change(screen.getByTestId("pause-reason"), { target: { value: "прибрах скелето" } });
+    API.post.mockResolvedValueOnce({ data: { report: { total_hours: 3 } } });
+    await tap("confirm-day-close");
+    expect(posted().body).toEqual({ pause_reason: "прибрах скелето" });
+    expect(screen.getByTestId("day-closed")).toBeInTheDocument();
+  });
+
   test("Часове, Минали доставки, Фактури", async () => {
     const late = { ...done, id: "tr2", trip_number: "TR-2", lines: [tl({ line_id: "l9", source: sup, material_name: "Лепило", qty_loaded: 3, load_status: "ok", stage: "arrived" })] };
     const shot = { ...done, id: "tr3", trip_number: "TR-3", invoice_file_ids: ["f1"], lines: [tl({ line_id: "l8", source: sup, material_name: "Грунд", qty_loaded: 1, load_status: "ok", stage: "accepted", qty_accepted: 1 })] };

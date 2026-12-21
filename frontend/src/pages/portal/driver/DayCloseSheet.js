@@ -1,7 +1,7 @@
 // RC90 WP-06 — "🏁 Приключвам за днес" (Р188(5), Р189). The report is made by the server from the
 // trips; the driver only confirms. Refusals said plainly: an unfinished trip, no presence on an
-// object (FLOW-013, WP-03), a day over 8 hours (Р182: "Потвърждавам"), more hours on a paused
-// object (Р203: a reason, as in the report).
+// object (FLOW-013, WP-03), a day over 8 hours (Р182: "Потвърждавам"), hours on a paused
+// object, the first ones too (Р203: a reason, as in the report).
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { CheckCircle2, Flag } from "lucide-react";
@@ -24,6 +24,8 @@ export default function DayCloseSheet({ open, onClose, trips, active, label, onC
   const over8 = code === "OVER_8_CONFIRM_REQUIRED";
   const noPresence = code === "PRESENCE_REQUIRED_ON_OBJECT";
   const paused = error && pausedRefusal(error.err);
+  // one question for all paused objects of the day; the reason stays only on their lines
+  const pausedRows = !paused ? [] : paused.paused_projects?.length ? paused.paused_projects : [paused];
   const report = (result && result.report) || day.report;
   const closed = !!result || day.closed;
 
@@ -69,8 +71,9 @@ export default function DayCloseSheet({ open, onClose, trips, active, label, onC
           {over8 && <Notice tone="warn" testId="over-8">{t("wp06.day.over8")}</Notice>}
           {paused && (
             <Notice tone="warn" testId="day-paused">
-              <p className="font-semibold">{label(paused.project_id)}</p>
-              <p className="my-1.5">{paused.message}</p>
+              {pausedRows.map((p) => (
+                <div key={p.project_id}><p className="font-semibold">{label(p.project_id)}</p><p className="my-1.5">{p.message}</p></div>
+              ))}
               <label className="block text-sm">{t("wp03.pausedAsk")}
                 <textarea rows={2} maxLength={500} value={reason} onChange={(ev) => setReason(ev.target.value)} data-testid="pause-reason"
                   className="mt-1 w-full rounded-xl border border-border bg-background p-3 text-base text-foreground" />

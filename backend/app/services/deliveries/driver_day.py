@@ -6,7 +6,7 @@
 * "🏁 Приключвам за днес" sums today's minutes per project and rounds the day to
   0.5 h with the largest-remainder method, so no time is lost (Р198), then hands
   the trips to WP-03's ``create_driver_day_report(driver, date, deliveries, *,
-  total_hours, over_8_confirmed, idempotency_key, actor)`` (contract in the
+  total_hours, over_8_confirmed, idempotency_key, actor, pause_reason)`` (contract in the
   shared notes master-plan/wp-03.md): one entry per (trip, project), the day's
   rounded total as ``total_hours``; WP-03 splits it equally between the day's
   projects. The report goes for review (activity
@@ -18,6 +18,7 @@ result shape: it returns the lines it would make and writes no labor record
 """
 from __future__ import annotations
 
+import hashlib
 import math
 from typing import Any, Dict, List, Optional
 
@@ -97,7 +98,8 @@ def split_hours_equally(total: float, project_ids: List[str]) -> Dict[str, float
 
 async def _stub(driver: Dict[str, Any], date: str, deliveries: List[Dict[str, Any]], *,
                 total_hours: Optional[float] = None, over_8_confirmed: bool = False,
-                idempotency_key: Optional[str] = None, actor: Optional[Dict] = None) -> Dict:
+                idempotency_key: Optional[str] = None, actor: Optional[Dict] = None,
+                pause_reason: Optional[str] = None) -> Dict:
     """Same contract as WP-03 (notes master-plan/wp-03.md); writes NOTHING."""
     if total_hours is None:
         total_hours = sum(float(d.get("hours") or 0) for d in deliveries)
@@ -128,13 +130,14 @@ async def create_driver_day_report(driver: Dict[str, Any], date: str,
                                    total_hours: Optional[float] = None,
                                    over_8_confirmed: bool = False,
                                    idempotency_key: Optional[str] = None,
-                                   actor: Optional[Dict] = None) -> Dict[str, Any]:
+                                   actor: Optional[Dict] = None,
+                                   pause_reason: Optional[str] = None) -> Dict[str, Any]:
     """The adapter with WP-03's exact signature; ``deliveries`` are already in
     WP-03's shape (``to_wp03_deliveries``)."""
     fn, impl = resolve()
     out = await fn(driver, date, deliveries, total_hours=total_hours,
                    over_8_confirmed=over_8_confirmed, idempotency_key=idempotency_key,
-                   actor=actor)
+                   actor=actor, pause_reason=pause_reason)
     out = dict(out or {})
     out.setdefault("lines", [])
     out["impl"] = impl
@@ -164,15 +167,17 @@ async def close_day(tenant, driver: Dict[str, Any], date: str, new: List[Dict[st
     * A project that has a line of this driver from the earlier close gets the hours
       added to it (one line per person, day, project and activity — FLOW-014); a new
       project gets a new line. An approved or paid line is the office's → 409.
-    * More hours on a line of a paused object need a reason, as in any report (Р203): 422
-      ``PROJECT_PAUSED_REASON_REQUIRED``, sent again with ``pause_reason``. A line already
-      marked is not asked twice.
-    * A repeat after a failure adds nothing twice: the line remembers its trips.
+    * A new line or more hours on a paused object need a reason, as in any report (Р203): 422
+      ``PROJECT_PAUSED_REASON_REQUIRED``, asked once for all paused objects of the day and
+      sent again with ``pause_reason``; only their lines keep it. A line already marked is
+      not asked twice.
+    * A repeat after a failure adds nothing twice and loses nothing: the line remembers its
+      trips, and what is still missing is written under a key of its own.
 
     Everything that can be refused is refused before the first write: the checks of
     ``update_line`` run here, the new lines (which have more checks of their own, all before
     their first write) are written first, the changed lines last."""
-    from app.services import labor_report_service as lab
+    from app.services import labor_report_service as lab, paused_object
     total = day_total_hours(new + closed)
     fresh = round(total - day_total_hours(closed), 2)
     deliveries = to_wp03_deliveries(new)
@@ -190,10 +195,13 @@ async def close_day(tenant, driver: Dict[str, Any], date: str, new: List[Dict[st
                           "прегледани — кажи на офиса да ги коригира", project_id=pid)
             lab.check_not_paid(line)
             await lab.check_may_report(tenant, actor, driver["id"], pid)
-            await lab.check_paused_edit(actor, line, float(line.get("hours") or 0) + hours,
-                                        pause_reason)
             add.append((line, hours, ids))
     new_hours = round(sum(h for p, h in split.items() if p not in lines), 2)
+    write_new = bool(rest) and (fresh > 0 or not closed)
+    ask = [ln["project_id"] for ln, _, _ in add if not ln.get("project_paused")]
+    if write_new:
+        ask += [p for p, h in split.items() if p not in lines and h > 0]
+    await paused_object.check_all(tenant, driver["org_id"], ask, date, pause_reason)
     over_8 = False
     if add:
         # what is not written yet, on top of the recorded day (Р182: asked once for the day)
@@ -201,10 +209,12 @@ async def close_day(tenant, driver: Dict[str, Any], date: str, new: List[Dict[st
             tenant, driver["org_id"], driver["id"], user_name(driver), date,
             new_hours + sum(h for _, h, _ in add), over_8_confirmed)
     out: Dict[str, Any] = {"lines": [], "date": date, "impl": "wp03", "late_request": False}
-    if rest and (fresh > 0 or not closed):
+    if write_new:
+        missing = ",".join(sorted({d["project_id"] for d in rest}))
         out = await create_driver_day_report(
-            driver, date, rest, total_hours=new_hours,
-            over_8_confirmed=over_8_confirmed, idempotency_key=idempotency_key, actor=actor)
+            driver, date, rest, total_hours=new_hours, over_8_confirmed=over_8_confirmed,
+            idempotency_key=hashlib.sha256(("%s:%s" % (idempotency_key, missing)).encode()).hexdigest()[:32],
+            actor=actor, pause_reason=pause_reason)
     for line, hours, ids in add:
         changes = {"hours": round(float(line.get("hours") or 0) + hours, 2),
                    "delivery_ids": list(line.get("delivery_ids") or []) + ids}
@@ -213,6 +223,10 @@ async def close_day(tenant, driver: Dict[str, Any], date: str, new: List[Dict[st
                               pause_reason=pause_reason)
     if out.get("impl") != "stub":
         rows = await _driver_lines(tenant, driver["id"], date)
+        left = [r for r in rows if r.get("status") == "Draft"]   # a write cut before the submit
+        if left:
+            await lab.submit_lines(actor, left)
+            rows = await _driver_lines(tenant, driver["id"], date)
         out.update(lines=rows, split={r["project_id"]: float(r.get("hours") or 0)
                                       for r in rows},
                    total_hours=round(sum(float(r.get("hours") or 0) for r in rows), 2))
