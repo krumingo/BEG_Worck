@@ -183,7 +183,6 @@ def test_damage_photo_must_be_a_file_of_the_company(w):
 
 
 # ═══════════════ BOT2-09 — with the flag on, the driver moves stock without any request
-@bug(9)
 def test_driver_cannot_dispatch_stock_outside_an_approved_request(w):
     r = w.post("drv", "/warehouse/canonical/movements", {
         "action": "dispatch_warehouse_to_project", "item_id": GLUE, "unit": "чувал",

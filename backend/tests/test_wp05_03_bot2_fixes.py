@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from tests.rc90_bot2_support import (
-    GLUE, ITEM_OTHER, ORG, OTHER, P1, P2, SUP, TILE, World, code, today,
+    GLUE, ITEM_OTHER, ORG, OTHER, P1, P2, SUP, TILE, WH, World, code, today,
 )
 
 
@@ -334,3 +334,42 @@ def test_a_day_close_repeated_after_a_failure_adds_nothing_twice(w, monkeypatch)
     monkeypatch.setattr(trips, "save_trip", real)
     _ok(w.post("drv", "/deliveries/day-close"))               # another tap, another key
     assert _day_hours(w) == {P1: 3, P2: 1}
+
+
+# ═══════════════ BOT2-09 — the driver dispatches only with his trip (Р186)
+def _raw_dispatch(w, who, **extra):
+    return w.post(who, "/warehouse/canonical/movements", dict({
+        "action": "dispatch_warehouse_to_project", "item_id": GLUE, "unit": "чувал",
+        "quantity": "5", "idempotency_key": "raw-%s" % who, "project_id": P1,
+        "source": {"location_type": "central_warehouse", "location_id": WH}}, **extra))
+
+
+def test_naming_a_request_or_a_trip_does_not_open_the_raw_route(w):
+    req = w.approved()
+    tid = _ok(w.take(req))["trip"]["id"]
+    r = _raw_dispatch(w, "drv", request_id=req["id"], delivery_id=tid)
+    assert r.status_code == 403
+    assert r.json()["detail"]["context"]["reason_code"] == "R186_DRIVER_ONLY_WITH_TRIP"
+    assert w.movements("dispatch_warehouse_to_project") == []
+    _ok(w.load_all(tid))
+    _ok(w.depart(tid))                                        # with the trip he may
+    assert len(w.movements("dispatch_warehouse_to_project")) == 1
+    _ok(_raw_dispatch(w, "whk"))                              # the storekeeper is untouched
+
+
+def test_under_enforce_only_a_person_who_is_just_a_driver_is_refused(w):
+    import asyncio
+    from types import SimpleNamespace
+    from app.services.warehouse_movements import CanonicalAction, PermissionDeniedError
+    from app.services.warehouse_movements.legacy_gate import refuse_trip_only_role
+
+    def check(*roles):
+        async def load(_user, _tenant):
+            return [{"role_id": r, "status": "active"} for r in roles]
+        ctx = SimpleNamespace(mode="enforce", user_id="u", tenant_id=ORG, user={})
+        return asyncio.run(refuse_trip_only_role(
+            ctx, CanonicalAction.DISPATCH_WAREHOUSE_TO_PROJECT, load_assignments=load))
+    with pytest.raises(PermissionDeniedError):
+        check("driver")
+    check("driver", "warehouse")
+    check("warehouse")
