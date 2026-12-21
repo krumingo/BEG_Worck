@@ -149,4 +149,12 @@ describe("FLOW-007 changes", () => {
     fireEvent.click(screen.getByTestId("change-authorize-d1"));
     expect(onPatch).toHaveBeenCalledWith(data.items[0], { decision: "authorized" });
   });
+
+  // BOT4-32: the accepted additional offer is the written approval, so only the ✓ is offered
+  test("a change approved by the client can be authorised but not rejected", () => {
+    const row = { ...data.items[1], id: "d3", change_status: "approved" };
+    render(<ChangesTable data={{ ...data, items: [row] }} t={t} mayEdit onPatch={jest.fn()} />);
+    expect(screen.getByTestId("change-authorize-d3")).toBeInTheDocument();
+    expect(screen.queryByTestId("change-reject-d3")).not.toBeInTheDocument();
+  });
 });
