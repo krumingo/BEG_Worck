@@ -38,3 +38,19 @@ def test_02_a_plain_draft_is_deleted_a_decided_change_is_not(monkeypatch):
         assert r.status_code == 409 and code_of(r) == "CHANGE_HAS_HISTORY"
         assert await op.extra_work_drafts.count_documents({"id": d["id"]}) == 1
     run(monkeypatch, sc)
+
+
+# ───────────────────────────────────────────────────────── BOT4-30
+def test_03_the_manager_of_another_project_writes_no_change_anywhere(monkeypatch):
+    async def sc(c, op):
+        d = ok(await extra(c, "site-a"), 201)                 # на своя обект — да
+        ok(await c.put("/api/extra-works/%s" % d["id"], headers=hdr("site-a"), json={"qty": 3}))
+        await op.project_team.update_many({"user_id": "site-a"}, {"$set": {"active": False}})
+        h = hdr("site-a")
+        refused(await c.put("/api/extra-works/%s" % d["id"], headers=h, json={"qty": 9}), 403)
+        refused(await c.delete("/api/extra-works/%s" % d["id"], headers=h), 403)
+        refused(await c.post("/api/extra-works/%s/apply-ai" % d["id"], headers=h), 403)
+        refused(await c.post("/api/extra-works/batch-save", headers=h, json={
+            "project_id": PRJ, "lines": [{"title": "Нова", "qty": 1}]}), 403)
+        assert (await op.extra_work_drafts.find_one({"id": d["id"]}))["qty"] == 3
+    run(monkeypatch, sc)

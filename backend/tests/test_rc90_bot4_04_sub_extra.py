@@ -224,7 +224,6 @@ def test_22_field_roles_cannot_edit_or_delete_a_change(monkeypatch, role):
     run(monkeypatch, sc)
 
 
-@pytest.mark.xfail(strict=True, reason="BOT4-30")
 def test_23_manager_of_another_object_cannot_add_or_change(monkeypatch):
     async def sc(c, op):
         await op.project_team.update_many({"user_id": "site-a"}, {"$set": {"active": False}})

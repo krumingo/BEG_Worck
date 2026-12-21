@@ -11,7 +11,7 @@ import uuid
 from app.db import db
 from app.tenancy.data_access import TenantData
 from app.tenancy.settings_identity import WORKER_RATES, settings_id
-from app.deps.auth import get_current_user
+from app.deps.auth import can_manage_project, get_current_user
 from app.permissions.money_write import (require_finance_read, require_money_write,
                                          strip_money_for_non_finance)
 from app.deps.modules import require_m2
@@ -183,12 +183,20 @@ def _require_extra_write(user: dict) -> None:
         raise HTTPException(status_code=403, detail="Insufficient permissions")
 
 
+async def _require_own_project(user: dict, project_id: str) -> None:
+    """BOT4-30 (FLOW-002): a SiteManager writes changes only on the projects they manage;
+    the company roles (Owner/Admin/Accountant) are checked by their own role list."""
+    if user.get("role") == "SiteManager" and not await can_manage_project(user, project_id):
+        raise HTTPException(status_code=403, detail="Access denied")
+
+
 @router.post("/extra-works", status_code=201)
 async def create_extra_work(data: ExtraWorkCreate, user: dict = Depends(require_m2)):
     tenant = _tenant(user)
     if user["role"] not in ["Admin", "Owner", "SiteManager"]:
         raise HTTPException(status_code=403, detail="Insufficient permissions")
     
+    await _require_own_project(user, data.project_id)
     from app.services.project_guards import check_project_writable
     await check_project_writable(data.project_id, user["org_id"], "допълнителни работи")
 
@@ -274,6 +282,7 @@ async def update_extra_work(draft_id: str, data: ExtraWorkUpdate, user: dict = D
     draft = await tenant.extra_work_drafts.find_one({"id": draft_id, "org_id": user["org_id"]})
     if not draft:
         raise HTTPException(status_code=404, detail="Draft not found")
+    await _require_own_project(user, draft["project_id"])
     if draft["status"] not in ["draft"]:
         raise HTTPException(status_code=400, detail="Can only edit draft items")
     
@@ -290,6 +299,7 @@ async def delete_extra_work(draft_id: str, user: dict = Depends(require_m2)):
     draft = await tenant.extra_work_drafts.find_one({"id": draft_id, "org_id": user["org_id"]})
     if not draft:
         raise HTTPException(status_code=404, detail="Draft not found")
+    await _require_own_project(user, draft["project_id"])
     if draft["status"] not in ["draft"]:
         raise HTTPException(status_code=400, detail="Can only delete draft items")
     if draft.get("change_decision") or draft.get("payer_history"):
@@ -442,6 +452,7 @@ async def apply_ai_to_draft(draft_id: str, city: Optional[str] = None, user: dic
     draft = await tenant.extra_work_drafts.find_one({"id": draft_id, "org_id": user["org_id"]})
     if not draft:
         raise HTTPException(status_code=404, detail="Draft not found")
+    await _require_own_project(user, draft["project_id"])
     
     proposal = await hybrid_ai_proposal(draft["title"], draft["unit"], draft["qty"], city, user["org_id"])
     
@@ -629,6 +640,7 @@ async def batch_save_drafts(data: dict, user: dict = Depends(require_m2)):
     project = await tenant.projects.find_one({"id": project_id, "org_id": user["org_id"]})
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
+    await _require_own_project(user, project_id)
     
     lines = data.get("lines", [])
     if not lines:
@@ -994,6 +1006,7 @@ async def update_project_change(draft_id: str, body: dict, user: dict = Depends(
     draft = await tenant.extra_work_drafts.find_one({"id": draft_id}, {"_id": 0})
     if not draft:
         raise HTTPException(status_code=404, detail="Draft not found")
+    await _require_own_project(user, draft["project_id"])
     reason = lifecycle.require_reason(body.get("reason"))
     now = datetime.now(timezone.utc).isoformat()
     upd: dict = {"updated_at": now}
