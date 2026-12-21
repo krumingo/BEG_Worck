@@ -22,16 +22,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
+import PartyDeleteDialog from "@/components/PartyDeleteDialog"; // RC90 WP-15
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -166,17 +157,6 @@ export default function CounterpartiesPage() {
     navigate(`/data/turnover?type=${type}&counterparty_id=${row.id}`);
   };
 
-  const confirmDelete = async () => {
-    try {
-      await API.delete(`/counterparties/${editingItem.id}`);
-      toast.success(t("data.deleteSuccess"));
-      setDeleteOpen(false);
-      setRefreshKey((k) => k + 1);
-    } catch (err) {
-      toast.error(apiErrorText(err, t("common.error")));
-    }
-  };
-
   const handleSave = async (data) => {
     try {
       if (editingItem) {
@@ -280,22 +260,15 @@ export default function CounterpartiesPage() {
       />
 
       {/* Delete Confirm */}
-      <AlertDialog open={deleteOpen} onOpenChange={setDeleteOpen}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t("data.confirmDelete")}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {t("data.deleteCounterpartyConfirm", { name: editingItem?.name })}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
-            <AlertDialogAction onClick={confirmDelete} className="bg-destructive text-destructive-foreground">
-              {t("common.delete")}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <PartyDeleteDialog
+        open={deleteOpen}
+        onOpenChange={setDeleteOpen}
+        url={`/counterparties/${editingItem?.id}`}
+        title={t("data.confirmDelete")}
+        description={t("data.deleteCounterpartyConfirm", { name: editingItem?.name })}
+        deletedText={t("data.deleteSuccess")}
+        onDone={() => setRefreshKey((k) => k + 1)}
+      />
     </div>
   );
 }

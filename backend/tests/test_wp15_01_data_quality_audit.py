@@ -103,7 +103,7 @@ def headers(uid, key=None):
     return h
 
 
-ROUTERS = ("dq", "audit_view", "counterparties", "clients", "sales")
+ROUTERS = ("dq", "audit_view", "counterparties", "clients", "sales", "projects")
 
 
 def run(monkeypatch, backend, scenario):
@@ -258,6 +258,71 @@ def test_same_eik_review_merge_history_keeps_both_and_is_reversed(monkeypatch, b
     run(monkeypatch, backend, scenario)
 
 
+def _doc(cid, kind):
+    """One document of every kind that makes a merge the Owner's decision."""
+    o, sup = {"id": "d1", "org_id": ORG}, {"location_type": "supplier", "location_id": cid}
+    return {
+        "invoice by id": [("invoices", {**o, "supplier_counterparty_id": cid})],
+        "invoice by ЕИК": [("invoices", {**o, "counterparty_eik": "BG" + EIK})],
+        "batch": [("warehouse_batches", {**o, "supplier_id": cid})],
+        "receipt into stock": [("warehouse_transactions", {**o, "source": sup})],
+        "return to the supplier": [("warehouse_transactions", {**o, "destination": sup})],
+        "request": [("material_requests", {**o, "source": {"type": "supplier", "supplier_id": cid}})],
+        "scanned receipt": [("ocr_invoice_intake", {**o, "supplier_id": cid})],
+        "scanned receipt by ЕИК": [("ocr_invoice_intake", {**o, "supplier_eik": EIK})],
+        "supplier invoice": [("supplier_invoices", {**o, "supplier_id": cid})],
+        "supplier invoice by name": [("supplier_invoices", {**o, "supplier_name": "двоен запис"})],
+        "invoice by name": [("invoices", {**o, "counterparty_name": "ДВОЕН  запис"})],
+        "payment by name": [("finance_payments", {**o, "counterparty_name": " двоен  ЗАПИС "})],
+        "payment of its invoice": [
+            ("invoices", {**o, "supplier_counterparty_id": cid}),
+            ("finance_payments", {**o, "counterparty_name": "друг текст"}),
+            ("payment_allocations", {**o, "payment_id": "d1", "invoice_id": "d1"})],
+        "contract as subcontractor": [
+            ("subcontractors", {**o, "eik": EIK}),
+            ("subcontractor_packages", {**o, "subcontractor_id": "d1"})],
+        "act as subcontractor": [
+            ("subcontractors", {**o, "eik": EIK}),
+            ("subcontractor_acts", {**o, "subcontractor_id": "d1"})],
+        "payment as subcontractor": [
+            ("subcontractors", {**o, "eik": EIK}),
+            ("subcontractor_payments", {**o, "subcontractor_id": "d1"})],
+        "contract as client": [("projects", {**o, "name": "О", "owner_id": "cl-9"})],
+    }[kind]
+
+
+DOC_KINDS = [
+    "invoice by id", "invoice by ЕИК", "invoice by name", "supplier invoice",
+    "supplier invoice by name", "batch", "receipt into stock", "return to the supplier",
+    "request", "scanned receipt", "scanned receipt by ЕИК", "payment by name",
+    "payment of its invoice", "contract as subcontractor", "act as subcontractor",
+    "payment as subcontractor", "contract as client"]
+
+
+@pytest.mark.parametrize("kind", DOC_KINDS)
+def test_every_kind_of_document_makes_the_merge_the_owners(monkeypatch, backend, kind):
+    """FLOW-032 „Права“: payments, contracts and stock movements weigh as much as an invoice."""
+    async def scenario(c, op):
+        await op.counterparties.insert_many([
+            cp("cp-t", "Остава"), cp("cp-s", "Двоен запис", EIK, client_id="cl-9"), cp("cp-f", "Свободен")])
+        # the documents of another record and of another firm do not count
+        await op.finance_payments.insert_one({"id": "x", "org_id": ORG_B, "counterparty_name": "Двоен запис"})
+        await op.warehouse_transactions.insert_many([
+            {"id": "x", "org_id": ORG, "source": {"location_type": "warehouse", "location_id": "cp-s"}},
+            {"id": "y", "org_id": ORG_B, "source": {"location_type": "supplier", "location_id": "cp-s"}}])
+        assert not (await _preview(c, "cp-s", "cp-t"))["owner_only"]
+        for coll, doc in _doc("cp-s", kind):
+            await op[coll].insert_one(doc)
+        pv = await _preview(c, "cp-s", "cp-t")
+        assert pv["owner_only"] and pv["references"]["source"], kind
+        if kind in ("payment by name", "payment of its invoice"):
+            assert pv["references"]["source"]["finance_payments"] == 1
+        refused(await _merge(c, "cp-s", "cp-t", who="admin"), 403, "MERGE_OWNER_ONLY")
+        ok(await _merge(c, "cp-f", "cp-t", who="admin"))              # no documents → the Admin merges
+        ok(await _merge(c, "cp-s", "cp-t"))
+    run(monkeypatch, backend, scenario)
+
+
 def test_merge_replay_isolation_and_different_eik(monkeypatch, backend):
     async def scenario(c, op):
         await op.counterparties.insert_many([
@@ -359,9 +424,9 @@ def test_dq_rules_and_ignore_needs_a_reason(monkeypatch, backend):
                 403, "DQ_OFFICE_ONLY")
         assert await op.dq_issues.count_documents({}) == 1
 
-        ok(await c.post(url + "ignore", json={"reason": "платен по договорка"}, headers=headers("acc", "k1")))
+        ok(await c.post(url + "ignore", json={"reason": "платен по договорка"}, headers=headers("admin", "k1")))
         now = {i["id"]: i for i in (await _issues(c))["issues"]}[iid]
-        assert now["status"] == "ignored" and now["ignored"]["by"] == "acc"
+        assert now["status"] == "ignored" and now["ignored"]["by"] == "admin"
         assert now["ignored"]["reason"] == "платен по договорка" and now["ignored"]["permanent"]
         ev = await last_event(op, "dq.issue.ignored")
         assert ev["reason"] == "платен по договорка" and ev["entity_id"] == iid
@@ -372,11 +437,57 @@ def test_dq_rules_and_ignore_needs_a_reason(monkeypatch, backend):
     run(monkeypatch, backend, scenario)
 
 
+async def _no_dq(c):
+    """Who is refused by GET /dq/issues."""
+    out = set()
+    for uid in STAFF:
+        r = await c.get("/api/dq/issues", headers=headers(uid))
+        if r.status_code == 403:
+            assert r.json()["detail"]["error_code"] == "DQ_NOT_ASSIGNED"
+            out.add(uid)
+        else:
+            ok(r)
+    return out
+
+
+def test_dq_only_owner_and_admin_manage_and_the_accountant_sees_the_invoice_problems(monkeypatch, backend):
+    """FLOW-033 §4 „отговорник“: an invoice without allocation names the accountant's role as
+    responsible; the rest of the center is Owner / Admin."""
+    async def scenario(c, op):
+        await _downtime_line(op)
+        await op.dq_issues.insert_one({
+            "id": "dq-invoice-allocation-i1", "org_id": ORG, "type": "INVOICE_WITHOUT_ALLOCATION",
+            "status": "open", "owner_role": "accountant", "entity_type": "invoice", "entity_id": "i1",
+            "invoice_no": "7", "opened_at": "2026-12-10T08:00:00+00:00", "deadline_days": 3,
+            "pending_lines": ["l1"]})
+        for who in ("owner", "admin"):
+            r = await _issues(c, who)
+            assert len(r["issues"]) == 2 and r["can_manage"]
+        acc = await _issues(c, "acc")
+        assert [i["id"] for i in acc["issues"]] == ["dq-invoice-allocation-i1"] and not acc["can_manage"]
+        assert await _no_dq(c) == {"sm", "tech", "worker", "driver"}
+        url = "/api/dq/issues/dq-invoice-allocation-i1/"
+        for path, body in (("assign", {"assigned_to": "tech"}), ("ignore", {"reason": "x"}),
+                           ("reopen", {"reason": "x"})):
+            refused(await c.post(url + path, json=body, headers=headers("acc", "a-" + path)),
+                    403, "DQ_OFFICE_ONLY")
+        refused(await c.get("/api/dq/assignees", headers=headers("acc")), 403, "DQ_OFFICE_ONLY")
+        # a named person takes it over from the role
+        ok(await c.post(url + "assign", json={"assigned_to": "tech"}, headers=headers("admin", "a-1")))
+        assert [i["id"] for i in (await _issues(c, "tech"))["issues"]] == ["dq-invoice-allocation-i1"]
+        assert (await _issues(c, "acc"))["issues"] == []
+        refused(await c.post(url + "resolve", json={}, headers=headers("acc", "a-2")),
+                404, "DQ_ISSUE_NOT_FOUND")
+    run(monkeypatch, backend, scenario)
+
+
 def test_dq_assign_resolve_and_the_assigned_person(monkeypatch, backend):
     async def scenario(c, op):
         await _downtime_line(op)
         url = "/api/dq/issues/dq-downtime-ln-1/"
-        assert (await _issues(c, "tech"))["issues"] == []
+        assert await _no_dq(c) == {"sm", "tech", "worker", "driver"}     # nobody has one yet
+        # the accountant is responsible for the invoices without allocation: an empty page today
+        assert (await _issues(c, "acc"))["issues"] == []
         refused(await c.post(url + "assign", json={"assigned_to": "b-owner"},
                              headers=headers("owner", "k0")), 422, "ASSIGNEE_INVALID")
         ok(await c.post(url + "assign", json={"assigned_to": "tech", "due_at": "2099-01-31"},
@@ -385,7 +496,8 @@ def test_dq_assign_resolve_and_the_assigned_person(monkeypatch, backend):
         assert [i["status"] for i in mine["issues"]] == ["in_progress"] and not mine["can_manage"]
         assert mine["issues"][0]["due_at"] == "2099-01-31" and not mine["issues"][0]["overdue"]
         assert await op.notifications.count_documents({"user_id": "tech", "type": "dq_issue_assigned"}) == 1
-        assert (await _issues(c, "sm"))["issues"] == []
+        assert await _no_dq(c) == {"sm", "worker", "driver"}
+        assert len((await _issues(c, "admin"))["issues"]) == 1
 
         # „Решено“ is refused while the record still has the problem
         refused(await c.post(url + "resolve", json={}, headers=headers("tech", "k2")),
@@ -404,6 +516,9 @@ def test_dq_assign_resolve_and_the_assigned_person(monkeypatch, backend):
         ok(await c.post(url + "resolve", json={"note": "отбелязан"}, headers=headers("tech", "k3")))
         refused(await c.post(url + "resolve", json={}, headers=headers("tech", "k4")),
                 409, "DQ_ALREADY_RESOLVED")
+        # „Решено“: the person keeps their (now empty) page and their closed problem
+        assert (await _issues(c, "tech"))["issues"] == []
+        assert len((await _issues(c, "tech", include_closed=True))["issues"]) == 1
         closed = (await _issues(c, include_closed=True))["issues"]
         assert [(i["status"], i["confirmed"]) for i in closed] == [("resolved", True)]
 
@@ -628,6 +743,29 @@ def test_client_profile_and_sales_overview(monkeypatch, backend):
 
 
 # ═══════════════════════════════════════════════════════ 5. field proposal (BOT5-11)
+def test_the_register_of_the_clients_is_closed_to_the_field(monkeypatch, backend):
+    """BOT4-13 (Р184, FLOW-010 §3.2): the owner of the object and his phone."""
+    async def scenario(c, op):
+        await op.users.insert_many([
+            {"id": u, "org_id": ORG, "role": r, "is_active": True, "email": u + "@wp15.example"}
+            for u, r in (("viewer", "Viewer"), ("ware", "Warehousekeeper"))])
+        monkeypatch.setitem(STAFF, "viewer", "Viewer")
+        monkeypatch.setitem(STAFF, "ware", "Warehousekeeper")
+        await op.clients.update_one({"id": "cl-1"}, {"$set": {
+            "phone": FAKE_PHONE, "phone_normalized": FAKE_PHONE, "is_active": True}})
+        await op.companies.update_one({"id": "co-1"}, {"$set": {"phone": FAKE_PHONE}})
+        paths = ("/projects/%s/client-info" % P2, "/clients/search/unified", "/clients", "/clients/cl-1",
+                 "/clients/by-phone/" + FAKE_PHONE, "/clients/cl-1/summary", "/clients/cl-1/projects")
+        for path in paths:
+            for who in ("worker", "driver", "viewer", "ware"):
+                r = await c.get("/api" + path, headers=headers(who))
+                assert r.status_code == 403 and FAKE_PHONE not in r.text, (who, path, r.text)
+            for who in ("owner", "admin", "acc", "sm", "tech"):
+                ok(await c.get("/api" + path, headers=headers(who)))
+        assert ok(await c.get("/api" + paths[0], headers=headers("tech")))["client"]["phone"] == FAKE_PHONE
+    run(monkeypatch, backend, scenario)
+
+
 def test_field_channel_is_a_proposal_only():
     from app.master_data import pending
     from app.master_data.models import MasterDataInvalid

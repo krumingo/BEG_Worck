@@ -49,13 +49,13 @@ class ReopenBody(_Body):
 
 @router.get("/dq/issues")
 async def list_issues(include_closed: bool = False, user: dict = Depends(get_current_user)):
-    """The office: every problem. Anyone else: only what is assigned to them."""
+    """Owner and Admin: every problem. Anyone else: only what is assigned to them, else 403."""
     return await dq.listing(_tenant(user), user, include_closed=include_closed)
 
 
 @router.get("/dq/assignees")
 async def list_assignees(user: dict = Depends(get_current_user)):
-    """Active users of the firm for „Възложи“ — name and role only, for the office."""
+    """Active users of the firm for „Възложи“ — name and role only, for Owner / Admin."""
     dq.require_office(user)
     rows = await _tenant(user).users.find(
         {"is_active": {"$ne": False}},

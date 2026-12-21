@@ -15,6 +15,7 @@ from app.deps.modules import require_m5
 from app.utils.audit import log_audit
 from app.master_data.legacy_adapter import guarded_identity_delete
 from app.master_data import counterparty_merge as cpm   # RC90 WP-15 (FLOW-032 merge)
+from app.master_data import party_delete   # RC90 WP-15 (fix-15b)
 from app.services.project_lifecycle import require_key
 from ..models.finance import CounterpartyCreate, CounterpartyUpdate
 
@@ -317,7 +318,8 @@ async def update_counterparty(counterparty_id: str, data: CounterpartyUpdate, us
 @router.delete("/counterparties/{counterparty_id}")
 async def delete_counterparty(counterparty_id: str, request: Request,
                               user: dict = Depends(require_m5)):
-    """Delete counterparty (soft delete)"""
+    """Delete a counterparty WITHOUT history; with any → 409 and it is archived instead
+    (``PUT`` with ``active: false``) — RC90 WP-15, FLOW-032."""
     if not finance_permission(user):
         raise HTTPException(status_code=403, detail="Insufficient permissions")
     
@@ -331,22 +333,12 @@ async def delete_counterparty(counterparty_id: str, request: Request,
             "error_code": "COUNTERPARTY_HAS_MERGED",
             "message": "В този контрагент са слети други записи — не се изтрива"})
     
-    # Check if has invoices
-    invoice_count = await _tenant(user).invoices.count({"supplier_counterparty_id": counterparty_id})
-    if invoice_count > 0:
-        # Soft delete only
-        await _tenant(user).counterparties.update_one(
-            {"id": counterparty_id, "org_id": user["org_id"]},
-            {"$set": {"active": False, "updated_at": datetime.now(timezone.utc).isoformat()}}
-        )
-        return {"ok": True, "soft_deleted": True, "reason": "Has linked invoices"}
-    
+    used = await party_delete.require_no_history(_tenant(user), "counterparties", counterparty)
     done = await guarded_identity_delete(user, request, db, collection="counterparties",
-                                         legacy_id=counterparty_id)
+                                         legacy_id=counterparty_id, extra_usage=used)
     if done is not None:
         return done
-    await _tenant(user).counterparties.delete_one({"id": counterparty_id, "org_id": user["org_id"]})
-    return {"ok": True}
+    return await party_delete.delete_unused(db, _tenant(user), user, "counterparties", counterparty_id)
 
 
 @router.get("/counterparties/enums/types")

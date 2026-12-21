@@ -160,6 +160,7 @@ UI_GUARDED = [
     ("Technician", "/material-matching", ("/material-matching/office-inbox",)),    # OFFICE_ROLES
     ("Accountant", "/", ("/attendance/unclear-status", "/reminders/")),            # DashboardPage: isManager
     ("Accountant", "/users", ("/users/",)),                         # UsersPage: isAdmin
+    ("Accountant", "/data-quality", ("/dq/assignees",)),            # DataQualityPage: canManage (WP-15)
 ]
 
 
