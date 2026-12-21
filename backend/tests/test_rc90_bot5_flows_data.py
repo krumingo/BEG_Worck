@@ -77,43 +77,52 @@ def test_032d_the_office_reads_the_review_queue(world, role):
     assert world.get(role, "/api/master-data/pending").status_code == 200
 
 
-@pytest.mark.xfail(strict=True, reason="BOT5-12 липсва")
-def test_032e_the_merge_screen_exists():
-    """WP-15: таб «Дубликати и сливане» (the API exists, the screen does not)."""
+def test_032e_the_merge_screen_of_the_counterparties_exists():
+    """WP-15: «Дубликати» in «Контрагенти» — preview, reason, merge, history of both records."""
+    page = (SRC / "pages" / "CounterpartiesPage.js").read_text(encoding="utf-8")
+    dialog = (SRC / "components" / "CounterpartyMergeDialog.js").read_text(encoding="utf-8")
+    assert "CounterpartyMergeDialog" in page
+    assert "/counterparties/merge-preview" in dialog and "/counterparties/merge" in dialog
+    assert "merge-history" in page + dialog
+
+
+@pytest.mark.xfail(strict=True, reason="BOT5-12 (md_*): чака Approval W0-07 — сървърът отказва всяко сливане")
+def test_032f_the_merge_screen_of_the_canonical_records_exists():
+    """The canonical ``md_*`` merge cannot execute before the Approval runtime
+    (``app/master_data/merge.py``); a screen for it now would only show a refusal."""
     pages = (SRC / "pages" / "MasterDataReviewPage.js").read_text(encoding="utf-8")
     assert re.search(r"merge/preview|master-data/merge", all_frontend_text()), "no screen calls /master-data/merge"
     assert re.search(r"Дубликати|Duplicates", pages)
 
 
 # ═══════════════════════════════════════════════ FLOW-033 Център за качество на данните
-@pytest.mark.xfail(strict=True, reason="BOT5-13 липсва")
 def test_033_the_data_quality_screen_and_route_exist():
     assert 'path="/data-quality"' in app_js(), "no /data-quality route"
     assert (SRC / "pages" / "DataQualityPage.js").exists()
 
 
-@pytest.mark.xfail(strict=True, reason="BOT5-14 липсва")
 def test_033b_the_data_quality_api_exists():
     assert any("data-quality" in p or "/dq" in p for p in app_paths()), "no read route for dq_issues"
 
 
 # ═══════════════════════════════════════════════ FLOW-036 Хронология на обекта
-@pytest.mark.xfail(strict=True, reason="BOT5-15 липсва")
 def test_036_the_project_timeline_exists():
+    """The tab is called «История» (WP-15); its label is in i18n/parts/wp-15."""
     assert (SRC / "components" / "ProjectTimeline.js").exists(), "no ProjectTimeline component"
-    assert re.search(r"Хронология", (SRC / "pages" / "ProjectDetailPage.js").read_text(encoding="utf-8")), \
-        "ProjectDetailPage has no «Хронология» tab"
+    page = (SRC / "pages" / "ProjectDetailPage.js").read_text(encoding="utf-8")
+    assert "<ProjectTimeline" in page and 'data-testid="tab-history"' in page, "no «История» tab"
 
 
-@pytest.mark.xfail(strict=True, reason="BOT5-15 липсва")
 def test_036b_a_field_role_does_not_read_the_project_timeline(world):
     """Whatever the timeline route is called, a field role gets no company money history."""
     cands = [p for p in app_paths() if "timeline" in p or "chronolog" in p]
     assert cands, "no timeline route"
+    for role in ("Worker", "Driver", "Viewer", "Warehousekeeper"):
+        assert world.get(role, "/api/projects/prj-a/timeline").status_code == 403, role
+    assert world.get("Owner", "/api/projects/prj-a/timeline").status_code == 200
 
 
 # ═══════════════════════════════════════════════ FLOW-040 Одит
-@pytest.mark.xfail(strict=True, reason="BOT5-16 липсва")
 def test_040_the_audit_events_read_route_exists():
     assert "/api/audit/events" in app_paths(), "no GET /audit/events"
 

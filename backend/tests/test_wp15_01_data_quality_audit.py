@@ -460,7 +460,7 @@ def test_dq_only_owner_and_admin_manage_and_the_accountant_sees_the_invoice_prob
         # a named person takes it over from the role
         ok(await c.post(url + "assign", json={"assigned_to": "tech"}, headers=headers("admin", "a-1")))
         assert [i["id"] for i in (await _issues(c, "tech"))["issues"]] == ["dq-invoice-allocation-i1"]
-        assert await _no_dq(c) == {"acc", "sm", "worker", "driver"}
+        assert (await _issues(c, "acc"))["issues"] == []
         refused(await c.post(url + "resolve", json={}, headers=headers("acc", "a-2")),
                 404, "DQ_ISSUE_NOT_FOUND")
     run(monkeypatch, backend, scenario)
@@ -470,7 +470,9 @@ def test_dq_assign_resolve_and_the_assigned_person(monkeypatch, backend):
     async def scenario(c, op):
         await _downtime_line(op)
         url = "/api/dq/issues/dq-downtime-ln-1/"
-        assert await _no_dq(c) == {"acc", "sm", "tech", "worker", "driver"}     # nobody has one yet
+        assert await _no_dq(c) == {"sm", "tech", "worker", "driver"}     # nobody has one yet
+        # the accountant is responsible for the invoices without allocation: an empty page today
+        assert (await _issues(c, "acc"))["issues"] == []
         refused(await c.post(url + "assign", json={"assigned_to": "b-owner"},
                              headers=headers("owner", "k0")), 422, "ASSIGNEE_INVALID")
         ok(await c.post(url + "assign", json={"assigned_to": "tech", "due_at": "2099-01-31"},
@@ -479,7 +481,7 @@ def test_dq_assign_resolve_and_the_assigned_person(monkeypatch, backend):
         assert [i["status"] for i in mine["issues"]] == ["in_progress"] and not mine["can_manage"]
         assert mine["issues"][0]["due_at"] == "2099-01-31" and not mine["issues"][0]["overdue"]
         assert await op.notifications.count_documents({"user_id": "tech", "type": "dq_issue_assigned"}) == 1
-        assert await _no_dq(c) == {"acc", "sm", "worker", "driver"}
+        assert await _no_dq(c) == {"sm", "worker", "driver"}
         assert len((await _issues(c, "admin"))["issues"]) == 1
 
         # „Решено“ is refused while the record still has the problem

@@ -88,6 +88,7 @@ TASKS = [
     # === RC90 WP-14 END ===
 
     # === RC90 WP-15 BEGIN ===
+    r"^test_rc90_bot5_",                                    # BOT-5 (no _NN_ id)
     # === RC90 WP-15 END ===
 
     # === RC90 WP-16 BEGIN ===

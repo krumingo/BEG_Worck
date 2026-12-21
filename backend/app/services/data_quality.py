@@ -85,6 +85,13 @@ def is_office(user: Dict[str, Any]) -> bool:
     return user.get("role") in OFFICE_ROLES
 
 
+def _is_responsible_role(user: Dict[str, Any]) -> bool:
+    """A role that a rule names as responsible for its problems (the accountant, for every
+    invoice without allocation) has its page also on a day without problems."""
+    from app.services.invoice_allocation import DQ_OWNER_ROLE
+    return str(user.get("role") or "").casefold() == DQ_OWNER_ROLE
+
+
 def is_mine(issue: Dict[str, Any], user: Dict[str, Any]) -> bool:
     """Assigned to this person, or — until a person is named — to their role: the source of
     the problem may name a responsible role (``owner_role``, e.g. „accountant“ for an invoice
@@ -285,7 +292,7 @@ async def _names(tenant: TenantData, issues: List[Dict[str, Any]]) -> None:
 async def listing(tenant: TenantData, user: Dict[str, Any], *,
                   include_closed: bool = False) -> Dict[str, Any]:
     """The Data Quality Center of the caller: Owner and Admin — everything; anyone else —
-    only the problems that are theirs; a person who never had one → 403."""
+    only the problems that are theirs; a person who has none → 403."""
     live = await live_issues(tenant)
     stored = {d["id"]: d for d in await tenant.dq_issues.find({}, {"_id": 0}).to_list(None)}
     now = datetime.now(timezone.utc)
@@ -294,7 +301,8 @@ async def listing(tenant: TenantData, user: Dict[str, Any], *,
         items += [_closed_view(d) for iid, d in stored.items() if iid not in live]
     if not is_office(user):
         items = [i for i in items if is_mine(i, user)]
-        if not items and not any(is_mine(d, user) for d in stored.values()):
+        if not (items or _is_responsible_role(user)
+                or any(is_mine(d, user) for d in stored.values())):
             raise refuse(403, "DQ_NOT_ASSIGNED", "Нямате възложени проблеми с данни")
     await _names(tenant, items)
     rank = {SEVERITY_CRITICAL: 0, SEVERITY_PROBLEM: 1, SEVERITY_WARNING: 2}
