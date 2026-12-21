@@ -56,8 +56,15 @@ def routes() -> Dict[str, dict]:
 
 @lru_cache(maxsize=1)
 def imports() -> Dict[str, str]:
+    """local name -> file, for ``import D from``, ``import { A, B as C } from`` and ``import D, { A } from``."""
     app = read("App.js")
-    return {m.group(1): m.group(2) for m in re.finditer(r'import (\w+) from "@/([^"]+)"', app)}
+    out: Dict[str, str] = {}
+    for m in re.finditer(r'^import\s+(?:(\w+)\s*,?\s*)?(?:\{([^}]*)\}\s*)?from\s+"@/([^"]+)"', app, re.M):
+        default, named, rel = m.groups()
+        names = [default] if default else []
+        names += [n.split(" as ")[-1].strip() for n in (named or "").split(",") if n.strip()]
+        out.update({n: rel for n in names})
+    return out
 
 
 def _roles_of_guard(name: str, role: str) -> Optional[bool]:

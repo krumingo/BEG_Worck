@@ -127,10 +127,20 @@ async def seed_bot4(op, sysdb):
 
 ROUTERS = ("projects", "revenue_expense", "subcontractors", "extra_works", "offers", "clients",
            "counterparties", "technician", "project_schedule", "attendance", "receipts")
+#: imported inside route functions, so only while a scenario runs — same trap as the routes
+LAZY_SERVICES = ("attendance_void", "media.registry", "pnl_aggregator", "site_receipt_match")
 
 
 def run(monkeypatch, scenario, backend="mock", mode="off"):
+    import importlib
+
     import httpx
+
+    # Before any patch: a module imported while app.db.db is patched keeps the test database
+    # for good (monkeypatch cannot undo a name it never set) and breaks the next test file.
+    mods = [importlib.import_module("app.routes." + n) for n in ROUTERS]
+    for n in LAZY_SERVICES:
+        importlib.import_module("app.services." + n)
 
     async def go():
         async with _Dbs("real" if backend == "real" else "mongomock") as (op, sysdb):
@@ -138,8 +148,6 @@ def run(monkeypatch, scenario, backend="mock", mode="off"):
             await _seed(op, sysdb)
             await seed_bot4(op, sysdb)
             app = _app(monkeypatch, op, sysdb, mode)
-            import importlib
-            mods = [importlib.import_module("app.routes." + n) for n in ROUTERS]
             for name, mod in list(sys.modules.items()):
                 if name.startswith("app.") and getattr(mod, "db", None) not in (None, op):
                     monkeypatch.setattr(mod, "db", op)
