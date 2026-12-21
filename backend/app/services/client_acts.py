@@ -67,6 +67,7 @@ from app.audit.idempotency import IDEMPOTENCY_DUPLICATE, IDEMPOTENCY_STARTED, re
 from app.permissions.workflow import RecoverableWrite
 from app.services.auth_tx import TransactionsUnavailable, run_in_transaction
 from app.tenancy.data_access import TenantData
+from app.services.project_guards import refuse_if_closed
 
 TOTALS = "client_act_line_totals"
 COUNTER_TYPE = "client_act_number"
@@ -827,6 +828,7 @@ async def create_act(database, *, user: Dict[str, Any], project_id: str,
             return await act_view(tenant, done)
 
     async def body(session):
+        await refuse_if_closed(tenant, project_id, "актове", session)               # BOT4-09
         resolved = await resolve_offer_lines(tenant, project_id,
                                              [ln["offer_line_id"] for ln in raw_lines], session)
         check_against_offer(raw_lines, resolved)
@@ -976,6 +978,7 @@ async def confirm_act(database, *, user: Dict[str, Any], act_id: str, key: Keyed
             return await act_view(tenant, act, session=session)      # resumed, already done
         if act.get("status") != DRAFT:
             raise _err(400, "ACT_NOT_DRAFT", "Само чернова може да се потвърди")
+        await refuse_if_closed(tenant, act["project_id"], "приети актове", session)  # BOT4-09
         lines = act.get("lines") or []
         if not lines:
             raise _err(400, "ACT_NO_LINES", "Актът няма редове")

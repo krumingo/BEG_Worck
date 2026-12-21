@@ -275,7 +275,6 @@ def test_17_archived_object_refuses_attendance_and_extra_work(monkeypatch):
 
 
 @real
-@pytest.mark.xfail(strict=True, reason="BOT4-09")
 @pytest.mark.parametrize("status", ["Archived", "FinanciallyClosed"])
 def test_18_no_new_client_act_on_a_closed_object(monkeypatch, status):
     async def sc(c, op):
