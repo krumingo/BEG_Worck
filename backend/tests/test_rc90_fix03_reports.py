@@ -120,3 +120,37 @@ def test_03_old_format_day_counts_and_a_wrong_old_day_can_be_lowered(monkeypatch
         r = await c.put("/api/technician/draft/flat-1", headers=headers("tech"), json={"hours": 26})
         assert r.status_code == 200, r.text
     run(monkeypatch, backend, scenario)
+
+
+# ═══════════════════════════════════════════════ BOT1-04 — бъдещ ден
+def test_04_future_day_is_refused_for_the_office_too_and_leaves_no_presence(monkeypatch, backend):
+    async def scenario(c, op):
+        for r in (
+            await day_report(c, "owner", [e(P, 2)], date="2999-01-01", reason="план"),
+            await day_report(c, W0, [e(P, 2)], date="2999-01-01", late_request=True),
+            await c.post("/api/daily-reports", headers=headers("admin"), json={
+                "employee_id": W0, "report_date": "2999-01-01", "day_status": "WORKING", "notes": "план",
+                "day_entries": [{"project_id": P, "work_description": A, "hours_worked": 5}]}),
+            await c.post("/api/work-reports/draft", headers=headers(W0), json={
+                "project_id": P, "date": "2999-01-01"}),
+        ):
+            assert r.status_code == 400 and detail(r)["error_code"] == "LABOR_FUTURE_DATE", r.text
+        assert await lines(op) == []
+        assert await op.attendance_entries.count_documents({"date": "2999-01-01"}) == 0
+    run(monkeypatch, backend, scenario, auto_presence=True)
+
+
+def test_04_the_day_of_the_tenant_or_utc_is_today(monkeypatch, backend):
+    async def scenario(c, op):
+        from app.services import labor_report_service as labor
+
+        async def ranges(_actor):
+            return "2026-12-20", "2026-12-21"               # 01:00 in Sofia, 23:00 UTC the day before
+        monkeypatch.setattr(labor, "today_range", ranges)
+        tech = {"id": "tech", "role": "Technician"}
+        for day in ("2026-12-20", "2026-12-21"):
+            assert await labor.check_backdate(tech, day, None) is None
+        for day in ("2026-12-19", "2026-12-22"):
+            with pytest.raises(Exception):
+                await labor.check_backdate(tech, day, None)
+    run(monkeypatch, backend, scenario)

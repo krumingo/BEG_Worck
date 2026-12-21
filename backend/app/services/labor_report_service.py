@@ -76,6 +76,7 @@ EDITABLE = ("Draft", "Submitted", "REJECTED", "Rejected")
 ERR_EXISTS = "LABOR_LINE_EXISTS"
 ERR_FORBIDDEN = "LABOR_REPORT_FORBIDDEN"
 ERR_BACKDATE = "LABOR_BACKDATE_FORBIDDEN"
+ERR_FUTURE = "LABOR_FUTURE_DATE"
 ERR_SELF = "FOUR_EYES"
 SELF_APPROVAL_MSG = "Не можете да одобрите отчет, който сте създали или поправили — одобрява друг човек."
 
@@ -143,24 +144,37 @@ async def check_may_report(tenant: TenantData, actor: dict, worker_id: str, proj
 
 
 # ═══════════════════════════════════════════════════════════════════ backdate (FLOW-014)
-async def local_today(actor: dict) -> str:
-    """The earlier of the tenant's local day and the UTC day — a report for either is "today"."""
+async def today_range(actor: dict) -> tuple:
+    """The tenant's local day and the UTC day, (earlier, later) — a report for either is "today"."""
     from app.services.offline_sync import local_day, tenant_zone
     now = datetime.now(timezone.utc)
     try:
         local = local_day(now, await tenant_zone(actor))
     except Exception:                                          # noqa: BLE001 — no org row / tz
         local = now.strftime("%Y-%m-%d")
-    return min(local, now.strftime("%Y-%m-%d"))
+    utc = now.strftime("%Y-%m-%d")
+    return min(local, utc), max(local, utc)
+
+
+async def local_today(actor: dict) -> str:
+    return (await today_range(actor))[0]
 
 
 async def check_backdate(actor: dict, date: str, reason: Optional[str],
                          late_request: bool = False) -> Optional[str]:
-    """None — today (or later); ``"backdated"`` — a past date by an office role with a reason
+    """None — today; a future day → 400 for everybody (BOT1-04: a report is for work done);
+    ``"backdated"`` — a past date by an office role with a reason
     (В4); ``"late"`` — RC90 WP-03 (Р61(3)): a technician / worker asked explicitly
     (``late_request``) to send a past day as „Закъснял — чака офиса" — the line is NOT a report
     until the office confirms it. Anything else → 400 (the technician never backdates)."""
-    if not date or date >= await local_today(actor):
+    if not date:
+        return None
+    first, last = await today_range(actor)
+    if date > last:
+        raise HTTPException(status_code=400, detail={
+            "error_code": ERR_FUTURE, "message": "Отчет за бъдеща дата (%s) не се приема — отчита се свършена "
+                                                 "работа." % date})
+    if date >= first:
         return None
     if actor.get("role") not in BACKDATE_ROLES:
         if late_request:

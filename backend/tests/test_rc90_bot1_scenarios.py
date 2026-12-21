@@ -212,7 +212,6 @@ def test_s1_driver_and_worker_roles_can_file_their_own_day_over_http(monkeypatch
     run(monkeypatch, backend, scenario)
 
 
-@pytest.mark.xfail(strict=True, reason="BOT1-04 FLOW-013/014: отчет за 2999-01-01 се приема (/labor/day-report)")
 def test_s1_future_date_is_refused_on_the_day_report(monkeypatch, backend):
     """FLOW-013/014: отчет е за свършена работа — ден в бъдещето не се приема от никоя роля."""
     async def scenario(c, op):
@@ -222,12 +221,11 @@ def test_s1_future_date_is_refused_on_the_day_report(monkeypatch, backend):
     run(monkeypatch, backend, scenario, auto_presence=True)
 
 
-@pytest.mark.xfail(strict=True, reason="BOT1-04 FLOW-013/014: отчет за 2999-01-01 се приема (/technician/daily-report)")
 def test_s1_future_date_is_refused_on_the_technician_endpoint(monkeypatch, backend):
     async def scenario(c, op):
         r = await legacy_tech(c, [(W0, 4)], day="2999-01-01")
         assert r.status_code == 400, r.text
-        assert await lines(op, worker_id=W0) == [] and await att(op, user_id=W0) == []
+        assert await lines(op, worker_id=W0) == [] and await att(op, user_id=W0, date="2999-01-01") == []
     run(monkeypatch, backend, scenario, auto_presence=True)
 
 

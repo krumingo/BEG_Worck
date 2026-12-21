@@ -491,14 +491,7 @@ async def guard_site_attendance(tenant, user: dict, project_id: str, d: str, rea
                 {"id": project_id, "org_id": user["org_id"], "default_site_manager_id": user["id"]}, {"_id": 0, "id": 1}):
             raise HTTPException(status_code=403, detail={"error_code": "ATTENDANCE_FORBIDDEN",
                                                          "message": "Можете да отбелязвате само хората на обект, в чийто екип сте."})
-    utc_day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    first_day = await labor.local_today(user)              # the earlier of local / UTC day
-    last_day = max(utc_day, first_day)
-    try:
-        from app.services.offline_sync import local_day, tenant_zone
-        last_day = max(last_day, local_day(datetime.now(timezone.utc), await tenant_zone(user)))
-    except Exception:                                      # noqa: BLE001 — no org row / tz
-        pass
+    first_day, last_day = await labor.today_range(user)    # the local and the UTC day
     if d > last_day:
         raise HTTPException(status_code=400, detail={"error_code": "ATTENDANCE_FUTURE_DATE",
                                                      "message": "Присъствие за бъдещ ден не се отбелязва."})
