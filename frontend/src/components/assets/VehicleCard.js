@@ -70,6 +70,7 @@ export default function VehicleCard({ vehicleId, canWrite = true, canVoid = fals
     }
   };
   const send = (path, ok) => write(path, { km: Number(km) }, ok);
+  const oilChange = () => (km ? send("/oil-change", t("wp11.oil.saved")) : toast.error(t("wp11.oil.needsKm")));
   const voidReading = (r) => {
     const reason = window.prompt(t("wp11.km.voidWhy"));
     if (reason && reason.trim()) write(`/km/${r.id}/void`, { reason: reason.trim() }, t("wp11.km.voided"));
@@ -97,14 +98,14 @@ export default function VehicleCard({ vehicleId, canWrite = true, canVoid = fals
           <Input type="number" inputMode="numeric" min="0" step="1" value={km} onChange={(e) => setKm(e.target.value)}
             placeholder={t("wp11.km.enter")} className="w-40 h-11" data-testid="km-input" />
           <Button className="h-11" disabled={busy || !km} onClick={() => send("/km", t("wp11.km.saved"))} data-testid="km-save">{t("wp11.km.save")}</Button>
-          <Button className="h-11" variant="outline" disabled={busy || !km} onClick={() => send("/oil-change", t("wp11.oil.saved"))} data-testid="oil-save"><Droplet className="w-4 h-4 mr-1" />{t("wp11.oil.change")}</Button>
+          <Button className="h-11" variant="outline" disabled={busy} onClick={oilChange} data-testid="oil-save"><Droplet className="w-4 h-4 mr-1" />{t("wp11.oil.change")}</Button>
         </div>
       )}
 
       {stats && (
         <div className="rounded-lg border border-border p-3 text-sm space-y-1" data-testid="vehicle-stats">
           <div className="flex items-center justify-between gap-2">
-            <span className="font-medium">{t("wp11.stats.title")}</span>
+            <span className="font-medium">{t(stats.scope === "own" ? "wp11.stats.own" : "wp11.stats.title")}</span>
             <Input type="month" value={month} onChange={(e) => setMonth(e.target.value)} className="w-40 h-9" />
           </div>
           {Object.entries(stats.by_kind || {}).map(([k, sum]) => (
@@ -116,6 +117,17 @@ export default function VehicleCard({ vehicleId, canWrite = true, canVoid = fals
             {stats.litres_per_100km != null && ` · ${fmt(stats.litres_per_100km)} ${t("wp11.stats.per100")}`}
             {stats.cost_per_km != null && ` · ${money(stats.cost_per_km)} / ${t("wp11.km.unit")}`}
           </p>
+          {(stats.documents || []).length > 0 && (
+            <details>
+              <summary className="cursor-pointer text-muted-foreground">{t("wp11.stats.documents", { n: stats.documents.length })}</summary>
+              {stats.documents.map((d) => (
+                <div key={d.invoice_id} className="mt-1 flex justify-between gap-2 text-xs" data-testid={`doc-${d.invoice_id}`}>
+                  <span className="min-w-0 truncate">{[d.date, t(`wp11.costs.${d.kind}`, d.kind), d.supplier].filter(Boolean).join(" · ")}</span>
+                  <span className="shrink-0">{money(d.inc_vat)}</span>
+                </div>
+              ))}
+            </details>
+          )}
         </div>
       )}
 

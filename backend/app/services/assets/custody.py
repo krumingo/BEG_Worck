@@ -130,7 +130,7 @@ async def present(tenant, rec: Optional[dict], viewer: Optional[dict] = None) ->
     unit = await tenant.asset_units.get(rec.get("unit_id"), {"_id": 0}) or {}
     item = await tenant.asset_items.get(unit.get("item_id"), {"_id": 0, "name": 1}) or {}
     rec["unit_name"] = item.get("name") or unit.get("plate") or unit.get("qr_id") or rec.get("unit_id")
-    rec["qr_id"] = unit.get("qr_id")
+    rec["qr_id"], rec["unit_kind"] = unit.get("qr_id"), unit.get("kind")
     people = await tenant.users.get_many(
         [rec.get("custodian_user_id"), rec.get("given_by_user_id"), rec.get("from_user_id")], _NAME)
     for fld, out in (("custodian_user_id", "custodian_name"), ("given_by_user_id", "given_by_name"),

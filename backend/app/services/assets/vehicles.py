@@ -26,7 +26,8 @@ import uuid
 from datetime import date
 from typing import Any, Callable, Dict, List, Optional
 
-from app.services.assets.custody import accepted_record, holder_id, now, refuse, text, today, user_name
+from app.services.assets.custody import (NO_MONEY_ROLES, accepted_record, holder_id, now, refuse, text, today,
+                                         user_name)
 
 KIND = "vehicle"
 ITEM_TYPE = "vehicle"
@@ -39,6 +40,7 @@ OIL_UNKNOWN, OIL_OK, OIL_DUE_SOON, OIL_OVERDUE = "unknown", "ok", "due_soon", "o
 SRC_INITIAL, SRC_MANUAL, SRC_RECEIPT = "initial", "manual", "receipt"
 SRC_TRIP_START, SRC_TRIP_END = "trip_start", "trip_end"
 MAX_KM = 3_000_000
+OIL_NEEDS_KM = "При смяна на масло впишете километрите на колата — от тях се брои следващата смяна"
 
 #: sees the costs of every car; the holder sees those of his own (Р193(2)), a Worker none
 MONEY_ROLES = ("Owner", "Admin", "Accountant")
@@ -132,7 +134,7 @@ async def present(tenant, v: dict, *, readings: int = 0) -> dict:
     holder = await tenant.users.get(hid, {"_id": 0, "id": 1, "name": 1, "first_name": 1,
                                           "last_name": 1, "email": 1}) if hid else None
     out = {k: v.get(k) for k in ("id", "item_id", "qr_id", "kind", "plate", "status", "km",
-                                 "km_date", "is_active", "notes")}
+                                 "km_date", "is_active", "notes", "purchase_date", "warranty_months")}
     out.update({"name": item.get("name") or v.get("plate"), "brand": item.get("brand"),
                 "model": item.get("model"), "holder_user_id": hid,
                 "holder_name": user_name(holder) if holder else None,
@@ -261,8 +263,12 @@ async def set_interval(tenant, actor: dict, vehicle_id: str, interval_km: Option
 
 # ═══════════════════════════════════════════════════════════════════ receipts (WP-07)
 async def check_receipt(tenant, doc: dict) -> None:
-    """Before a receipt is sent: kilometres need the car they were read from."""
+    """Before a receipt is sent: kilometres need the car they were read from, and an oil change
+    needs its kilometres — the next change is counted from them (Р193(3))."""
+    oil_change = doc.get("doc_kind") == "vehicle" and doc.get("doc_subkind") == "oil"
     if doc.get("odometer_km") is None:
+        if oil_change:
+            raise refuse(422, OIL_NEEDS_KM)
         return
     if not doc.get("vehicle_id"):
         raise refuse(422, "Изберете колата, за която са километрите")
@@ -324,7 +330,10 @@ async def record_trip_km(tenant, actor: dict, vehicle_id: str, trip_id: str, mom
 
 # ═══════════════════════════════════════════════════════════════════ statistics (Р193(2))
 def _month_km(v: dict, month: str) -> int:
-    rows = [r for r in v.get("km_readings") or [] if not r.get("void") and not r.get("out_of_order")]
+    # the last oil change typed when the car was entered is history: counting from it would
+    # put the kilometres of many months into the first one
+    rows = [r for r in v.get("km_readings") or [] if not r.get("void") and not r.get("out_of_order")
+            and not (r.get("source") == SRC_INITIAL and r.get("oil_change"))]
     before = [r["km"] for r in rows if r["date"][:7] < month]
     inside = [r["km"] for r in rows if r["date"][:7] == month]
     if not inside:
@@ -332,9 +341,13 @@ def _month_km(v: dict, month: str) -> int:
     return max(inside) - (max(before) if before else min(inside))
 
 
-async def stats(tenant, v: dict, month: str) -> Dict[str, Any]:
+async def stats(tenant, v: dict, month: str, viewer: dict) -> Dict[str, Any]:
     """The month of one car: costs by kind (only officially entered invoices, Р99), km,
-    litres, l/100 km, € per km. The amounts are the car's part of each document."""
+    litres, l/100 km, € per km. The amounts are the car's part of each document.
+
+    Р182: a field role sees the amounts of HIS OWN receipts only (``scope = "own"``) — a
+    receipt of the previous driver or of the office is not in his documents or sums, and there
+    is no € per km, which would be of a part. Kilometres and litres are not money."""
     if not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", month):
         raise refuse(422, "Месецът е във формат ГГГГ-ММ")
     from app.services.ai_proposal import BGN_PER_EUR
@@ -348,12 +361,23 @@ async def stats(tenant, v: dict, month: str) -> Dict[str, Any]:
          "doc_subkind": 1, "status": 1, "currency": 1, "source_intake_id": 1,
          **RECEIVED_LINE_FIELDS}).to_list(2000) if lines else []
     parts = await received_line_allocations(tenant, tenant.org_id, invoices)
+    own_only = viewer.get("role") in NO_MONEY_ROLES
+    own = {r["id"] for r in await tenant.ocr_invoice_intake.find(
+        {"id": {"$in": [i["source_intake_id"] for i in invoices if i.get("source_intake_id")]},
+         "buyer_user_id": viewer["id"]}, {"_id": 0, "id": 1}).to_list(2000)} if own_only and invoices else set()
     docs, by_kind, litres = [], {}, 0.0
     for inv in sorted(invoices, key=lambda i: i.get("issue_date") or ""):
         mine = [p for p in parts.get(inv["id"]) or [] if p["type"] == "vehicle" and p["ref_id"] == v["id"]]
         if not mine:
             continue
         kind = "fuel" if inv.get("doc_kind") == "fuel" else inv.get("doc_subkind") or "other"
+        if kind == "fuel":
+            litres += sum(float(a.get("qty") or l.get("qty") or 0) for l in lines
+                          if l["invoice_id"] == inv["id"] and
+                          str(l.get("unit") or "").strip().lower() in LITRES
+                          for a in l["allocations"] if a.get("type") == "vehicle" and a.get("ref_id") == v["id"])
+        if own_only and inv.get("source_intake_id") not in own:
+            continue
         rate = BGN_PER_EUR if inv.get("currency") == "BGN" else 1       # one currency: EUR
         ex = round(sum(p["ex"] for p in mine) / rate, 2)
         inc = round(sum(p["inc"] for p in mine) / rate, 2)
@@ -361,14 +385,9 @@ async def stats(tenant, v: dict, month: str) -> Dict[str, Any]:
                      "date": inv.get("issue_date"), "number": inv.get("invoice_no"),
                      "supplier": inv.get("counterparty_name"), "kind": kind, "ex_vat": ex, "inc_vat": inc})
         by_kind[kind] = round(by_kind.get(kind, 0) + inc, 2)
-        if kind == "fuel":
-            litres += sum(float(a.get("qty") or l.get("qty") or 0) for l in lines
-                          if l["invoice_id"] == inv["id"] and
-                          str(l.get("unit") or "").strip().lower() in LITRES
-                          for a in l["allocations"] if a.get("type") == "vehicle" and a.get("ref_id") == v["id"])
     km = _month_km(v, month)
     total = round(sum(by_kind.values()), 2)
-    return {"vehicle_id": v["id"], "month": month, "km": km, "by_kind": by_kind, "total": total, "currency": "EUR",
+    return {"vehicle_id": v["id"], "month": month, "scope": "own" if own_only else "all", "km": km, "by_kind": by_kind, "total": total, "currency": "EUR",
             "litres": round(litres, 2), "documents": docs,
             "litres_per_100km": round(litres / km * 100, 1) if km and litres else None,
-            "cost_per_km": round(total / km, 2) if km and total else None}
+            "cost_per_km": round(total / km, 2) if km and total and not own_only else None}

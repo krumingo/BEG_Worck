@@ -159,6 +159,7 @@ import MediaGalleryPage from "@/components/media/MediaGalleryPage";
 // === RC90 WP-10 IMPORTS END ===
 
 // === RC90 WP-11 IMPORTS BEGIN ===
+import PortalCarPage from "@/pages/portal/CarPage";
 import AssetsVehiclesPage from "@/pages/AssetsVehiclesPage";
 // === RC90 WP-11 IMPORTS END ===
 
@@ -478,6 +479,7 @@ function AppRoutes() {
       {/* === RC90 WP-10 ROUTES END === */}
 
       {/* === RC90 WP-11 ROUTES BEGIN === */}
+      <Route path="/portal/car" element={<CompanyProtectedRoute><PortalCarPage /></CompanyProtectedRoute>} />
       <Route path="/assets/vehicles" element={<AdminRoute><AssetsVehiclesPage /></AdminRoute>} />
       {/* === RC90 WP-11 ROUTES END === */}
 

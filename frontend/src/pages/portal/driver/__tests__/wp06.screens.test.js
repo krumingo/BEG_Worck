@@ -288,8 +288,10 @@ describe("Шофьор: Днес и Свободни (Р189, Р190, Р192)", () 
     for (const id of ["trip", "pool", "invoices", "hours", "history", "problem", "car", "day-close"]) expect(screen.getByTestId(`tile-${id}`)).toBeInTheDocument();
     expect(screen.getByTestId("tile-pool")).toHaveTextContent("2");             // one free + one the owner gave him
     expect(document.body.textContent).not.toMatch(/Започвам|€/);
-    await tap("tile-car");
-    expect(screen.getByTestId("soon-car")).toHaveTextContent("още не е готово");
+    await tap("tile-problem");
+    expect(screen.getByTestId("soon-problem")).toHaveTextContent("още не е готово");
+    await tap("tile-car");                                                      // WP-11 (FIX-11) is in the build
+    expect(mockNavigate).toHaveBeenCalledWith("/portal/car", { state: { from: "/portal/driver" } });
     await tap("tile-trip");
     expect(mockNavigate).toHaveBeenCalledWith("/portal/trip");
   });
