@@ -236,7 +236,6 @@ def test_24_negative_or_zero_quantity_of_extra_work_is_refused(monkeypatch, qty)
     run(monkeypatch, sc)
 
 
-@pytest.mark.xfail(strict=True, reason="BOT4-32")
 def test_25_client_work_is_not_authorized_without_written_approval(monkeypatch):
     """FLOW-007: ново клиентско СМР без писмено одобрение — не."""
     async def sc(c, op):

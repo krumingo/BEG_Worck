@@ -53,12 +53,15 @@ export function ChangesTable({ data, t, mayEdit, onPatch }) {
               <td className="text-gray-400">{r.offer_no || "—"}</td>
               <td className="text-right text-gray-300">{r.total_price != null ? Number(r.total_price).toFixed(2) : ""}</td>
               <td className="text-right whitespace-nowrap">
-                {mayEdit && !["authorized", "rejected", "approved"].includes(r.change_status) && (
+                {/* BOT4-32: a client change is authorised after the client accepted the additional offer */}
+                {mayEdit && !["authorized", "rejected"].includes(r.change_status) && (
                   <>
                     <Button size="sm" variant="ghost" className="h-6 px-1 text-emerald-400" title={t("wp12.changes.authorize")}
                       onClick={() => onPatch(r, { decision: "authorized" })} data-testid={`change-authorize-${r.id}`}><Check className="w-3.5 h-3.5" /></Button>
-                    <Button size="sm" variant="ghost" className="h-6 px-1 text-red-400" title={t("wp12.changes.reject")}
-                      onClick={() => onPatch(r, { decision: "rejected" })} data-testid={`change-reject-${r.id}`}><X className="w-3.5 h-3.5" /></Button>
+                    {r.change_status !== "approved" && (
+                      <Button size="sm" variant="ghost" className="h-6 px-1 text-red-400" title={t("wp12.changes.reject")}
+                        onClick={() => onPatch(r, { decision: "rejected" })} data-testid={`change-reject-${r.id}`}><X className="w-3.5 h-3.5" /></Button>
+                    )}
                   </>
                 )}
               </td>

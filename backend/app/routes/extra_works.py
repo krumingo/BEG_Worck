@@ -299,6 +299,12 @@ async def update_extra_work(draft_id: str, data: ExtraWorkUpdate, user: dict = D
     await _require_own_project(user, draft["project_id"])
     if draft["status"] not in ["draft"]:
         raise HTTPException(status_code=400, detail="Can only edit draft items")
+    if (draft.get("change_decision") or {}).get("decision") == "authorized":
+        # BOT4-32: the approval is for this exact quantity, price and scope
+        raise HTTPException(status_code=409, detail={
+            "error_code": "CHANGE_AUTHORIZED",
+            "message": "Промяната е разрешена за изпълнение — за друго количество или цена "
+                       "направете нова промяна"})
     
     update = {k: v for k, v in data.model_dump().items() if v is not None}
     if "qty" in update:
@@ -1011,7 +1017,43 @@ async def list_project_changes(project_id: str, user: dict = Depends(require_m2)
             "payers": list(PAYERS), "unassigned_payer": sum(1 for r in rows if r["payer"] == "tbd")}
 
 
+#: FLOW-003 „Interim Approval Receipt“: the carriers that come as a file (the third one, the
+#: protected page, is the acceptance of the additional offer itself)
+APPROVAL_FILE_METHODS = ("signed_pdf", "verified_email")
+
+
+async def _written_approval(tenant: TenantData, draft: dict, body: dict) -> dict:
+    """BOT4-32 (FLOW-007 „Писмено одобрение“): the client's written approval behind an
+    authorised client change — the accepted additional offer the change is in, or a file
+    (signed PDF / verified e-mail) of this tenant. Bound to the exact quantity and price.
+    „По телефона“ is not one → 409, nothing written."""
+    bound = {"qty": draft.get("qty"), "unit": draft.get("unit"),
+             "unit_price": draft.get("final_user_accepted_price") or draft.get("ai_total_price_per_unit")}
+    if draft.get("target_offer_id"):
+        offer = await tenant.offers.find_one(
+            {"id": draft["target_offer_id"]}, {"_id": 0, "id": 1, "status": 1, "version": 1})
+        if offer and offer.get("status") == "Accepted":
+            return {"method": "accepted_offer", "offer_id": offer["id"],
+                    "offer_version": offer.get("version"), **bound}
+    file_id = body.get("approval_file_id")
+    if isinstance(file_id, str) and file_id.strip():
+        from app.routes.offers import _check_evidence_file
+        method = body.get("approval_method")
+        if method not in APPROVAL_FILE_METHODS:
+            raise HTTPException(status_code=422, detail={
+                "error_code": "APPROVAL_METHOD_INVALID",
+                "message": "Писменото одобрение е подписан документ или потвърден имейл",
+                "allowed": list(APPROVAL_FILE_METHODS)})
+        await _check_evidence_file(tenant, {"project_id": draft["project_id"]}, file_id.strip())
+        return {"method": method, "file_id": file_id.strip(), **bound}
+    raise HTTPException(status_code=409, detail={
+        "error_code": "CLIENT_APPROVAL_REQUIRED",
+        "message": "Клиентът плаща — нужно е писмено одобрение: приета допълнителна оферта или "
+                   "подписан документ. Устно съгласие не е достатъчно"})
+
+
 @router.patch("/extra-works/{draft_id}/change")
+@strip_money_for_non_finance   # the approval keeps the price; the SiteManager sees no money (R20)
 async def update_project_change(draft_id: str, body: dict, user: dict = Depends(require_m2)):
     """FLOW-007: set „Кой плаща“ and/or the decision (разрешено за изпълнение / отказано)
     with a reason; every change is kept in ``payer_history`` and a canonical AuditEvent."""
@@ -1048,6 +1090,12 @@ async def update_project_change(draft_id: str, body: dict, user: dict = Depends(
         upd["change_decision"] = {"decision": decision, "reason": reason, "by": user["id"],
                                   "at": now}
         diff["decision"] = decision
+    decided = upd.get("change_decision") or draft.get("change_decision") or {}
+    if decided.get("decision") == "authorized" and not decided.get("approval") \
+            and (upd.get("payer") or draft.get("payer")) == "client":
+        # also when an authorised change is moved to the client afterwards
+        upd["change_decision"] = {**decided, "approval": await _written_approval(tenant, draft, body)}
+        diff["approval"] = upd["change_decision"]["approval"]
     if not diff:
         raise HTTPException(status_code=400, detail={
             "error_code": "NOTHING_TO_CHANGE", "message": "Посочете платец или решение"})

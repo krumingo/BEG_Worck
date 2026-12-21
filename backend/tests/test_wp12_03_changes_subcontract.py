@@ -175,3 +175,59 @@ def test_09_edit_and_batch_refuse_a_bad_quantity_and_write_nothing(monkeypatch, 
         rows = await op.extra_work_drafts.find({}).to_list(None)
         assert [r["qty"] for r in rows] == [2]
     run(monkeypatch, sc)
+
+
+# ───────────────────────────────────────────────────────── BOT4-32
+async def _offer_of(c, op, draft, status):
+    offer = ok(await c.post("/api/extra-works/create-offer", headers=hdr("owner-a"),
+                            json={"draft_ids": [draft["id"]]}), 201)
+    await op.offers.update_one({"id": offer["id"]}, {"$set": {"status": status}})
+    return offer
+
+
+def test_10_an_accepted_additional_offer_is_the_written_approval(monkeypatch):
+    async def sc(c, op):
+        d = ok(await extra(c, payer="client"), 201)
+        await op.extra_work_drafts.update_one({"id": d["id"]}, {"$set": {
+            "ai_total_price_per_unit": 15, "ai_material_price_per_unit": 10,
+            "ai_labor_price_per_unit": 5}})
+        offer = await _offer_of(c, op, d, "Sent")
+        r = await change(c, d, decision="authorized", reason="прати ни имейл")
+        assert r.status_code == 409 and code_of(r) == "CLIENT_APPROVAL_REQUIRED"
+        await op.offers.update_one({"id": offer["id"]}, {"$set": {"status": "Accepted"}})
+        got = ok(await change(c, d, who="site-a", decision="authorized", reason="офертата е приета"))
+        appr = got["change_decision"]["approval"]
+        assert (appr["method"], appr["offer_id"], appr["qty"]) == ("accepted_offer", offer["id"], 2)
+        assert "unit_price" not in str(got)                    # ръководителят не вижда цена
+        stored = await op.extra_work_drafts.find_one({"id": d["id"]})
+        assert stored["change_decision"]["approval"]["unit_price"] == 15
+    run(monkeypatch, sc)
+
+
+def test_11_a_signed_file_of_this_company_is_a_written_approval(monkeypatch):
+    async def sc(c, op):
+        d = ok(await extra(c, payer="client"), 201)
+        bad = await change(c, d, decision="authorized", reason="подписано", approval_file_id="няма",
+                           approval_method="signed_pdf")
+        assert bad.status_code == 422 and code_of(bad) == "EVIDENCE_FILE_NOT_FOUND"
+        bad = await change(c, d, decision="authorized", reason="подписано",
+                           approval_file_id="bot4-media", approval_method="phone")
+        assert bad.status_code == 422 and code_of(bad) == "APPROVAL_METHOD_INVALID"
+        got = ok(await change(c, d, decision="authorized", reason="подписано",
+                              approval_file_id="bot4-media", approval_method="signed_pdf"))
+        assert got["change_decision"]["approval"]["file_id"] == "bot4-media"
+        # одобрението е за точно това количество
+        r = await c.put("/api/extra-works/%s" % d["id"], headers=hdr("owner-a"), json={"qty": 9})
+        assert r.status_code == 409 and code_of(r) == "CHANGE_AUTHORIZED"
+    run(monkeypatch, sc)
+
+
+def test_12_an_authorised_change_is_not_moved_to_the_client_without_approval(monkeypatch):
+    async def sc(c, op):
+        d = ok(await extra(c, payer="beg"), 201)
+        ok(await change(c, d, decision="authorized", reason="наша грешка"))
+        r = await change(c, d, payer="client", reason="клиентът ще плати")
+        assert r.status_code == 409 and code_of(r) == "CLIENT_APPROVAL_REQUIRED"
+        assert (await op.extra_work_drafts.find_one({"id": d["id"]}))["payer"] == "beg"
+        ok(await change(c, d, decision="rejected", reason="клиентът се отказа"))    # отказ — винаги
+    run(monkeypatch, sc)
