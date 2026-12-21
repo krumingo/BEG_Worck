@@ -559,7 +559,6 @@ def test_s5_owner_quick_management_cannot_be_used_to_file_for_somebody_else(monk
     run(monkeypatch, backend, scenario, present=(), auto_presence=True)
 
 
-@pytest.mark.xfail(strict=True, reason="BOT1-06 FLOW-002/037: SiteManager без обекта одобрява редове на обекта (одобряването проверява само ролята)")
 def test_s5_site_manager_without_the_object_cannot_approve_its_lines(monkeypatch, backend):
     """FLOW-002 / FLOW-037: правата са по обект. SiteManager без обекта P не одобрява редове на P."""
     async def scenario(c, op):

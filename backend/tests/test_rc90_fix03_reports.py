@@ -174,3 +174,26 @@ def test_05_one_unknown_person_stops_the_whole_request_on_every_path(monkeypatch
         assert await op.attendance_entries.count_documents({"user_id": {"$in": ["ghost", "other-org"]}}) == 0
         assert (await legacy_tech(c, [("only-profile", 4)])).status_code == 200
     run(monkeypatch, backend, scenario, auto_presence=True)
+
+
+# ═══════════════════════════════════════════════ BOT1-06 — SiteManager само на своя обект
+def test_06_site_manager_reviews_only_his_objects_on_every_review_path(monkeypatch, backend):
+    async def scenario(c, op):
+        ids = (await legacy_tech(c, [(W0, 4), (W1, 4), (W2, 4)])).json()["draft_report_ids"]
+        rej = {"reason": "грешни часове"}
+        for path, body in (("approve", {}), ("approve", {"scope": "day"}), ("reject", rej),
+                           ("reject", dict(rej, scope="day"))):
+            r = await c.post("/api/daily-reports/%s/%s" % (ids[0], path), headers=headers("sm2"), json=body)
+            assert r.status_code == 403 and detail(r)["error_code"] == "NOT_PROJECT_SITE_MANAGER", r.text
+        for path in ("bulk-approve", "bulk-reject"):
+            r = await c.post("/api/daily-reports/" + path, headers=headers("sm2"), json=dict(rej, report_ids=ids))
+            assert r.json()["succeeded"] == [] and \
+                {f["reason"] for f in r.json()["failed"]} == {"not_project_site_manager"}, r.text
+        assert {d["status"] for d in await lines(op)} == {"Draft"}
+        # the SiteManager of the object — by the team, or set on the project — reviews as before
+        assert (await approve(c, ids[0], "sm")).status_code == 200
+        await op.projects.update_one({"id": P}, {"$set": {"default_site_manager_id": "sm2"}})
+        assert (await approve(c, ids[1], "sm2")).status_code == 200
+        r = await c.post("/api/daily-reports/%s/reject" % ids[2], headers=headers("sm2"), json=rej)
+        assert r.status_code == 200, r.text
+    run(monkeypatch, backend, scenario)

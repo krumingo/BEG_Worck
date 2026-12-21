@@ -434,6 +434,13 @@ _APPROVE_FAIL_MSG = {
 }
 
 
+async def _require_reviewer(user, lines) -> None:
+    """The whole day at once: every line is on an object this person reviews (BOT1-06)."""
+    for ln in lines:
+        if not await labor.may_review(user, ln):
+            raise labor.not_his_object_http()
+
+
 def _reject_reason(data) -> str:
     """RC90 WP-03: a refusal carries its reason (MASTER_PLAN_90 WP-03 „причина при отказ")."""
     reason = ((data or {}).get("reason") or "").strip()
@@ -465,6 +472,7 @@ async def approve_daily_report(report_id: str, data: dict = {}, user: dict = Dep
                if (ln.get("status") or "").upper() != "APPROVED"]
         if any(labor.is_self_approval(ln, user) for ln in day):
             raise labor.four_eyes_http()
+        await _require_reviewer(user, day)
         warnings = []
         for ln in day:
             res = await approve_report_one(ln, user, block_overtime_without_override=False)
@@ -480,6 +488,8 @@ async def approve_daily_report(report_id: str, data: dict = {}, user: dict = Dep
     if res["status"] == "failed":
         if res["reason"] == "self_approval":
             raise labor.four_eyes_http()
+        if res["reason"] == "not_project_site_manager":
+            raise labor.not_his_object_http()
         raise HTTPException(status_code=400, detail=_APPROVE_FAIL_MSG.get(res["reason"], res["reason"]))
     if res["status"] == "blocked":  # not expected on single path
         raise HTTPException(status_code=409, detail="overtime_requires_override")
@@ -504,11 +514,14 @@ async def reject_daily_report(report_id: str, data: dict = {}, user: dict = Depe
         day = await labor.day_lines(tenant, user["org_id"], report["worker_id"], report["date"])
         if any((ln.get("status") or "").upper() == "APPROVED" for ln in day):
             raise HTTPException(status_code=400, detail="Отчет със статус APPROVED не може да бъде отхвърлен.")
+        await _require_reviewer(user, day)
         for ln in day:
             await reject_report_one(ln, user, reason)
         return await _day_view(tenant, user["org_id"], report_id, report["worker_id"], report["date"])
     res = await reject_report_one(report, user, reason)
     if res["status"] == "failed":
+        if res["reason"] == "not_project_site_manager":
+            raise labor.not_his_object_http()
         raise HTTPException(status_code=400, detail="Отчет със статус APPROVED не може да бъде отхвърлен.")
     # ok or skipped(already_rejected) → idempotent: return current report
     return await tenant.employee_daily_reports.find_one({"id": report_id}, {"_id": 0})

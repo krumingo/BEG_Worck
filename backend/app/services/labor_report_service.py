@@ -79,6 +79,8 @@ ERR_BACKDATE = "LABOR_BACKDATE_FORBIDDEN"
 ERR_FUTURE = "LABOR_FUTURE_DATE"
 ERR_WORKER = "WORKER_NOT_FOUND"
 ERR_SELF = "FOUR_EYES"
+ERR_NOT_REVIEWER = "NOT_PROJECT_SITE_MANAGER"
+NOT_REVIEWER_MSG = "Одобрява или отказва само ръководителят на този обект, администратор или собственик."
 SELF_APPROVAL_MSG = "Не можете да одобрите отчет, който сте създали или поправили — одобрява друг човек."
 
 
@@ -574,6 +576,27 @@ def four_eyes_http() -> HTTPException:
     return _forbidden(SELF_APPROVAL_MSG, ERR_SELF)
 
 
+async def may_review(actor: dict, report: dict) -> bool:
+    """BOT1-06 (FLOW-002 / FLOW-037): Admin / Owner review every line; a SiteManager — only the
+    lines of his objects (the same rule as quantities and downtime). An old-format day counts
+    all its objects; a day without work (leave, no object) stays as it was."""
+    if actor.get("role") != "SiteManager":
+        return actor.get("role") in APPROVER_ROLES
+    from app.services.labor_quantity_service import is_project_site_manager
+    if report.get("worker_id") or report.get("project_id"):
+        projects = {report.get("project_id")}
+    else:
+        projects = {e.get("project_id") for e in report.get("day_entries") or []}
+    for pid in projects:
+        if not await is_project_site_manager(actor, pid):
+            return False
+    return True
+
+
+def not_his_object_http() -> HTTPException:
+    return _forbidden(NOT_REVIEWER_MSG, ERR_NOT_REVIEWER)
+
+
 # ═══════════════════════════════════════════════════════════════════ approve / reject
 async def _get_hourly_rate_for_approval(org_id: str, worker_id: str) -> float:
     """Get hourly rate from employee profile for work_session creation."""
@@ -607,6 +630,8 @@ async def approve_report_one(report: dict, actor: dict, override: dict | None = 
         return {"status": "failed", "report_id": rid, "reason": "already_approved"}
     if status == LATE_STATUS:                                    # RC90 WP-03 — Р61(3)
         return {"status": "failed", "report_id": rid, "reason": "late_pending_office"}
+    if not allow_r190 and not await may_review(actor, report):
+        return {"status": "failed", "report_id": rid, "reason": "not_project_site_manager"}
     r190 = r190_exception(report, actor) if allow_r190 else False
     if is_self_approval(report, actor) and not r190:            # Р100 four-eyes (Р190: ⚡ of the Owner)
         return {"status": "failed", "report_id": rid, "reason": "self_approval"}
@@ -798,6 +823,8 @@ async def reject_report_one(report: dict, actor: dict, reason: str = "") -> dict
         return {"status": "failed", "report_id": rid, "reason": "cannot_reject_approved"}
     if status == "REJECTED":
         return {"status": "skipped", "report_id": rid, "reason": "already_rejected"}
+    if not await may_review(actor, report):
+        return {"status": "failed", "report_id": rid, "reason": "not_project_site_manager"}
     await tenant.employee_daily_reports.update_one({"id": rid}, {"$inc": {"version": 1}, "$set": {
         "approval_status": "REJECTED", "status": "REJECTED",
         "reject_reason": reason, "rejected_by": actor["id"], "updated_at": now,
