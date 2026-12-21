@@ -74,6 +74,9 @@ async def create_client_act(
         raise HTTPException(status_code=422, detail={
             "error_code": "PROJECT_REQUIRED", "message": "Обектът (project_id) е задължителен"})
     raw_lines = ca.validate_raw_lines(data.get("lines"))
+    if not raw_lines:                                    # BOT4-18: an act is made of its lines
+        raise HTTPException(status_code=422, detail={
+            "error_code": "ACT_NO_LINES", "message": "Актът има поне един ред"})
     source_offer_id = data.get("source_offer_id") or None
     tenant = _tenant(user)
     if not await tenant.projects.find_one({"id": project_id}, {"_id": 0, "id": 1}):

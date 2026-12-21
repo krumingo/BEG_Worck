@@ -165,6 +165,7 @@ async def get_project_enums():
 
 # Project CRUD
 @router.get("/projects")
+@strip_money_for_non_finance   # BOT5-01 (Р182): budget_planned and every money key
 async def list_projects(
     user: dict = Depends(get_current_user),
     status: Optional[str] = None,
@@ -280,6 +281,7 @@ async def create_project(data: ProjectCreate, request: Request,
     return {k: v for k, v in project.items() if k != "_id"}
 
 @router.get("/projects/{project_id}")
+@strip_money_for_non_finance   # BOT5-01 (Р182)
 async def get_project(project_id: str, user: dict = Depends(get_current_user)):
     tenant = _tenant(user)
     project = await tenant.projects.find_one({"id": project_id, "org_id": user["org_id"]}, {"_id": 0})
@@ -297,6 +299,7 @@ async def get_project(project_id: str, user: dict = Depends(get_current_user)):
     return project_site.strip_contact(project, user)                 # RC90 WP-12 (Р184)
 
 @router.put("/projects/{project_id}")
+@strip_money_for_non_finance   # BOT5-01 (Р182): the answer is the same record
 async def update_project(project_id: str, data: ProjectUpdate, request: Request,
                          user: dict = Depends(get_current_user),
                          idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key")):
@@ -307,6 +310,12 @@ async def update_project(project_id: str, data: ProjectUpdate, request: Request,
     if not await can_manage_project(user, project_id):
         raise HTTPException(status_code=403, detail="Insufficient permissions")
     update = {k: v for k, v in data.model_dump().items() if v is not None}
+    status_request = {"project_id": project_id, "update": dict(update)}
+    if "status" in update and isinstance(idempotency_key, str) and idempotency_key.strip():
+        done = await lifecycle.stored_result(user, lifecycle.require_key(idempotency_key),
+                                             "project.status_change", status_request)
+        if done is not None:
+            return done                                        # BOT4-03: a replay
     project_site.validate_site_fields(update)       # RC90 WP-12 (Р184); {} / "" clears a field
     status_reason = update.pop("status_reason", None)
     if "parent_project_id" in update:
@@ -325,6 +334,12 @@ async def update_project(project_id: str, data: ProjectUpdate, request: Request,
         # as PATCH /projects/{id}/client-link, before any write. Unchanged values pass.
         await check_money_write(request, user, "project.client_link.update",
                                 module="M5", resource_type="project")
+    if "default_site_manager_id" in update and (
+            (update["default_site_manager_id"] or None) != (project.get("default_site_manager_id") or None)):
+        # BOT5-05 (FLOW-048 §2, FLOW-002): the leader of a project is appointed / changed /
+        # removed only by Owner/Admin — the same rule as POST /projects/{id}/team. The field
+        # also opens the field reports of the project. An unchanged value passes.
+        require_team_role_assignable(user, "SiteManager")
     if "status" in update and update["status"] not in PROJECT_STATUSES:
         raise HTTPException(status_code=400, detail="Invalid status")
     
@@ -333,6 +348,21 @@ async def update_project(project_id: str, data: ProjectUpdate, request: Request,
         TRANSITIONS = lifecycle.TRANSITIONS
         current_status = project.get("status", "Draft")
         new_status = update["status"]
+        if current_status != new_status:
+            # BOT4-01 (FLOW-001 P-07): the project manager edits the project; activating,
+            # pausing, resuming, completing and archiving it is Owner/Admin.
+            project_status_flow.require_lifecycle_role(user)
+            # BOT4-02 (FLOW-001 P-04A): pause and resume carry their own fields (who asked,
+            # who is responsible, scope, date, condition; the seven checks). „Stopped“ is not a
+            # canonical status (P-04) — it was the way around them; existing ones are resumed.
+            special = "pause" if new_status in project_status_flow.RESUMABLE else (
+                "resume" if new_status == "Active"
+                and current_status in project_status_flow.RESUMABLE else None)
+            if special:
+                raise lifecycle.refuse(
+                    409, "USE_LIFECYCLE_ENDPOINT",
+                    "Спирането и възобновяването стават от страницата на обекта — с причина, "
+                    "отговорна страна и условие (POST /projects/{id}/%s)" % special)
         if current_status != new_status and new_status in LIFECYCLE_ENDPOINT_STATUSES:
             # PRJ-01 (FG-239): archive/cancel need a reason, Owner/Admin and an AuditEvent.
             raise lifecycle.refuse(
@@ -406,8 +436,7 @@ async def update_project(project_id: str, data: ProjectUpdate, request: Request,
                                                   session=session)
 
         return await lifecycle.keyed_transaction(
-            user, key, "project.status_change",
-            {"project_id": project_id, "update": update, "reason": reason}, work)
+            user, key, "project.status_change", status_request, work)
     # W0-03E-A2B: write and re-read THIS tenant's project only (ids collide across tenants).
     await tenant.projects.update_one({"id": project_id, "org_id": user["org_id"]}, {"$set": update})
     await log_audit(user["org_id"], user["id"], user["email"], "updated", "project", project_id, update)
@@ -747,6 +776,20 @@ async def financial_close_project(project_id: str, body: Optional[dict] = Body(N
     return await project_status_flow.financial_close(_tenant(user), user, project, reason, key)
 
 
+@router.post("/projects/{project_id}/retention-due-date")
+async def set_project_retention_due_date(
+        project_id: str, body: Optional[dict] = Body(None), user: dict = Depends(require_admin),
+        idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key")):
+    """BOT4-06 (P-10): the due date missing on the retention of a confirmed act, asked for before
+    the financial close: ``act_type`` client_act | subcontractor_act, ``act_id``, ``due_date``.
+    Owner/Admin — the people who close the project (P-07)."""
+    project_status_flow.require_lifecycle_role(user)
+    key = lifecycle.require_key(idempotency_key)
+    project = await _readable_project(user, project_id)
+    return await project_status_flow.set_retention_due_date(
+        _tenant(user), user, project, body if isinstance(body, dict) else {}, key)
+
+
 # ── Extended Project Details Endpoints ──────────────────────────────
 
 @router.get("/projects/{project_id}/invoice-details")
@@ -1049,9 +1092,18 @@ class PersonUpdate(BaseModel):
     notes: Optional[str] = None
 
 
+def _require_client_read(user: dict) -> None:
+    """BOT4-13 (Р184, FLOW-010 §3.2): the register of the clients — names, phones, addresses —
+    only for the roles that see the owner of a project; a worker, driver, viewer or
+    warehousekeeper gets 403, before any read."""
+    if not project_site.sees_site_contact(user):
+        raise HTTPException(status_code=403, detail="Insufficient permissions")
+
+
 @router.get("/persons")
 async def list_persons(user: dict = Depends(get_current_user), q: Optional[str] = None):
     """List all persons in organization"""
+    _require_client_read(user)
     tenant = _tenant(user)
     query = {"org_id": user["org_id"]}
     persons = await tenant.persons.find(query, {"_id": 0}).sort("last_name", 1).to_list(500)
@@ -1098,6 +1150,7 @@ async def create_person(data: PersonCreate, user: dict = Depends(get_current_use
 @router.get("/persons/find-by-phone")
 async def find_person_by_phone(phone: str, user: dict = Depends(get_current_user)):
     """Find person by phone number"""
+    _require_client_read(user)
     tenant = _tenant(user)
     normalized = normalize_phone(phone)
     person = await tenant.persons.find_one({"org_id": user["org_id"], "phone": normalized}, {"_id": 0})
@@ -1109,6 +1162,7 @@ async def find_person_by_phone(phone: str, user: dict = Depends(get_current_user
 @router.get("/persons/{person_id}")
 async def get_person(person_id: str, user: dict = Depends(get_current_user)):
     """Get person by ID"""
+    _require_client_read(user)
     tenant = _tenant(user)
     person = await tenant.persons.find_one({"id": person_id, "org_id": user["org_id"]}, {"_id": 0})
     if not person:
@@ -1216,6 +1270,7 @@ class CompanyUpdate(BaseModel):
 @router.get("/companies")
 async def list_companies(user: dict = Depends(get_current_user), q: Optional[str] = None):
     """List all companies in organization"""
+    _require_client_read(user)
     tenant = _tenant(user)
     query = {"org_id": user["org_id"]}
     companies = await tenant.companies.find(query, {"_id": 0}).sort("name", 1).to_list(500)
@@ -1263,6 +1318,7 @@ async def create_company(data: CompanyCreate, user: dict = Depends(get_current_u
 @router.get("/companies/find-by-eik")
 async def find_company_by_eik(eik: str, user: dict = Depends(get_current_user)):
     """Find company by EIK"""
+    _require_client_read(user)
     tenant = _tenant(user)
     normalized = normalize_eik(eik)
     company = await tenant.companies.find_one({"org_id": user["org_id"], "eik": normalized}, {"_id": 0})
@@ -1274,6 +1330,7 @@ async def find_company_by_eik(eik: str, user: dict = Depends(get_current_user)):
 @router.get("/companies/{company_id}")
 async def get_company(company_id: str, user: dict = Depends(get_current_user)):
     """Get company by ID"""
+    _require_client_read(user)
     tenant = _tenant(user)
     company = await tenant.companies.find_one({"id": company_id, "org_id": user["org_id"]}, {"_id": 0})
     if not company:
@@ -1476,6 +1533,7 @@ async def delete_project_photo(photo_id: str, body: Optional[dict] = Body(None),
 @router.get("/projects/{project_id}/invoice-context")
 async def get_invoice_context(project_id: str, user: dict = Depends(get_current_user)):
     """Get pre-fill data for creating an invoice from a project context."""
+    _require_client_read(user)          # BOT4-13: the client's name / ЕГН / phone
     tenant = _tenant(user)
     org_id = user["org_id"]
     project = await tenant.projects.find_one({"id": project_id, "org_id": org_id}, {"_id": 0})
@@ -1575,9 +1633,8 @@ async def get_project_dashboard(project_id: str, user: dict = Depends(get_curren
     org_id = user["org_id"]
     
     # ── Fetch project ───────────────────────────────────────────────────────
-    project = await tenant.projects.find_one({"id": project_id, "org_id": org_id}, {"_id": 0})
-    if not project:
-        raise HTTPException(status_code=404, detail="Project not found")
+    # BOT4-14 (FLOW-002): the same access as GET /projects/{id} — 404 unknown, 403 not mine
+    project = await _readable_project(user, project_id)
     
     # ── Card 1: Project Info ────────────────────────────────────────────────
     card_project = {

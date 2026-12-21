@@ -185,6 +185,24 @@ async def audit(session, user: Dict[str, Any], *, action: str, entity_type: str,
     return await record_event(db, event, session=session)
 
 
+async def stored_result(user: Dict[str, Any], key: str, action: str,
+                        fingerprint: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """BOT4-03: the answer already stored for this key (:func:`keyed_transaction`), read BEFORE
+    the checks on the current state — after the first call the state is the new one, so those
+    checks would refuse (or misread) the honest replay. ``None``: no completed attempt."""
+    from app.audit.idempotency import (IDEMPOTENCY_COLLECTION, IDEMPOTENCY_COMPLETED, _record_id,
+                                       request_fingerprint)
+    record = await db[IDEMPOTENCY_COLLECTION].find_one(
+        {"id": _record_id(user["org_id"], action, "%s:%s" % (user["id"], key)),
+         "tenant_id": user["org_id"]}, {"_id": 0})
+    if not record or record.get("status") != IDEMPOTENCY_COMPLETED:
+        return None
+    if record.get("request_fingerprint") != request_fingerprint(fingerprint):
+        raise refuse(409, "IDEMPOTENCY_KEY_REUSED",
+                     "Този Idempotency-Key вече е използван за друга заявка")
+    return json.loads(record["result_reference"])
+
+
 async def keyed_transaction(user: Dict[str, Any], key: str, action: str,
                             fingerprint: Dict[str, Any],
                             work: Callable[[Any], Awaitable[Dict[str, Any]]],

@@ -2,16 +2,17 @@
 Routes - Extra Works Draft + AI Proposal (M2 extension).
 Uses hybrid AI service (LLM + rule-based fallback).
 """
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException
 from typing import Optional, List
 from datetime import datetime, timezone
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+import math
 import uuid
 
 from app.db import db
 from app.tenancy.data_access import TenantData
 from app.tenancy.settings_identity import WORKER_RATES, settings_id
-from app.deps.auth import get_current_user
+from app.deps.auth import can_manage_project, get_current_user
 from app.permissions.money_write import (require_finance_read, require_money_write,
                                          strip_money_for_non_finance)
 from app.deps.modules import require_m2
@@ -69,7 +70,7 @@ class CreateOfferFromDrafts(BaseModel):
     draft_ids: List[str]
     title: Optional[str] = None
     currency: str = "EUR"
-    vat_percent: float = 20.0
+    vat_percent: float = Field(20.0, ge=0, le=100, allow_inf_nan=False)   # BOT4-19
 
 
 class AIProposalRequest(BaseModel):
@@ -174,12 +175,42 @@ def apply_hourly_pricing(proposal: dict, qty: float, org_rates: dict = None) -> 
 
 # ── Extra Work Draft CRUD ──────────────────────────────────────────
 
+# BOT4-29 (FLOW-007, FLOW-002): who creates, edits and deletes an extra work
+EXTRA_WRITE_ROLES = ("Admin", "Owner", "SiteManager")
+
+
+def _require_extra_write(user: dict) -> None:
+    if user.get("role") not in EXTRA_WRITE_ROLES:
+        raise HTTPException(status_code=403, detail="Insufficient permissions")
+
+
+def _extra_qty(value) -> float:
+    """BOT4-31 (FLOW-007): the quantity of an extra work is a finite number > 0 — dropped work
+    is „отпаднало“, not a minus. A plain text answer: the forms show it as it is."""
+    try:
+        qty = float(value) if not isinstance(value, bool) else 0.0
+    except (TypeError, ValueError):
+        qty = 0.0
+    if not (math.isfinite(qty) and qty > 0):
+        raise HTTPException(status_code=422, detail="Количеството трябва да е число, по-голямо от 0")
+    return qty
+
+
+async def _require_own_project(user: dict, project_id: str) -> None:
+    """BOT4-30 (FLOW-002): a SiteManager writes changes only on the projects they manage;
+    the company roles (Owner/Admin/Accountant) are checked by their own role list."""
+    if user.get("role") == "SiteManager" and not await can_manage_project(user, project_id):
+        raise HTTPException(status_code=403, detail="Access denied")
+
+
 @router.post("/extra-works", status_code=201)
 async def create_extra_work(data: ExtraWorkCreate, user: dict = Depends(require_m2)):
     tenant = _tenant(user)
     if user["role"] not in ["Admin", "Owner", "SiteManager"]:
         raise HTTPException(status_code=403, detail="Insufficient permissions")
     
+    await _require_own_project(user, data.project_id)
+    qty = _extra_qty(data.qty)
     from app.services.project_guards import check_project_writable
     await check_project_writable(data.project_id, user["org_id"], "допълнителни работи")
 
@@ -202,7 +233,7 @@ async def create_extra_work(data: ExtraWorkCreate, user: dict = Depends(require_
         "normalized_activity_type": None,
         "normalized_activity_subtype": None,
         "unit": data.unit,
-        "qty": data.qty,
+        "qty": qty,
         "ai_provider_used": None,
         "ai_material_price_per_unit": None,
         "ai_labor_price_per_unit": None,
@@ -260,14 +291,24 @@ async def get_extra_work(draft_id: str, user: dict = Depends(require_m2)):
 
 @router.put("/extra-works/{draft_id}")
 async def update_extra_work(draft_id: str, data: ExtraWorkUpdate, user: dict = Depends(require_m2)):
+    _require_extra_write(user)                           # BOT4-29
     tenant = _tenant(user)
     draft = await tenant.extra_work_drafts.find_one({"id": draft_id, "org_id": user["org_id"]})
     if not draft:
         raise HTTPException(status_code=404, detail="Draft not found")
+    await _require_own_project(user, draft["project_id"])
     if draft["status"] not in ["draft"]:
         raise HTTPException(status_code=400, detail="Can only edit draft items")
+    if (draft.get("change_decision") or {}).get("decision") == "authorized":
+        # BOT4-32: the approval is for this exact quantity, price and scope
+        raise HTTPException(status_code=409, detail={
+            "error_code": "CHANGE_AUTHORIZED",
+            "message": "Промяната е разрешена за изпълнение — за друго количество или цена "
+                       "направете нова промяна"})
     
     update = {k: v for k, v in data.model_dump().items() if v is not None}
+    if "qty" in update:
+        update["qty"] = _extra_qty(update["qty"])
     update["updated_at"] = datetime.now(timezone.utc).isoformat()
     await tenant.extra_work_drafts.update_one({"id": draft_id}, {"$set": update})
     return await tenant.extra_work_drafts.find_one({"id": draft_id}, {"_id": 0})
@@ -275,12 +316,20 @@ async def update_extra_work(draft_id: str, data: ExtraWorkUpdate, user: dict = D
 
 @router.delete("/extra-works/{draft_id}")
 async def delete_extra_work(draft_id: str, user: dict = Depends(require_m2)):
+    _require_extra_write(user)                           # BOT4-29
     tenant = _tenant(user)
     draft = await tenant.extra_work_drafts.find_one({"id": draft_id, "org_id": user["org_id"]})
     if not draft:
         raise HTTPException(status_code=404, detail="Draft not found")
+    await _require_own_project(user, draft["project_id"])
     if draft["status"] not in ["draft"]:
         raise HTTPException(status_code=400, detail="Can only delete draft items")
+    if draft.get("change_decision") or draft.get("payer_history"):
+        # CLAUDE §2.9: a change with a decision / a payer change is history — it is refused
+        # with „отказано“, not removed
+        raise HTTPException(status_code=409, detail={
+            "error_code": "CHANGE_HAS_HISTORY",
+            "message": "По промяната има решение — откажете я с причина, не се трие"})
     await tenant.extra_work_drafts.delete_one({"id": draft_id})
     return {"ok": True}
 
@@ -420,10 +469,12 @@ async def refine_ai_proposal(data: BatchAIRequest, user: dict = Depends(require_
 @router.post("/extra-works/{draft_id}/apply-ai")
 async def apply_ai_to_draft(draft_id: str, city: Optional[str] = None, user: dict = Depends(require_m2)):
     """Generate and apply AI proposal to an existing draft"""
+    _require_extra_write(user)                           # BOT4-29: it writes the price
     tenant = _tenant(user)
     draft = await tenant.extra_work_drafts.find_one({"id": draft_id, "org_id": user["org_id"]})
     if not draft:
         raise HTTPException(status_code=404, detail="Draft not found")
+    await _require_own_project(user, draft["project_id"])
     
     proposal = await hybrid_ai_proposal(draft["title"], draft["unit"], draft["qty"], city, user["org_id"])
     
@@ -611,16 +662,20 @@ async def batch_save_drafts(data: dict, user: dict = Depends(require_m2)):
     project = await tenant.projects.find_one({"id": project_id, "org_id": user["org_id"]})
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
+    await _require_own_project(user, project_id)
+    from app.services.project_guards import check_project_writable
+    await check_project_writable(project_id, user["org_id"], "допълнителни работи")   # BOT4-34
     
     lines = data.get("lines", [])
     if not lines:
         raise HTTPException(status_code=400, detail="No lines to save")
+    quantities = [_extra_qty(line.get("qty", 1)) for line in lines]      # before any write
     
     now = datetime.now(timezone.utc).isoformat()
     batch_id = str(uuid.uuid4())
     saved = []
     
-    for line in lines:
+    for line, qty in zip(lines, quantities):
         draft = {
             "id": str(uuid.uuid4()),
             "org_id": user["org_id"],
@@ -635,7 +690,7 @@ async def batch_save_drafts(data: dict, user: dict = Depends(require_m2)):
             "normalized_activity_type": line.get("activity_type"),
             "normalized_activity_subtype": line.get("activity_subtype"),
             "unit": line.get("unit", "m2"),
-            "qty": float(line.get("qty", 1)),
+            "qty": qty,
             "ai_provider_used": line.get("provider"),
             "ai_material_price_per_unit": line.get("material_price"),
             "ai_labor_price_per_unit": line.get("labor_price"),
@@ -964,10 +1019,49 @@ async def list_project_changes(project_id: str, user: dict = Depends(require_m2)
             "payers": list(PAYERS), "unassigned_payer": sum(1 for r in rows if r["payer"] == "tbd")}
 
 
+#: FLOW-003 „Interim Approval Receipt“: the carriers that come as a file (the third one, the
+#: protected page, is the acceptance of the additional offer itself)
+APPROVAL_FILE_METHODS = ("signed_pdf", "verified_email")
+
+
+async def _written_approval(tenant: TenantData, draft: dict, body: dict) -> dict:
+    """BOT4-32 (FLOW-007 „Писмено одобрение“): the client's written approval behind an
+    authorised client change — the accepted additional offer the change is in, or a file
+    (signed PDF / verified e-mail) of this tenant. Bound to the exact quantity and price.
+    „По телефона“ is not one → 409, nothing written."""
+    bound = {"qty": draft.get("qty"), "unit": draft.get("unit"),
+             "unit_price": draft.get("final_user_accepted_price") or draft.get("ai_total_price_per_unit")}
+    if draft.get("target_offer_id"):
+        offer = await tenant.offers.find_one(
+            {"id": draft["target_offer_id"]}, {"_id": 0, "id": 1, "status": 1, "version": 1})
+        if offer and offer.get("status") == "Accepted":
+            return {"method": "accepted_offer", "offer_id": offer["id"],
+                    "offer_version": offer.get("version"), **bound}
+    file_id = body.get("approval_file_id")
+    if isinstance(file_id, str) and file_id.strip():
+        from app.routes.offers import _check_evidence_file
+        method = body.get("approval_method")
+        if method not in APPROVAL_FILE_METHODS:
+            raise HTTPException(status_code=422, detail={
+                "error_code": "APPROVAL_METHOD_INVALID",
+                "message": "Писменото одобрение е подписан документ или потвърден имейл",
+                "allowed": list(APPROVAL_FILE_METHODS)})
+        await _check_evidence_file(tenant, {"project_id": draft["project_id"]}, file_id.strip())
+        return {"method": method, "file_id": file_id.strip(), **bound}
+    raise HTTPException(status_code=409, detail={
+        "error_code": "CLIENT_APPROVAL_REQUIRED",
+        "message": "Клиентът плаща — нужно е писмено одобрение: приета допълнителна оферта или "
+                   "подписан документ. Устно съгласие не е достатъчно"})
+
+
 @router.patch("/extra-works/{draft_id}/change")
-async def update_project_change(draft_id: str, body: dict, user: dict = Depends(require_m2)):
+@strip_money_for_non_finance   # the approval keeps the price; the SiteManager sees no money (R20)
+async def update_project_change(draft_id: str, body: dict, user: dict = Depends(require_m2),
+                                idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key")):
     """FLOW-007: set „Кой плаща“ and/or the decision (разрешено за изпълнение / отказано)
-    with a reason; every change is kept in ``payer_history`` and a canonical AuditEvent."""
+    with a reason; every change is kept in ``payer_history`` and a canonical AuditEvent.
+    BOT4-33: Idempotency-Key required (R29) — the same request again changes nothing."""
+    from app.permissions.money_input import MoneyWrite
     from app.services import project_lifecycle as lifecycle
     if user["role"] not in CHANGE_ROLES:
         raise HTTPException(status_code=403, detail="Insufficient permissions")
@@ -976,7 +1070,24 @@ async def update_project_change(draft_id: str, body: dict, user: dict = Depends(
     draft = await tenant.extra_work_drafts.find_one({"id": draft_id}, {"_id": 0})
     if not draft:
         raise HTTPException(status_code=404, detail="Draft not found")
+    await _require_own_project(user, draft["project_id"])
     reason = lifecycle.require_reason(body.get("reason"))
+    mw = await MoneyWrite.begin(user, "extra_work.change", idempotency_key,
+                                {**body, "draft_id": draft_id})
+    if not mw.replay_id:
+        async with mw:
+            await _apply_change(mw, tenant, user, draft, body, reason)
+            mw.result_id = draft_id
+    # no prices in the answer: the SiteManager sets the payer but sees no money (R20)
+    return await tenant.extra_work_drafts.find_one(
+        {"id": draft_id}, {"_id": 0, "id": 1, "project_id": 1, "title": 1, "payer": 1,
+                           "change_decision": 1, "payer_history": 1, "status": 1})
+
+
+async def _apply_change(mw, tenant: TenantData, user: dict, draft: dict, body: dict,
+                        reason: str) -> None:
+    from app.services import project_lifecycle as lifecycle
+    draft_id = draft["id"]
     now = datetime.now(timezone.utc).isoformat()
     upd: dict = {"updated_at": now}
     diff: dict = {}
@@ -1000,17 +1111,20 @@ async def update_project_change(draft_id: str, body: dict, user: dict = Depends(
         upd["change_decision"] = {"decision": decision, "reason": reason, "by": user["id"],
                                   "at": now}
         diff["decision"] = decision
+    decided = upd.get("change_decision") or draft.get("change_decision") or {}
+    if decided.get("decision") == "authorized" and not decided.get("approval") \
+            and (upd.get("payer") or draft.get("payer")) == "client":
+        # also when an authorised change is moved to the client afterwards
+        upd["change_decision"] = {**decided, "approval": await _written_approval(tenant, draft, body)}
+        diff["approval"] = upd["change_decision"]["approval"]
     if not diff:
         raise HTTPException(status_code=400, detail={
             "error_code": "NOTHING_TO_CHANGE", "message": "Посочете платец или решение"})
+    entry_id = mw.new_id("history")          # one entry per key, also after an interrupted try
     await tenant.extra_work_drafts.update_one(
-        {"id": draft_id}, {"$set": upd,
-                           "$push": {"payer_history": {**diff, "reason": reason, "by": user["id"],
-                                                       "at": now}}})
-    await lifecycle.audit(None, user, action="extra_work.change_updated",
-                          entity_type="extra_work_draft", entity_id=draft_id, reason=reason,
-                          diff=diff, key=None, source_flow="FLOW-007")
-    # no prices in the answer: the SiteManager sets the payer but sees no money (R20)
-    return await tenant.extra_work_drafts.find_one(
-        {"id": draft_id}, {"_id": 0, "id": 1, "project_id": 1, "title": 1, "payer": 1,
-                           "change_decision": 1, "payer_history": 1, "status": 1})
+        {"id": draft_id, "payer_history.id": {"$ne": entry_id}},
+        {"$set": upd, "$push": {"payer_history": {"id": entry_id, **diff, "reason": reason,
+                                                  "by": user["id"], "at": now}}})
+    await mw.step("audit", lambda: lifecycle.audit(
+        None, user, action="extra_work.change_updated", entity_type="extra_work_draft",
+        entity_id=draft_id, reason=reason, diff=diff, key=mw.key, source_flow="FLOW-007"))

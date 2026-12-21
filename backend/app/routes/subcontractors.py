@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
 from typing import Optional, List
 import logging
+import math
 
 logger = logging.getLogger(__name__)
 from datetime import datetime, timezone
@@ -18,9 +19,10 @@ import uuid
 
 from app.db import db
 from app.tenancy.data_access import TenantData
-from app.deps.auth import get_current_user
+from app.deps.auth import can_manage_project, get_current_user
 from app.deps.modules import require_m2
 from app.utils.audit import log_audit
+from app.services.project_guards import refuse_if_closed
 from app.permissions.money_write import require_money_write, require_finance_read, strip_money_for_non_finance
 from app.permissions.money_input import MoneyWrite, money_value, project_in_tenant  # SEC-01-C03
 from app.services import payment_core                    # П2 step 2 (Р117): the one ledger writer
@@ -136,9 +138,25 @@ class PackageCreate(BaseModel):
 
 PKG_STATUSES = ["draft", "confirmed", "in_progress", "partially_certified", "completed", "closed"]
 
+# BOT4-22 (FLOW-021, FLOW-002): who prepares subcontractors, packages, their lines and acts —
+# the office, and the SiteManager of THAT project. Confirming an act and paying keep their own
+# finance check (SEC-01-C02). Deny by default for every other role.
+SUB_WRITE_ROLES = ("Owner", "Admin", "Accountant", "SiteManager")
+
+
+async def _require_sub_write(user: dict, project_id: Optional[str] = None) -> None:
+    role = user.get("role")
+    if role not in SUB_WRITE_ROLES or (
+            role == "SiteManager" and project_id is not None
+            and not await can_manage_project(user, project_id)):
+        raise HTTPException(status_code=403, detail={
+            "error_code": "SUBCONTRACT_WRITE_FORBIDDEN",
+            "message": "Подизпълнител, пакет и акт се правят от офиса или от ръководителя на обекта"})
+
 
 @router.post("/subcontractors", status_code=201)
 async def create_subcontractor(data: SubcontractorCreate, user: dict = Depends(require_m2)):
+    await _require_sub_write(user)                       # BOT4-22
     tenant = _tenant(user)
     now = datetime.now(timezone.utc).isoformat()
     sub = {
@@ -181,11 +199,14 @@ async def _get_next_pkg_no(org_id):
 
 @router.post("/subcontractor-packages", status_code=201)
 async def create_package(data: PackageCreate, user: dict = Depends(require_m2)):
+    await _require_sub_write(user)                       # BOT4-22
     tenant = _tenant(user)
     org_id = user["org_id"]
     project = await tenant.projects.find_one({"id": data.project_id, "org_id": org_id})
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
+    await _require_sub_write(user, data.project_id)
+    await refuse_if_closed(tenant, data.project_id, "наряди")                       # BOT4-10
     sub = await tenant.subcontractors.find_one({"id": data.subcontractor_id, "org_id": org_id})
     if not sub:
         raise HTTPException(status_code=404, detail="Subcontractor not found")
@@ -239,10 +260,12 @@ async def get_package(pkg_id: str, request: Request = None, user: dict = Depends
 
 @router.post("/subcontractor-packages/{pkg_id}/confirm")
 async def confirm_package(pkg_id: str, user: dict = Depends(require_m2)):
+    await _require_sub_write(user)                       # BOT4-22
     tenant = _tenant(user)
     pkg = await tenant.subcontractor_packages.find_one({"id": pkg_id, "org_id": user["org_id"]})
     if not pkg:
         raise HTTPException(status_code=404, detail="Package not found")
+    await _require_sub_write(user, pkg["project_id"])
     if pkg["status"] != "draft":
         raise HTTPException(status_code=400, detail="Only draft packages can be confirmed")
     lines = await tenant.subcontractor_package_lines.count_documents({"package_id": pkg_id})
@@ -266,10 +289,12 @@ async def confirm_package(pkg_id: str, user: dict = Depends(require_m2)):
 
 @router.post("/subcontractor-packages/{pkg_id}/close")
 async def close_package(pkg_id: str, user: dict = Depends(require_m2)):
+    await _require_sub_write(user)                       # BOT4-22
     tenant = _tenant(user)
     pkg = await tenant.subcontractor_packages.find_one({"id": pkg_id, "org_id": user["org_id"]})
     if not pkg:
         raise HTTPException(status_code=404, detail="Package not found")
+    await _require_sub_write(user, pkg["project_id"])
     if pkg["status"] in ["draft", "closed"]:
         raise HTTPException(status_code=400, detail=f"Cannot close package in {pkg['status']} status")
     now = datetime.now(timezone.utc).isoformat()
@@ -308,11 +333,13 @@ async def _get_assigned_qty(org_id: str, offer_line_id: str, exclude_pkg_id: str
 
 @router.post("/subcontractor-packages/{pkg_id}/lines", status_code=201)
 async def add_package_lines(pkg_id: str, data: dict, user: dict = Depends(require_m2)):
+    await _require_sub_write(user)                       # BOT4-22
     tenant = _tenant(user)
     org_id = user["org_id"]
     pkg = await tenant.subcontractor_packages.find_one({"id": pkg_id, "org_id": org_id})
     if not pkg:
         raise HTTPException(status_code=404, detail="Package not found")
+    await _require_sub_write(user, pkg["project_id"])
     if pkg["status"] != "draft":
         raise HTTPException(status_code=400, detail="Can only add lines to draft packages")
 
@@ -389,9 +416,12 @@ async def add_package_lines(pkg_id: str, data: dict, user: dict = Depends(requir
 @router.post("/subcontractor-packages/{pkg_id}/lines-from-offer/{offer_id}", status_code=201)
 async def add_lines_from_offer(pkg_id: str, offer_id: str, user: dict = Depends(require_m2)):
     """Populate package lines from offer lines with availability check"""
+    await _require_sub_write(user)                       # BOT4-22
     tenant = _tenant(user)
     org_id = user["org_id"]
     pkg = await tenant.subcontractor_packages.find_one({"id": pkg_id, "org_id": org_id})
+    if pkg:
+        await _require_sub_write(user, pkg["project_id"])
     if not pkg or pkg["status"] != "draft":
         raise HTTPException(status_code=400, detail="Package must be draft")
 
@@ -432,10 +462,12 @@ async def add_lines_from_offer(pkg_id: str, offer_id: str, user: dict = Depends(
 
 @router.delete("/subcontractor-package-lines/{line_id}")
 async def remove_package_line(line_id: str, user: dict = Depends(require_m2)):
+    await _require_sub_write(user)                       # BOT4-22
     tenant = _tenant(user)
     line = await tenant.subcontractor_package_lines.find_one({"id": line_id, "org_id": user["org_id"]})
     if not line:
         raise HTTPException(status_code=404, detail="Line not found")
+    await _require_sub_write(user, line["project_id"])
     pkg = await tenant.subcontractor_packages.find_one({"id": line["package_id"]})
     if not pkg or pkg["status"] != "draft":
         raise HTTPException(status_code=400, detail="Can only remove lines from draft packages")
@@ -457,26 +489,66 @@ async def _get_next_act_no(org_id):
     return f"SA-{n:04d}"
 
 
+def _act_qty(value) -> float:
+    """BOT4-23 (FLOW-021): a certified quantity is a finite number > 0; a correction of a
+    confirmed act is its own reversal, never a minus line (422 before any write)."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)) \
+            or not math.isfinite(value) or value <= 0:
+        raise HTTPException(status_code=422, detail={
+            "error_code": "ACT_QTY_INVALID", "field": "current_certified_qty",
+            "message": "Актуваното количество е число > 0"})
+    return float(value)
+
+
 @router.post("/subcontractor-acts", status_code=201)
-async def create_subcontractor_act(data: dict, user: dict = Depends(require_m2)):
+async def create_subcontractor_act(data: dict, user: dict = Depends(require_m2),
+                                   idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key")):
+    """A draft act of the measured quantities. BOT4-28: Idempotency-Key required (R29) — the
+    same request again returns the first act; one canonical AuditEvent per act."""
+    await _require_sub_write(user)                       # BOT4-22
     tenant = _tenant(user)
     org_id = user["org_id"]
     pkg_id = data.get("package_id")
     pkg = await tenant.subcontractor_packages.find_one({"id": pkg_id, "org_id": org_id})
     if not pkg:
         raise HTTPException(status_code=404, detail="Package not found")
+    await _require_sub_write(user, pkg["project_id"])
+    mw = await MoneyWrite.begin(user, "subcontract.act.create", idempotency_key, data)
+    if mw.replay_id:
+        return await tenant.subcontractor_acts.find_one({"id": mw.replay_id}, {"_id": 0})
+    async with mw:
+        act = await _new_subcontractor_act(mw, tenant, user, pkg, data)
+        mw.result_id = act["id"]
+    return act
+
+
+async def _new_subcontractor_act(mw: MoneyWrite, tenant, user: dict, pkg: dict, data: dict) -> dict:
+    org_id, pkg_id = user["org_id"], pkg["id"]
+    await refuse_if_closed(tenant, pkg["project_id"], "актове")                     # BOT4-10
     if pkg["status"] == "draft":
         raise HTTPException(status_code=400, detail="Package must be confirmed before creating acts")
 
     now = datetime.now(timezone.utc).isoformat()
+    if not isinstance(data.get("lines"), list) or not data["lines"] \
+            or not all(isinstance(al, dict) for al in data["lines"]):
+        raise HTTPException(status_code=422, detail={
+            "error_code": "ACT_LINES_REQUIRED", "message": "Актът има поне един ред"})
     act_lines = []
-    for al in data.get("lines", []):
+    in_this_act: dict = {}      # BOT4-26: the same line twice counts together
+    for al in data["lines"]:
         pl_id = al.get("package_line_id")
-        pl = await tenant.subcontractor_package_lines.find_one({"id": pl_id}, {"_id": 0})
+        # BOT4-24 (FLOW-021): only a line of THIS package; an unknown or foreign line refuses
+        # the act instead of silently leaving it out
+        pl = await tenant.subcontractor_package_lines.find_one(
+            {"id": pl_id, "package_id": pkg_id}, {"_id": 0}) if isinstance(pl_id, str) else None
         if not pl:
-            continue
-        current_qty = float(al.get("current_certified_qty", 0))
-        remaining = pl.get("remaining_qty", 0)
+            raise HTTPException(status_code=404, detail={
+                "error_code": "ACT_LINE_NOT_IN_PACKAGE", "package_line_id": pl_id,
+                "message": "Редът не е от този пакет"})
+        current_qty = _act_qty(al.get("current_certified_qty"))
+        earlier = in_this_act.get(pl_id, 0.0)
+        in_this_act[pl_id] = earlier + current_qty
+        remaining = pl.get("remaining_qty", 0) - earlier
         if current_qty > remaining + 0.01:
             raise HTTPException(status_code=400, detail=f"Certification exceeds remaining: {pl.get('activity_name','')} remaining={remaining}, requested={current_qty}")
 
@@ -486,9 +558,9 @@ async def create_subcontractor_act(data: dict, user: dict = Depends(require_m2))
             "activity_name": pl.get("activity_name", ""),
             "unit": pl.get("unit", ""),
             "assigned_qty": pl.get("assigned_qty", 0),
-            "previously_certified_qty": pl.get("certified_qty", 0),
+            "previously_certified_qty": round(pl.get("certified_qty", 0) + earlier, 2),
             "current_certified_qty": current_qty,
-            "total_certified_qty": round(pl.get("certified_qty", 0) + current_qty, 2),
+            "total_certified_qty": round(pl.get("certified_qty", 0) + earlier + current_qty, 2),
             "subcontract_unit_price": pl.get("subcontract_unit_price", 0),
             "current_certified_total": round(current_qty * pl.get("subcontract_unit_price", 0), 2),
             "remaining_qty": round(remaining - current_qty, 2),
@@ -497,7 +569,7 @@ async def create_subcontractor_act(data: dict, user: dict = Depends(require_m2))
     certified_total = sum(al["current_certified_total"] for al in act_lines)
     retention = _act_retention(data, certified_total)            # RC90 WP-12 (FLOW-021)
     act = {
-        "id": str(uuid.uuid4()), "org_id": org_id,
+        "id": mw.new_id("act"), "org_id": org_id,
         "package_id": pkg_id, "subcontractor_id": pkg["subcontractor_id"],
         "project_id": pkg["project_id"],
         "act_no": await _get_next_act_no(org_id),
@@ -512,8 +584,25 @@ async def create_subcontractor_act(data: dict, user: dict = Depends(require_m2))
         "created_by": user["id"],
         **retention,
     }
-    await tenant.subcontractor_acts.insert_one(act)
-    return {k: v for k, v in act.items() if k != "_id"}
+    async with mw.insert_once():
+        await tenant.subcontractor_acts.insert_one(mw.unique(dict(act)))
+    act = await tenant.subcontractor_acts.find_one({"id": act["id"]}, {"_id": 0})
+    await mw.step("audit", lambda: _act_event(user, act, "subcontract.act_created", mw.key))
+    return act
+
+
+async def _act_event(user: dict, act: dict, action: str, key: Optional[str]) -> None:
+    """The canonical AuditEvent (W0-04) of a subcontractor act (FLOW-021)."""
+    from app.services import project_lifecycle as lifecycle
+    await lifecycle.audit(None, user, action=action, entity_type="subcontractor_act",
+                          entity_id=act["id"], reason=None, key=key, source_flow="FLOW-021",
+                          diff={"act_no": act.get("act_no"), "package_id": act.get("package_id"),
+                                "project_id": act.get("project_id"),
+                                "certified_total": act.get("certified_total"),
+                                "retention_amount": act.get("retention_amount"),
+                                "lines": [{"package_line_id": ln.get("package_line_id"),
+                                           "qty": ln.get("current_certified_qty")}
+                                          for ln in act.get("lines") or []]})
 
 
 @router.get("/subcontractor-acts")
@@ -530,6 +619,104 @@ async def list_subcontractor_acts(
     if not await advance_visible(request, user):          # FG-128
         return [_strip(a, ADVANCE_ACT_FIELDS) for a in acts]
     return acts
+
+
+async def _certify_act_lines(tenant, act: dict) -> List[dict]:
+    """BOT4-25 (FLOW-021 „плащане/актуване над измереното“): the act's quantities ADDED to the
+    package lines as they are now — not the totals frozen in the draft, which another act may
+    have changed since. ``certified_act_ids`` on the line (new field) counts an act once, so a
+    repeated confirm changes nothing; the write is a compare-and-set on ``certified_qty``, so
+    two acts confirmed together cannot both take the same remainder. Over the assigned
+    quantity → 409 and the lines this call already moved are put back. Returns the act lines
+    with the real „досега / общо / остатък“."""
+    act_id, wanted, price = act["id"], {}, {}
+    for al in act.get("lines") or []:
+        wanted[al["package_line_id"]] = wanted.get(al["package_line_id"], 0.0) \
+            + float(al.get("current_certified_qty") or 0)
+        price[al["package_line_id"]] = float(al.get("subcontract_unit_price") or 0)
+    before: dict = {}
+    moved: List[str] = []
+
+    async def shift(pl_id: str, qty: float, marker: dict) -> None:
+        """certified_qty += qty (qty < 0 puts it back); retried while someone else writes."""
+        for _ in range(20):
+            pl = await tenant.subcontractor_package_lines.find_one({"id": pl_id}, {"_id": 0})
+            if not pl:
+                raise HTTPException(status_code=409, detail={
+                    "error_code": "ACT_LINE_NOT_IN_PACKAGE", "package_line_id": pl_id,
+                    "message": "Ред от акта вече не е в пакета"})
+            counted = act_id in (pl.get("certified_act_ids") or [])
+            done, assigned = float(pl.get("certified_qty") or 0), float(pl.get("assigned_qty") or 0)
+            if qty > 0:
+                before[pl_id] = done - (qty if counted else 0)
+            if counted == (qty > 0):
+                return                                     # already counted / already put back
+            total = round(done + qty, 4)
+            if qty > 0 and total > assigned + 0.01:
+                raise HTTPException(status_code=409, detail={
+                    "error_code": "ACT_EXCEEDS_REMAINING", "package_line_id": pl_id,
+                    "message": "Актът надвишава остатъка по „%s“: остават %.2f, актът е за %.2f"
+                               % (pl.get("activity_name") or "", assigned - done, qty)})
+            left = round(assigned - total, 4)
+            res = await tenant.subcontractor_package_lines.update_one(
+                {"id": pl_id, "certified_qty": pl.get("certified_qty")},
+                {"$set": {"certified_qty": total, "certified_total": round(total * price[pl_id], 2),
+                          "remaining_qty": left, "remaining_value": round(left * price[pl_id], 2)},
+                 **marker})
+            if res.matched_count:
+                return
+        raise HTTPException(status_code=409, detail={
+            "error_code": "ACT_LINE_BUSY", "message": "Редът се актува от друг акт — опитайте отново"})
+
+    try:
+        for pl_id, qty in wanted.items():
+            await shift(pl_id, qty, {"$addToSet": {"certified_act_ids": act_id}})
+            moved.append(pl_id)
+    except HTTPException:
+        for pl_id in moved:
+            await shift(pl_id, -wanted[pl_id], {"$pull": {"certified_act_ids": act_id}})
+        raise
+    out, sofar = [], dict(before)
+    for al in act.get("lines") or []:
+        pl_id, qty = al["package_line_id"], float(al.get("current_certified_qty") or 0)
+        prev = sofar[pl_id]
+        sofar[pl_id] = prev + qty
+        out.append({**al, "previously_certified_qty": round(prev, 2),
+                    "total_certified_qty": round(prev + qty, 2),
+                    "remaining_qty": round(float(al.get("assigned_qty") or 0) - prev - qty, 2)})
+    return out
+
+
+async def _package_certified_totals(tenant, pkg_id: str, now: str,
+                                    confirming: Optional[dict] = None) -> None:
+    """The certified side of the package from its rows (repeatable): certified / remaining from
+    the lines, ``retention_held_total`` from the confirmed acts (+ the one being confirmed) —
+    in ONE update, so the payment cap never sees a certified act without its retention."""
+    all_pl = await tenant.subcontractor_package_lines.find({"package_id": pkg_id}, {"_id": 0}).to_list(None)
+    total_cert = sum(l.get("certified_total", 0) for l in all_pl)
+    contract_total = sum(l.get("subcontract_total", 0) for l in all_pl)
+    pkg_status = "in_progress"
+    if sum(l.get("remaining_qty", 0) for l in all_pl) <= 0:
+        pkg_status = "completed"
+    elif total_cert > 0:
+        pkg_status = "partially_certified"
+    held = {a["id"]: float(a.get("retention_amount") or 0)
+            for a in await tenant.subcontractor_acts.find(
+                {"package_id": pkg_id, "status": "confirmed"},
+                {"_id": 0, "id": 1, "retention_amount": 1}).to_list(None)}
+    if confirming is not None:
+        held[confirming["id"]] = float(confirming.get("retention_amount") or 0)
+    pkg = await tenant.subcontractor_packages.find_one({"id": pkg_id}) or {}
+    upd = {"certified_total": round(total_cert, 2),
+           "remaining_contract_total": round(contract_total - total_cert, 2),
+           "status": pkg_status, "updated_at": now}
+    if sum(held.values()) > 0 or pkg.get("retention_held_total"):
+        # RC90 WP-12: the retention of the acts is held on the package until it is released
+        upd["retention_held_total"] = round(sum(held.values()), 2)
+    # SUB-ADV-01: what is still owed = certified - paid - advance already deducted.
+    upd["payable_total"] = _payable(total_cert, {**pkg, **upd},
+                                    await _retention_matured(tenant, pkg_id))
+    await tenant.subcontractor_packages.update_one({"id": pkg_id}, {"$set": upd})
 
 
 @router.post("/subcontractor-acts/{act_id}/confirm")
@@ -552,53 +739,21 @@ async def confirm_subcontractor_act(
         raise HTTPException(status_code=403, detail={
             "error_code": "ACT_AUTHOR_CANNOT_CONFIRM",
             "message": "Авторът на акта не може да го потвърди — потвърждава друг човек"})
+    await refuse_if_closed(tenant, act.get("project_id"), "потвърдени актове")      # BOT4-10
 
     now = datetime.now(timezone.utc).isoformat()
 
-    # Update package lines
-    for al in act.get("lines", []):
-        pl_id = al["package_line_id"]
-        new_cert = al["total_certified_qty"]
-        new_cert_total = round(new_cert * al["subcontract_unit_price"], 2)
-        new_remaining = round(al["assigned_qty"] - new_cert, 2)
-        await tenant.subcontractor_package_lines.update_one({"id": pl_id}, {"$set": {
-            "certified_qty": new_cert, "certified_total": new_cert_total,
-            "remaining_qty": new_remaining,
-            "remaining_value": round(new_remaining * al["subcontract_unit_price"], 2),
-        }})
-
-    # Update package totals
+    # BOT4-25: the lines first (each act counted once per line, over the assigned → 409), then
+    # the package, then the act. Every step can be repeated after an interruption.
+    act_lines = await _certify_act_lines(tenant, act)
     pkg_id = act["package_id"]
-    all_pl = await tenant.subcontractor_package_lines.find({"package_id": pkg_id}, {"_id": 0}).to_list(200)
-    total_cert = sum(l.get("certified_total", 0) for l in all_pl)
-    contract_total = sum(l.get("subcontract_total", 0) for l in all_pl)
-    total_remaining = sum(l.get("remaining_qty", 0) for l in all_pl)
-
-    pkg_status = "in_progress"
-    if total_remaining <= 0:
-        pkg_status = "completed"
-    elif total_cert > 0:
-        pkg_status = "partially_certified"
-
-    await tenant.subcontractor_packages.update_one({"id": pkg_id}, {"$set": {
-        "certified_total": round(total_cert, 2),
-        # SUB-ADV-01: what is still owed = certified - paid - advance already deducted.
-        "payable_total": _payable(total_cert, await tenant.subcontractor_packages.find_one({"id": pkg_id})),
-        "remaining_contract_total": round(contract_total - total_cert, 2),
-        "status": pkg_status, "updated_at": now,
-    }})
-
-    res = await tenant.subcontractor_acts.update_one(
+    await _package_certified_totals(tenant, pkg_id, now, confirming=act)
+    await tenant.subcontractor_acts.update_one(
         {"id": act_id, "status": "draft"},
         {"$set": {"status": "confirmed", "confirmed_at": now, "confirmed_by": user["id"],
-                  "updated_at": now}})
-    if float(act.get("retention_amount") or 0) > 0 and res.modified_count == 1:
-        # RC90 WP-12: the retention of the act is held on the package until it is released
-        await tenant.subcontractor_packages.update_one(
-            {"id": pkg_id}, {"$inc": {"retention_held_total": round(float(act["retention_amount"]), 2)}})
-        pkg_now = await tenant.subcontractor_packages.find_one({"id": pkg_id})
-        await tenant.subcontractor_packages.update_one(
-            {"id": pkg_id}, {"$set": {"payable_total": _payable(pkg_now.get("certified_total"), pkg_now)}})
+                  "lines": act_lines, "updated_at": now}})
+    await _package_certified_totals(tenant, pkg_id, now)      # + an act confirmed meanwhile
+    await _act_event(user, {**act, "lines": act_lines}, "subcontract.act_confirmed", None)
     await log_audit(user["org_id"], user["id"], user.get("email", ""), "confirmed",
                     "subcontractor_act", act_id,
                     {"created_by": act.get("created_by"), "confirmed_by": user["id"],
@@ -798,13 +953,29 @@ ADVANCE_REVERSE_ACTION = "finance.subcontractor_advance_reversal.execute"
 NOT_ADVANCE = {"kind": {"$ne": ADVANCE_KIND}}
 
 
-def _payable(certified: float, pkg: Optional[dict]) -> float:
+async def _retention_matured(tenant, pkg_id: str) -> float:
+    """BOT4-27 (FLOW-004 „падеж“): the retention of the confirmed acts whose due date has
+    come — payable like the rest. Without a due date it stays held."""
+    today = datetime.now(timezone.utc).date().isoformat()
+    rows = await tenant.subcontractor_acts.find(
+        {"package_id": pkg_id, "status": "confirmed", "retention_due_date": {"$lte": today}},
+        {"_id": 0, "retention_amount": 1}).to_list(None)
+    return round(sum(float(r.get("retention_amount") or 0) for r in rows), 2)
+
+
+def _retention_held(matured: float) -> dict:
+    """The retention still held on the package, as an expression of ``retention_held_total``
+    (read in the same atomic update as ``certified_total``)."""
+    return {"$max": [0, {"$subtract": [{"$ifNull": ["$retention_held_total", 0]}, matured]}]}
+
+
+def _payable(certified: float, pkg: Optional[dict], matured: float = 0.0) -> float:
     """What is still owed on the package: certified - paid - advance deducted (>= 0).
-    RC90 WP-12: minus the retention held (FLOW-021 „ретенции“) — shown as payable later."""
+    RC90 WP-12: minus the retention held (FLOW-021 „ретенции“) — payable once it is due."""
     pkg = pkg or {}
     return max(0.0, round(float(certified or 0) - float(pkg.get("paid_total") or 0)
                           - float(pkg.get("advance_deducted_total") or 0)
-                          - float(pkg.get("retention_held_total") or 0), 2))
+                          - max(0.0, float(pkg.get("retention_held_total") or 0) - matured), 2))
 
 
 def _act_retention(data: dict, certified_total: float) -> dict:
@@ -869,6 +1040,7 @@ async def _reserve_within_certified(tenant, pkg_id: str, amount: float, reservat
     keys can never both pass):
 
       * committed + amount + deducted <= certified_total   (FG-90, PAYMENT_EXCEEDS_CERTIFIED)
+        minus the retention still held (BOT4-27)           (PAYMENT_EXCEEDS_RETENTION)
       * deducted <= advance_total (confirmed) - deducted - deductions pending
                                                          (ADVANCE_DEDUCTION_EXCEEDS_OUTSTANDING)
       * deducted + pending on this act + deducted <= the act's certified total
@@ -890,8 +1062,10 @@ async def _reserve_within_certified(tenant, pkg_id: str, amount: float, reservat
 
     def once(field_expr, new_value):        # unchanged when this id is already reserved
         return {"$cond": [already, field_expr, new_value]}
+    matured = await _retention_matured(tenant, pkg_id)
     conds = [{"$lte": [{"$add": [_COMMITTED, amount + deducted]},
-                       {"$add": [{"$ifNull": ["$certified_total", 0]}, _CENT]}]},
+                       {"$add": [{"$subtract": [{"$ifNull": ["$certified_total", 0]},
+                                                _retention_held(matured)]}, _CENT]}]},
              # F-76-01: the contract headroom holds for an ordinary payment too (the deducted
              # part only moves from the outstanding advance into committed).
              _within_contract(amount)]
@@ -944,6 +1118,14 @@ async def _reserve_within_certified(tenant, pkg_id: str, amount: float, reservat
             "error_code": "PAYMENT_EXCEEDS_PACKAGE_VALUE",
             "message": "Плащането заедно с неприспаднатия аванс надвишава договорната стойност "
                        "на пакета; приспаднете аванса изрично по акта"})
+    held = max(0.0, float(pkg.get("retention_held_total") or 0) - matured)
+    if held > 0 and not over_certified \
+            and committed + amount + deducted > float(pkg.get("certified_total") or 0) - held + _CENT:
+        raise HTTPException(status_code=409, detail={
+            "error_code": "PAYMENT_EXCEEDS_RETENTION",
+            "message": "По пакета са задържани %.2f до падежа им; сега могат да се платят най-много "
+                       "%.2f" % (held, max(0.0, float(pkg.get("certified_total") or 0) - held
+                                           - committed))})
     raise HTTPException(status_code=409, detail={
         "error_code": "PAYMENT_EXCEEDS_CERTIFIED",
         "message": "Плащането надвишава актуваното (сертифицираното) по пакета; "
@@ -994,7 +1176,7 @@ async def _refresh_package_totals(tenant, pkg_id: str, now: str) -> None:
     advance_pending_total / advance_deduction_pending_total  reserved, not yet confirmed
                       (an interrupted request; its retry with the same key confirms it);
     advance_outstanding     advance_total - advance_deducted_total;
-    payable_total     certified - paid - advance deducted (>= 0);
+    payable_total     certified - paid - advance deducted - retention still held (>= 0);
     cash_out_total    the whole cash flow to the package: advances + ordinary payments
                       (= аванс + плащания по актове бруто − приспаднато)."""
     # FG-105 (#69): summed in the database — every payment of the package is counted.
@@ -1003,6 +1185,7 @@ async def _refresh_package_totals(tenant, pkg_id: str, now: str) -> None:
         {"$group": {"_id": None, "total": {"$sum": "$amount"}}},
     ]).to_list(1)
     paid = round(float(agg[0]["total"]) if agg else 0.0, 2)
+    held = _retention_held(await _retention_matured(tenant, pkg_id))          # BOT4-27
     await tenant.subcontractor_packages.update_one({"id": pkg_id}, [{"$set": {
         "paid_total": paid,
         "advance_total": {"$round": [_ADV_TOTAL, 2]},
@@ -1011,7 +1194,8 @@ async def _refresh_package_totals(tenant, pkg_id: str, now: str) -> None:
         "advance_deduction_pending_total": {"$round": [_DED_PENDING, 2]},
         "advance_outstanding": {"$round": [{"$subtract": [_ADV_TOTAL, _ADV_DEDUCTED]}, 2]},
         "payable_total": {"$max": [0, {"$round": [{"$subtract": [
-            {"$subtract": [{"$ifNull": ["$certified_total", 0]}, paid]}, _ADV_DEDUCTED]}, 2]}]},
+            {"$subtract": [{"$ifNull": ["$certified_total", 0]}, paid]},
+            {"$add": [_ADV_DEDUCTED, held]}]}, 2]}]},
         "cash_out_total": {"$round": [{"$add": [_ADV_TOTAL, paid]}, 2]},
         "updated_at": now,
     }}])

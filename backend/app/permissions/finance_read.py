@@ -368,6 +368,12 @@ FINANCE_READS: List[FinanceRead] = [
        "finance.project_financial_close_check.read", R20_2, CANON_PROJECT),
     # FLOW-007 „Промени по обекта“: who pays / status for everyone, prices for finance only
     _E("GET", "/api/projects/{project_id}/changes", MONEY_VALUES_READ, R20_5M, CANON_D1),
+    # the approval of a change keeps its price (BOT4-32)
+    _E("PATCH", "/api/extra-works/{draft_id}/change", MONEY_VALUES_READ, R20_5M, CANON_D1),
+    # BOT5-01 (Р182): the project record carries the planned budget
+    _E("GET", "/api/projects", MONEY_VALUES_READ, R20_5M, CANON_PROJECT),
+    _E("GET", "/api/projects/{project_id}", MONEY_VALUES_READ, R20_5M, CANON_PROJECT),
+    _E("PUT", "/api/projects/{project_id}", MONEY_VALUES_READ, R20_5M, CANON_PROJECT),
     # === RC90 WP-12 FINANCE_READS END ===
 
     # === RC90 WP-13 FINANCE_READS BEGIN ===

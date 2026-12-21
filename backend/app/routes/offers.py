@@ -167,22 +167,33 @@ async def _draft_was_used(tenant: TenantData, offer: dict) -> bool:
         {"offer_id": offer["id"], "event_type": "sent"}, {"_id": 0, "id": 1}))
 
 
-async def _check_evidence_file(tenant: TenantData, offer: dict, file_id: str) -> None:
+async def _check_evidence_file(tenant: TenantData, offer: dict, file_id: str) -> dict:
     """Addendum A §3 (CLAUDE.md §2.6): the evidence of an acceptance is a file of THIS tenant,
-    linked to this offer's project or not linked yet — otherwise 422, nothing written.
+    not archived, linked to this offer's project or not linked yet — otherwise 422, nothing
+    written. A file linked to several records (WP-10 ``relations``) counts by any active link.
     The store is ``media_files``: the canonical File Registry (W0-06) is not built yet
     (debt D-OFF01-12)."""
-    media = await tenant.media_files.get(file_id, {"_id": 0, "id": 1, "context_type": 1,
-                                                   "context_id": 1})
+    from app.services.media import registry as reg
+    media = await tenant.media_files.get(file_id, {
+        "_id": 0, "id": 1, "context_type": 1, "context_id": 1, "relations": 1, "status": 1,
+        "mime_type": 1, "content_type": 1})
     if not media:
         raise HTTPException(status_code=422, detail={
             "error_code": "EVIDENCE_FILE_NOT_FOUND",
             "message": "Файлът-доказателство не е намерен в тази фирма"})
+    if reg.is_archived(media):
+        raise HTTPException(status_code=422, detail={
+            "error_code": "EVIDENCE_FILE_ARCHIVED",
+            "message": "Файлът-доказателство е архивиран — приложете друг или го върнете от архива"})
     ctype, cid = media.get("context_type"), media.get("context_id")
-    if cid and not (ctype == "project" and cid == offer.get("project_id")):
+    pid = offer.get("project_id")
+    linked_here = any(r.get("type") == "project" and r.get("id") == pid
+                      for r in reg.active_relations(media))
+    if cid and not linked_here and not (ctype == "project" and cid == pid):
         raise HTTPException(status_code=422, detail={
             "error_code": "EVIDENCE_FILE_NOT_LINKABLE",
             "message": "Файлът-доказателство е свързан с друг запис"})
+    return media
 
 
 # OFF79-03: every write to a draft carries "still an unsent draft" in its own filter, so a
@@ -665,8 +676,19 @@ async def accept_offer(offer_id: str, data: Optional[OfferAccept] = None,
             raise _superseded_error()
         if offer["status"] != "Sent":
             raise HTTPException(status_code=400, detail="Only Sent offers can be accepted")
-        if data.evidence_file_id:
-            await _check_evidence_file(tenant, offer, data.evidence_file_id)
+        if data.approval_method != "signed_pdf":
+            # BOT4-20 (FLOW-003 „Устно одобрение не се приема“): only NEW acceptances — an offer
+            # accepted before without a carrier (OFF-01, Р172) stays valid as it is
+            raise HTTPException(status_code=422, detail={
+                "error_code": "APPROVAL_CARRIER_REQUIRED",
+                "message": "Приемането иска писмено одобрение — приложете подписания от клиента PDF "
+                           "или му изпратете линка за одобрение. Устно съгласие не е достатъчно"})
+        media = await _check_evidence_file(tenant, offer, data.evidence_file_id)
+        mime = media.get("mime_type") or media.get("content_type")
+        if mime and mime != "application/pdf":
+            raise HTTPException(status_code=422, detail={
+                "error_code": "EVIDENCE_FILE_NOT_PDF",
+                "message": "Подписаната оферта се прилага като PDF"})
 
         async def body(session):
             from pymongo import ReturnDocument
@@ -1424,6 +1446,19 @@ async def import_offer_preview(file: UploadFile = File(...), user: dict = Depend
     }
 
 
+def _import_number(value, field: str, high: Optional[float] = None) -> float:
+    """BOT4-19: the same bounds as ``OfferLineInput`` for the untyped import body (422)."""
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        number = -1.0
+    if not (0 <= number < float("inf")) or (high is not None and number > high):
+        raise HTTPException(status_code=422, detail={
+            "error_code": "OFFER_NUMBER_INVALID", "field": field,
+            "message": "Количество и цена са числа ≥ 0, ДДС е между 0 и 100 %"})
+    return number
+
+
 @router.post("/offers/import-confirm", status_code=201)
 @strip_money_for_non_finance   # OFF-02 FG-350 (R20): a write answers like the read
 async def import_offer_confirm(data: dict,
@@ -1447,16 +1482,16 @@ async def import_offer_confirm(data: dict,
     offer_type = data.get("offer_type", "main")
     title = data.get("title", f"Импортирана оферта ({datetime.now().strftime('%d.%m.%Y')})")
     currency = data.get("currency") or "EUR"  # FIX-SEC-06: offers are EUR (models.offers default)
-    vat_percent = float(data.get("vat_percent", 20))
+    vat_percent = _import_number(data.get("vat_percent", 20), "vat_percent", 100)
     
     now = datetime.now(timezone.utc).isoformat()
     offer_no = await get_next_offer_no(_tenant(user))
     
     lines = []
     for i, il in enumerate(import_lines):
-        qty = float(il.get("qty", 1))
-        mu = float(il.get("material_price", 0))
-        lu = float(il.get("labor_price", 0))
+        qty = _import_number(il.get("qty", 1), "qty")
+        mu = _import_number(il.get("material_price", 0), "material_price")
+        lu = _import_number(il.get("labor_price", 0), "labor_price")
         l = {
             "id": str(uuid.uuid4()),
             "activity_code": None,

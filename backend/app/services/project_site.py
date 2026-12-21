@@ -30,8 +30,12 @@ from fastapi import HTTPException
 SITE_FIELDS = ("site_location", "site_access_notes", "site_contact_name", "site_contact_phone")
 #: Р184: the roles that see the owner / the phone (technician and manager; the office).
 SITE_CONTACT_ROLES = frozenset({"Owner", "Admin", "SiteManager", "Technician", "Accountant"})
-#: The project keys that carry the contact — removed for everyone else.
-CONTACT_KEYS = ("site_contact_name", "site_contact_phone", "contacts")
+#: The project keys that carry the contact — removed for everyone else. BOT4-11: the invoice
+#: details of the project repeat the owner's name / phone / address.
+CONTACT_KEYS = ("site_contact_name", "site_contact_phone", "contacts", "invoice_details")
+#: BOT5-19: whatever a later change writes into the project about its owner / client
+#: (``owner_phone``, ``client_name`` …) is hidden by its prefix, not only the known keys.
+CONTACT_PREFIXES = ("owner_", "client_", "contact_", "site_contact_")
 MAX_NOTES = 2000
 MAX_NAME = 200
 _PHONE = re.compile(r"^[0-9+()\-./ ]{3,40}$")
@@ -88,11 +92,15 @@ def validate_site_fields(update: Dict[str, Any]) -> Dict[str, Any]:
     return update
 
 
+def is_contact_key(key: Any) -> bool:
+    return key in CONTACT_KEYS or (isinstance(key, str) and key.startswith(CONTACT_PREFIXES))
+
+
 def strip_contact(project: Optional[Dict[str, Any]], user: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """Р184: the project without the owner / phone for a role that does not see them."""
     if project is None or sees_site_contact(user):
         return project
-    out = {k: v for k, v in project.items() if k not in CONTACT_KEYS}
+    out = {k: v for k, v in project.items() if not is_contact_key(k)}
     out["contact_hidden"] = True
     return out
 

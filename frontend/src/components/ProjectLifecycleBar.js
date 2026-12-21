@@ -25,7 +25,8 @@ export const RESUME_CHECKS = ["conditions", "prices", "materials", "resources", 
 export const LIFECYCLE_ROLES = ["Owner", "Admin"];
 
 const today = () => new Date().toISOString().slice(0, 10);
-const keys = { pause: createKeyHolder(), resume: createKeyHolder(), close: createKeyHolder() };
+const keys = { pause: createKeyHolder(), resume: createKeyHolder(), close: createKeyHolder(),
+  retention: createKeyHolder() };
 
 async function send(kind, url, body) {
   const holder = keys[kind];
@@ -106,19 +107,39 @@ export function pauseFormMissing(form) {
   return need.filter((k) => !String(form[k] || "").trim());
 }
 
-export function CloseCheckList({ check, t }) {
+// BOT4-06: a retention without a due date stops the close until its date is entered here
+function RetentionDateRow({ item, t, onSetDate }) {
+  const [due, setDue] = useState("");
+  return (
+    <li className="flex items-center gap-2 text-xs text-red-300">
+      <span className="flex-1">{item.number || item.act_id} · {Number(item.amount).toFixed(2)}</span>
+      <Input type="date" value={due} onChange={(e) => setDue(e.target.value)} className="h-7 w-36 text-xs"
+        aria-label={t("wp12.acts.retentionDue")} data-testid={`retention-date-${item.act_id}`} />
+      <Button size="sm" variant="outline" className="h-7" disabled={!due} onClick={() => onSetDate(item, due)}
+        data-testid={`retention-save-${item.act_id}`}>{t("wp12.life.setDate")}</Button>
+    </li>
+  );
+}
+
+export function CloseCheckList({ check, t, onSetDate }) {
   if (!check) return <p className="text-xs text-gray-400">{t("wp12.life.checking")}</p>;
   const row = (b, cls) => (
     <li key={b.kind} className={`text-xs ${cls}`} data-testid={`close-${b.kind}`}>
       {b.label} — {b.count}{b.amount != null ? ` · ${Number(b.amount).toFixed(2)}` : ""}
     </li>
   );
+  const undated = check.blockers.find((b) => b.kind === "retention_no_date")?.items || [];
   return (
     <div className="space-y-2" data-testid="financial-close-check">
       {check.can_close
         ? <p className="text-xs text-emerald-400">{t("wp12.life.canClose")}</p>
         : (<div><p className="text-xs font-semibold text-red-400">{t("wp12.life.blockers")}</p>
             <ul className="list-disc pl-4">{check.blockers.map((b) => row(b, "text-red-300"))}</ul></div>)}
+      {onSetDate && undated.length > 0 && (
+        <ul className="space-y-1" data-testid="retention-dates">
+          {undated.map((i) => <RetentionDateRow key={i.act_id} item={i} t={t} onSetDate={onSetDate} />)}
+        </ul>
+      )}
       {check.tracked?.length > 0 && (
         <div><p className="text-xs font-semibold text-amber-400">{t("wp12.life.tracked")}</p>
           <ul className="list-disc pl-4">{check.tracked.map((b) => row(b, "text-amber-300"))}</ul></div>
@@ -141,6 +162,22 @@ export default function ProjectLifecycleBar({ project, role, onDone }) {
   if (!project || !LIFECYCLE_ROLES.includes(role)) return null;
   const status = project.status;
 
+  const loadCheck = () => {
+    setCheck(null);
+    API.get(`/projects/${project.id}/financial-close-check`)
+      .then((r) => setCheck(r.data))
+      .catch((err) => setError(apiErrorText(err, t("wp12.life.failed"))));
+  };
+
+  const setRetentionDate = async (item, due) => {
+    setError("");
+    try {
+      await send("retention", `/projects/${project.id}/retention-due-date`,
+        { act_type: item.act_type, act_id: item.act_id, due_date: due });
+      loadCheck();
+    } catch (err) { setError(apiErrorText(err, t("wp12.life.failed"))); }
+  };
+
   const open = (kind) => {
     setError(""); setDialog(kind);
     if (kind === "pause") {
@@ -149,10 +186,7 @@ export default function ProjectLifecycleBar({ project, role, onDone }) {
     } else if (kind === "resume") {
       setForm({ reason: "", needs_annex_or_extra_offer: false }); setChecks({});
     } else {
-      setForm({ reason: "" }); setCheck(null);
-      API.get(`/projects/${project.id}/financial-close-check`)
-        .then((r) => setCheck(r.data))
-        .catch((err) => setError(apiErrorText(err, t("wp12.life.failed"))));
+      setForm({ reason: "" }); loadCheck();
     }
   };
 
@@ -227,7 +261,7 @@ export default function ProjectLifecycleBar({ project, role, onDone }) {
               </label>
             </div>
           )}
-          {dialog === "close" && <CloseCheckList check={check} t={t} />}
+          {dialog === "close" && <CloseCheckList check={check} t={t} onSetDate={setRetentionDate} />}
           {dialog !== "pause" && dialog && (
             <div className="space-y-1">
               <Label className="text-xs">{t("wp12.life.reason")} *</Label>

@@ -11,9 +11,10 @@ import uuid
 
 from app.db import db
 from app.tenancy import project_team
-from app.deps.auth import get_current_user
+from app.deps.auth import can_read_project, get_current_user
 from app.tenancy.data_access import TenantData
 from app.services import labor_report_service as labor
+from app.services.project_site import sees_site_contact
 
 
 def _tenant(user: dict) -> TenantData:
@@ -208,7 +209,11 @@ async def my_sites(user: dict = Depends(get_current_user)):
 
 @router.get("/technician/site/{project_id}/detail")
 async def get_site_detail(project_id: str, user: dict = Depends(get_current_user)):
-    """Rich object detail for technician: info, contacts, counters, photos."""
+    """Rich object detail for technician: info, contacts, counters, photos.
+
+    BOT4-12 (Р184): the owner / the person on site only for the roles that see them; and only
+    for a project the user may read — the same objects ``/technician/my-sites`` lists (a
+    SiteManager gets every active object there, the others their own)."""
     tenant = _tenant(user)
     org_id = user["org_id"]
     today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
@@ -221,9 +226,11 @@ async def get_site_detail(project_id: str, user: dict = Depends(get_current_user
     )
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
+    if user.get("role") != "SiteManager" and not await can_read_project(user, project_id):
+        raise HTTPException(status_code=403, detail="Access denied")
 
     sa = project.get("structured_address") or {}
-    contacts = project.get("contacts") or {}
+    contacts = (project.get("contacts") or {}) if sees_site_contact(user) else {}
     od = project.get("object_details") or {}
 
     # Counters
@@ -285,6 +292,7 @@ async def get_site_detail(project_id: str, user: dict = Depends(get_current_user
         },
         "contact_owner": contacts.get("owner") or {},
         "contact_responsible": contacts.get("responsible") or {},
+        "contact_hidden": not sees_site_contact(user),
         "object_type": project.get("object_type", ""),
         "object_details": {
             "floors_count": od.get("floors_count"),

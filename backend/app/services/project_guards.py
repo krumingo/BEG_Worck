@@ -6,10 +6,12 @@ from fastapi import HTTPException
 from app.db import db
 from app.tenancy.data_access import TenantData
 
-BLOCKED_STATUSES = {"Completed", "Cancelled", "Archived"}
+# BOT4-08 (FLOW-001 P-10): „Приключен финансово“ comes after Completed and is just as closed
+BLOCKED_STATUSES = {"Completed", "FinanciallyClosed", "Cancelled", "Archived"}
 
 STATUS_BG = {
     "Completed": "Приключен",
+    "FinanciallyClosed": "Приключен финансово",
     "Cancelled": "Отменен",
     "Archived": "Архивиран",
 }
@@ -29,9 +31,27 @@ async def refuse_if_deleted(tenant: TenantData, project_id) -> None:
             "message": "Обектът е изтрит (празна чернова) — не може да получава нови записи"})
 
 
+#: No new acts, packages or schedule work. „Приключен“ (технически) is NOT here: the final act
+#: and the final invoice are made between the technical and the financial close (P-10).
+CLOSED_STATUSES = {"FinanciallyClosed", "Archived"}
+
+
+async def refuse_if_closed(tenant: TenantData, project_id, what: str, session=None) -> None:
+    """BOT4-09/10/38 (FLOW-001 P-10, P-11): a financially closed or archived project takes no
+    new commercial record → 409 ``PROJECT_CLOSED``. A financially closed one can be reopened with a reason."""
+    kw = {} if session is None else {"session": session}
+    project = await tenant.projects.find_one({"id": project_id}, {"_id": 0, "status": 1}, **kw) \
+        if project_id else None
+    status = (project or {}).get("status")
+    if status in CLOSED_STATUSES:
+        raise HTTPException(status_code=409, detail={
+            "error_code": "PROJECT_CLOSED", "status": status,
+            "message": "Обектът е %s — не приема нови %s" % (STATUS_BG[status].lower(), what)})
+
+
 async def check_project_writable(project_id: str, org_id: str, action: str = "запис"):
     """
-    Raises 400 if project is Completed/Cancelled/Archived.
+    Raises 400 if project is Completed/FinanciallyClosed/Cancelled/Archived.
     Call before any write that adds new operational data to a project.
     """
     tenant = TenantData.for_resolved_org(db, org_id)
