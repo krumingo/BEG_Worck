@@ -6,13 +6,14 @@ import { useTranslation } from "react-i18next";
 import { CheckCheck, CheckCircle2, Hand, PackageOpen, PencilLine, Truck, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
-  canDepart, fmtQty, groupBySource, invoiceMissing, tripsApi, unmarkedLines,
+  canDepart, fmtQty, groupBySource, invoiceMissing, serverToday, tripsApi, unmarkedLines,
 } from "@/lib/portal/deliveries";
 import { formatTime } from "@/lib/i18nUtils";
 import { BigButton, BottomSheet, Card, Empty, LineName, LoadState, Notice, PortalScreen } from "../delivery/ui";
 import { useFieldUser, useLoad, useSend } from "../delivery/hooks";
 import { sourceLabel } from "../requests/parts";
 import LoadSheet from "./LoadSheet";
+import TripKm, { useTripKm } from "./TripKm";
 import {
   DriverOnly, InvoicePhoto, LoadPill, NavigateLink, TODAY_PATH, useDuration, useProjectNames,
 } from "./common";
@@ -27,6 +28,13 @@ export default function DriverTripScreen() {
 /** Unloaded lines of my trips the technician has not counted yet. */
 export const waitingLines = (trips) => (trips || []).flatMap((x) => (x.lines || [])
   .filter((ln) => ln.stage === "arrived").map((ln) => ({ ...ln, trip_number: x.trip_number })));
+
+/** The trip that ended last today and still has no kilometres at the end. */
+export const endedWithoutKm = (trips) => {
+  const done = (trips || []).filter((x) => x.status === "done" && x.departed_at && x.work_date === serverToday())
+    .sort((a, b) => String(b.ended_at || "").localeCompare(String(a.ended_at || "")));
+  return done[0] && done[0].km_end == null ? done[0] : null;
+};
 
 function Trip() {
   const { t } = useTranslation();
@@ -44,6 +52,8 @@ function Trip() {
   const [ended, setEnded] = useState(null);
   const { active: trip = null, trips = [] } = state.data || {};
   const waiting = waitingLines(trips);
+  const kms = useTripKm();
+  const late = trip || ended ? null : endedWithoutKm(trips);
 
   const act = async (name, url, body) => {
     const r = await run(name, url, body);
@@ -69,10 +79,11 @@ function Trip() {
           <div className="space-y-4">
             <Empty icon={Truck} testId="no-trip">{t("wp06.trip.none")}</Empty>
             <BigButton icon={Hand} onClick={() => navigate(POOL_PATH)} data-testid="go-pool">{t("wp06.pool.title")}</BigButton>
+            {late && <TripKm key={late.id} trip={late} moment="end" kms={kms} />}
           </div>
         )}
         {trip && trip.status === "loading" && (
-          <Loading trip={trip} names={names} busy={busy} rightsKnown={known} mayDepart={canDepart(user, trip)}
+          <Loading trip={trip} names={names} kms={kms} busy={busy} rightsKnown={known} mayDepart={canDepart(user, trip)}
             error={askInvoice ? null : error}
             onLoad={(ln) => { clearError(); setLine(ln); }}
             onRelease={(ln) => act(`release-${ln.line_id}`, tripsApi.url(trip.id, "release"), { request_id: ln.request_id, line_id: ln.line_id })}
@@ -80,7 +91,7 @@ function Trip() {
             onDepart={() => depart(trip)} onInvoice={state.reload} onPool={() => navigate(POOL_PATH)} />
         )}
         {trip && trip.status === "on_road" && (
-          <OnRoad trip={trip} names={names} busy={busy} error={error} onUnload={unload} onInvoice={state.reload} />
+          <OnRoad trip={trip} names={names} kms={kms} busy={busy} error={error} onUnload={unload} onInvoice={state.reload} />
         )}
         {waiting.length > 0 && (
           <Card className="mt-5" testId="waiting-acceptance">
@@ -125,6 +136,7 @@ function Trip() {
                 </li>
               ))}
             </ul>
+            {ended.departed_at && <div className="mb-4"><TripKm trip={ended} moment="end" kms={kms} /></div>}
             <BigButton onClick={() => { setEnded(null); navigate(TODAY_PATH); }}>{t("wp06.today.title")}</BigButton>
           </>
         )}
@@ -133,7 +145,7 @@ function Trip() {
   );
 }
 
-function Loading({ trip, names, busy, error, mayDepart, rightsKnown, onLoad, onRelease, onAll, onDepart, onInvoice, onPool }) {
+function Loading({ trip, names, kms, busy, error, mayDepart, rightsKnown, onLoad, onRelease, onAll, onDepart, onInvoice, onPool }) {
   const { t } = useTranslation();
   const left = unmarkedLines(trip).length;
   const lines = trip.lines || [];
@@ -190,6 +202,7 @@ function Loading({ trip, names, busy, error, mayDepart, rightsKnown, onLoad, onR
           {t("wp06.trip.all_loaded", { n: left })}
         </BigButton>
       )}
+      <TripKm trip={trip} moment="start" kms={kms} />
       {left === 0 && rightsKnown && !mayDepart && <Notice tone="warn" testId="rights-off">{t("wp06.err.rights_depart")}</Notice>}
       {error && <Notice tone="bad" testId="trip-error">{error.text}</Notice>}
       <BigButton icon={Truck} busy={busy === "depart"} disabled={!!busy || left > 0 || !rightsKnown || !mayDepart}
@@ -200,7 +213,7 @@ function Loading({ trip, names, busy, error, mayDepart, rightsKnown, onLoad, onR
   );
 }
 
-function OnRoad({ trip, names, busy, error, onUnload, onInvoice }) {
+function OnRoad({ trip, names, kms, busy, error, onUnload, onInvoice }) {
   const { t } = useTranslation();
   return (
     <div className="space-y-4" data-testid="trip-on-road">
@@ -213,6 +226,7 @@ function OnRoad({ trip, names, busy, error, onUnload, onInvoice }) {
           <InvoicePhoto trip={trip} onSaved={onInvoice} testId="invoice-late-photo" />
         </Notice>
       )}
+      <TripKm trip={trip} moment="start" kms={kms} />
       {error && <Notice tone="bad" testId="trip-error">{error.text}</Notice>}
       {(trip.stops || []).map((s) => {
         const lines = (trip.lines || []).filter((ln) => ln.project_id === s.project_id && ln.stage !== "closed");

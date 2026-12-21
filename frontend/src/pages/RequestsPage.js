@@ -10,7 +10,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
-  bucketOf, canAcceptRole, canCreateRequest, catalogue, countRequests, groupByProject, hasProblem, isDecider,
+  bucketOf, canAcceptRole, canCreateRequest, countRequests, groupByProject, hasProblem, isDecider,
   OVERVIEW_ROLES, requestsApi,
 } from "@/lib/portal/deliveries";
 import { Empty, LoadState, Pill } from "./portal/delivery/ui";
@@ -39,10 +39,10 @@ async function allPages(url) {
 
 /** What the decision needs; only the people who decide load it. */
 async function loadLists() {
-  const [warehouses, users, suppliers, stock] = await Promise.all([
+  const [warehouses, users, suppliers] = await Promise.all([
     allPages("/warehouses").catch(none), API.get("/users").then(rowsOf).catch(none),
-    allPages("/counterparties").catch(none), API.get("/warehouse-stock").then(rowsOf).catch(none)]);
-  return { warehouses: warehouses.filter((w) => w.type !== "project"), suppliers, stock,
+    allPages("/counterparties").catch(none)]);
+  return { warehouses: warehouses.filter((w) => w.type !== "project"), suppliers,
     drivers: users.filter((u) => u.role === "Driver" && u.is_active !== false) };
 }
 
@@ -66,8 +66,8 @@ export default function RequestsPage() {
   const { requests = [], counts } = state.data || {};
   const lists = useMemo(() => {
     const l = listState.data || {};
-    return { warehouses: l.warehouses || [], drivers: l.drivers || [], suppliers: l.suppliers || [], items: catalogue(l.stock, requests) };
-  }, [listState.data, requests]);
+    return { warehouses: l.warehouses || [], drivers: l.drivers || [], suppliers: l.suppliers || [] };
+  }, [listState.data]);
 
   const own = countRequests(requests);
   const c = counts || own;

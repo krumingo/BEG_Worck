@@ -2,18 +2,20 @@
 // refuse with a reason (Р186), give an untaken line to a driver (Р188(4)), decide a rest
 // (Р188(1)) and damaged goods (Р188(2)). SiteManager and Accountant read the same screen
 // without the buttons — the server refuses them anyway (DECIDER_ONLY).
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Check, X } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
+import ItemPicker from "@/components/ItemPicker";
 import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
 import {
-  bucketOf, fmtQty, isDecider, matchItems, openClaims, openRest, refusalLines, requestsApi, suggestItem,
+  bucketOf, fmtQty, isDecider, openClaims, openRest, refusalLines, requestsApi,
 } from "@/lib/portal/deliveries";
 import { BigButton, Card, LoadState, Notice } from "../delivery/ui";
 import { useLoad, useSend } from "../delivery/hooks";
+import RequestPhotos from "./RequestPhotos";
 import { History, LineRow, OwnerAnswer, StatusPill, StepBar, Warnings, whenLabel } from "./parts";
 
 const FIELD = "h-11 w-full rounded-lg border border-input bg-card px-3 text-sm text-foreground";
@@ -85,6 +87,7 @@ function Body({ requestId, projectName, lists, onChanged }) {
             ? <Decide req={req} lists={lists} busy={busy} errorFor={errorFor}
                 act={(what, body) => act(what, requestsApi.url(req.id, what), body)} />
             : <Notice testId="owner-only">{t("wp06.answer.wait")}</Notice>)}
+          <RequestPhotos requestId={req.id} />
           <History state={history} />
         </div>
       )}
@@ -181,7 +184,7 @@ function Decide({ req, lists, busy, act, errorFor }) {
   const lines = req.lines || [];
   // one warehouse only → it is chosen already
   const wh = warehouse || (lists.warehouses.length === 1 ? lists.warehouses[0].id : "");
-  const itemOf = (ln) => (items[ln.id] !== undefined ? items[ln.id] : ln.item_id || (suggestItem(lists.items, ln.material_name) || {}).item_id || "");
+  const itemOf = (ln) => (items[ln.id] !== undefined ? items[ln.id] : ln.item_id || "");
   const missing = lines.filter((ln) => !itemOf(ln));
   const ready = (kind === "warehouse" ? !!wh : !!(supplier.id || supplier.name.trim()))
     && (mode !== "driver" || !!driver) && !missing.length;
@@ -200,8 +203,11 @@ function Decide({ req, lists, busy, act, errorFor }) {
           {lines.map((ln) => (
             <li key={ln.id}>
               <p className="mb-1 break-words text-sm text-foreground">{ln.material_name} · {fmtQty(ln.qty_requested)} {ln.unit}</p>
-              <ItemPick line={ln} value={itemOf(ln)} items={lists.items} bad={badLines.includes(ln.id)}
-                onChange={(id) => setItems((m) => ({ ...m, [ln.id]: id }))} />
+              <div data-testid={`item-${ln.id}`} data-item={itemOf(ln)}
+                className={`[&_button]:min-h-[44px] [&_input]:h-11 [&_input]:text-sm ${badLines.includes(ln.id) ? "rounded-lg border border-red-500/60 p-2" : ""}`}>
+                <ItemPicker lineId={ln.id} name={ln.material_name} itemId={ln.item_id} itemName={ln.material_name}
+                  search={requestsApi.searchItems} onPick={(i) => setItems((m) => ({ ...m, [ln.id]: i.id }))} />
+              </div>
             </li>
           ))}
         </ul>
@@ -258,50 +264,6 @@ function Choice({ value, onChange, options, name }) {
         <button key={v} type="button" aria-pressed={value === v} onClick={() => onChange(v)} data-testid={`${name}-${v}`}
           className={`min-h-[44px] rounded-lg border px-3 text-sm font-medium ${value === v ? "border-primary bg-primary/15 text-primary" : "border-border bg-card text-foreground"}`}>{label}</button>
       ))}
-    </div>
-  );
-}
-
-/** The nomenclature article of a line: found by name among the articles in stock and the ones
- * of earlier requests; one that is in neither is given by its code. */
-function ItemPick({ line, value, items, onChange, bad }) {
-  const { t } = useTranslation();
-  const [open, setOpen] = useState(false);
-  const [text, setText] = useState(line.material_name || "");
-  const [code, setCode] = useState("");
-  const chosen = items.find((i) => i.item_id === value);
-  useEffect(() => { if (bad) setOpen(true); }, [bad]);
-  if (value && !open) {
-    return (
-      <div className="flex items-center gap-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-sm" data-testid={`item-${line.id}`} data-item={value}>
-        <Check className="h-4 w-4 shrink-0 text-emerald-300" />
-        <span className="min-w-0 flex-1 break-words text-foreground">{(chosen && chosen.name) || value}</span>
-        <button type="button" onClick={() => setOpen(true)} className="min-h-[36px] shrink-0 text-xs text-primary underline" data-testid={`item-change-${line.id}`}>{t("wp06.office.change")}</button>
-      </div>
-    );
-  }
-  const found = matchItems(items, text);
-  const pick = (id) => { onChange(id); setOpen(false); };
-  return (
-    <div className={`space-y-2 rounded-lg border p-2 ${bad ? "border-red-500/60" : "border-border"}`} data-testid={`item-pick-${line.id}`}>
-      <Input value={text} onChange={(e) => setText(e.target.value)} aria-label={t("wp06.office.find_item")} placeholder={t("wp06.office.find_item")}
-        className="h-11" data-testid={`item-search-${line.id}`} />
-      {found.length > 0 ? (
-        <ul className="space-y-1">
-          {found.map((i) => (
-            <li key={i.item_id}>
-              <button type="button" onClick={() => pick(i.item_id)} data-testid={`item-option-${line.id}-${i.item_id}`}
-                className="min-h-[40px] w-full break-words rounded-md px-2 text-left text-sm text-foreground hover:bg-accent">{i.name}{i.unit ? ` · ${i.unit}` : ""}</button>
-            </li>
-          ))}
-        </ul>
-      ) : <p className="px-1 text-xs text-amber-300" data-testid={`item-none-${line.id}`}>{t("wp06.office.no_item")}</p>}
-      <div className="flex gap-2">
-        <Input value={code} onChange={(e) => setCode(e.target.value)} placeholder={t("wp06.office.item_code")} aria-label={t("wp06.office.item_code")}
-          className="h-11" data-testid={`item-code-${line.id}`} />
-        <button type="button" disabled={!code.trim()} onClick={() => pick(code.trim())} data-testid={`item-code-ok-${line.id}`}
-          className="min-h-[44px] rounded-lg border border-border px-3 text-sm disabled:opacity-50">{t("wp06.office.use")}</button>
-      </div>
     </div>
   );
 }

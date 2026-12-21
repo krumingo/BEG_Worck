@@ -1,7 +1,8 @@
 // RC90 WP-06 — "Доставки" for the technician (mockup §2.5; Р180, Р186): what was unloaded on my
 // objects waits for a count, article by article: ✓ Има го / ✗ Няма го. Only this makes goods
 // "докарано". A shortfall becomes a rest for the owner. The driver has no way in here.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { Check, CheckCheck, CheckCircle2, PackageCheck, Truck, X } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
@@ -9,7 +10,7 @@ import { MediaUploader } from "@/components/media";
 import { Textarea } from "@/components/ui/textarea";
 import {
   buildAcceptance, canAccept, canAcceptRole, fileIdOf, fmtQty, knownProjects, myProjects, projectLabel, r4,
-  rememberProjects, requestsApi, tripsApi,
+  rememberProjects, requestsApi, tripsApi, wantedCards,
 } from "@/lib/portal/deliveries";
 import { BigButton, BottomSheet, Card, Empty, LineName, LoadState, Notice, Pill, PortalScreen, QtyPicker } from "./ui";
 import { useFieldUser, useLoad, useSend } from "./hooks";
@@ -18,7 +19,7 @@ const keyOf = (card, ln) => `${ln.request_id || card.request_id}:${ln.line_id ||
 const cardId = (c) => (c.trip_id ? `${c.trip_id}-${c.project_id}` : c.request_id);
 
 /** To accept + on the way, with the object names; "техникът сам" cards get their request's source. */
-async function loadDeliveries() {
+async function loadDeliveries(link) {
   const [cards, requests, projects] = await Promise.all([
     tripsApi.toAccept(), requestsApi.list().catch(() => []), myProjects().catch(() => []),
   ]);
@@ -28,7 +29,7 @@ async function loadDeliveries() {
   const moving = requests
     .map((r) => ({ ...r, moving: (r.lines || []).filter((ln) => ln.stage === "road") }))
     .filter((r) => r.moving.length);
-  return { cards: cards.map((c) => (c.trip_id ? c : { ...c, source: (byId[c.request_id] || {}).source })), moving };
+  return { link, cards: cards.map((c) => (c.trip_id ? c : { ...c, source: (byId[c.request_id] || {}).source })), moving };
 }
 
 export default function DeliveriesScreen({ back }) {
@@ -46,12 +47,30 @@ export default function DeliveriesScreen({ back }) {
 
 function Deliveries({ back }) {
   const { t } = useTranslation();
-  const state = useLoad(loadDeliveries, []);
+  // a notice or a request points at one delivery: ?trip=<id>&project=<id> or ?request=<id>
+  const [params] = useSearchParams();
+  const link = ["trip", "project", "request"].map((k) => params.get(k) || "").join("|");
+  const state = useLoad(() => loadDeliveries(link), [link]);
   const [open, setOpen] = useState(null);
+  const [linked, setLinked] = useState({ ids: [], gone: false });
+  const shown = useRef("||");
   const [done, setDone] = useState(null);
   const names = knownProjects();
   const { cards = [], moving = [] } = state.data || {};
   const place = (c) => projectLabel(c.project_id, names, t, c);
+  const loaded = state.data;
+  useEffect(() => {
+    // once per link, with data read for that link: after "Приех" the sheet does not open again
+    if (!loaded || loaded.link !== link || shown.current === link) return;
+    shown.current = link;
+    const [trip, project, request] = link.split("|");
+    const found = trip || request ? wantedCards(loaded.cards, { trip, project, request }) : [];
+    setLinked({ ids: found.map(cardId), gone: !!(trip || request) && !found.length });
+    setDone(null);
+    setOpen(found.length === 1 ? found[0] : null);   // a trip for several objects → the person picks
+  }, [loaded, link]);
+  const first = (c) => (linked.ids.includes(cardId(c)) ? 0 : 1);
+  const ordered = [...cards].sort((a, b) => first(a) - first(b));
   return (
     <PortalScreen title={t("wp06.accept.title")} back={back} onReload={state.reload} loading={state.loading} testId="deliveries">
       <LoadState state={state}>
@@ -62,10 +81,11 @@ function Deliveries({ back }) {
             </span>
           </Notice>
         )}
+        {linked.gone && !done && <Notice testId="delivery-gone">{t("wp06.accept.gone")}</Notice>}
         {cards.length === 0 && <Empty icon={PackageCheck} testId="nothing-to-accept">{t("wp06.accept.empty")}</Empty>}
         <div className="mt-3 space-y-3">
-          {cards.map((c) => (
-            <Card key={cardId(c)} testId={`accept-${cardId(c)}`}>
+          {ordered.map((c) => (
+            <Card key={cardId(c)} testId={`accept-${cardId(c)}`} className={first(c) ? "" : "ring-2 ring-primary"}>
               <div className="mb-1 flex items-start justify-between gap-2">
                 <span className="min-w-0 break-words text-base font-semibold text-foreground">{place(c)}</span>
                 <Pill tone="warn">{c.lines.length}</Pill>

@@ -1,6 +1,6 @@
 /**
  * RC90 (BOT2-01, Р186 / FLOW-032) — the office approves a field request without typing an id:
- * the article is searched by words (GET /items) and picked from the list.
+ * the article is searched by words (GET /material-requests/items) and picked from the list.
  */
 import React from "react";
 import { render, screen, waitFor, fireEvent } from "@testing-library/react";
@@ -35,7 +35,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockGet.mockImplementation((url, cfg) => Promise.resolve({ data:
     url === "/material-requests" ? [REQ]
-      : url === "/items" ? ITEMS[cfg.params.q] || { items: [], more: false } : [] }));
+      : url === "/material-requests/items" ? ITEMS[cfg.params.q] || { items: [], more: false } : [] }));
   mockPost.mockResolvedValue({ data: {} });
 });
 

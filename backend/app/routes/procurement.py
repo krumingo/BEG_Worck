@@ -207,8 +207,8 @@ async def material_requests_overview(user: dict = Depends(require_m2)):
                                                     key=lambda x: x["project_code"] or "")}
 
 
-@router.get("/items")
-async def list_items(q: str = "", limit: int = 20, user: dict = Depends(require_m2)):
+@router.get("/material-requests/items")          # before /{req_id}; GET /items is the old register
+async def search_request_items(q: str = "", limit: int = 20, user: dict = Depends(require_m2)):
     """RC90 (BOT2-01, Р186 / FLOW-032): the articles of the nomenclature the office picks
     from when it approves a field request; Owner / Admin. ``q`` — words of the name."""
     return await wp05_rq.search_items(_tenant(user), user, q, limit)

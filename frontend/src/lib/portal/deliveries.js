@@ -311,6 +311,8 @@ export function createWriter() {
 }
 
 const e = encodeURIComponent;
+/** The search of articles at approval, for „Заявки“ and for ProcurementPage (GET /items is the old register). */
+export const ITEMS_URL = "/material-requests/items";
 export const requestsApi = Object.freeze({
   mine: () => get("/material-requests", { mine: true }),
   list: () => get("/material-requests"),
@@ -318,6 +320,8 @@ export const requestsApi = Object.freeze({
   history: (id) => get(`/material-requests/${e(id)}/history`).then((d) => d.history || []),
   overview: () => get("/material-requests/overview"),
   createUrl: "/material-requests",
+  /** The nomenclature (Owner / Admin): { items: [{ id, name, unit, exact }], more } (BOT2-01). */
+  searchItems: (q) => get(ITEMS_URL, { q }),
   url: (id, what) => `/material-requests/${e(id)}/${what}`,
   lineUrl: (id, lineId, what) => `/material-requests/${e(id)}/lines/${e(lineId)}/${what}`,
 });
@@ -378,37 +382,43 @@ export const mapsUrl = (address) =>
 
 export const fileIdOf = (r) => (r && (r.file_id || r.id)) || null;
 
-// ── the nomenclature article of a line (office approval) ───────────────────────────────
-/** Articles the office can point at: the ones in stock and the ones already named on earlier
- * requests → [{ item_id, name, unit }], one row per item_id. */
-export function catalogue(stock, requests) {
-  const map = new Map();
-  const put = (item_id, name, unit) => {
-    if (item_id && name && !map.has(item_id)) map.set(item_id, { item_id, name, unit: unit || "" });
-  };
-  for (const s of stock || []) put(s.item_id, s.material_name || s.name, s.unit);
-  for (const r of requests || []) for (const ln of r.lines || []) put(ln.item_id, ln.material_name, ln.unit);
-  return [...map.values()].sort((a, b) => a.name.localeCompare(b.name, "bg"));
+// ── the kilometres of a trip (WP-11: POST /assets/vehicles/{id}/km) ───────────────────
+const MAX_KM = 3000000;                            // services/assets/vehicles.py::MAX_KM
+/** "120 300" → 120300; anything that is not a whole number of kilometres → null. */
+export function parseKm(text) {
+  const s = String(text || "").replace(/[\s\u00a0]/g, "");
+  return /^\d{1,7}$/.test(s) && Number(s) <= MAX_KM ? Number(s) : null;
 }
-
-const norm = (s) => String(s || "").toLowerCase().replace(/\s+/g, " ").trim();
-
-/** The article filled in by itself: only an exact name, and only when it is the only one. */
-export function suggestItem(items, name) {
-  const same = (items || []).filter((i) => norm(i.name) === norm(name));
-  return same.length === 1 ? same[0] : null;
+/** The last reading of the car, or null when it is unknown or is this same trip's own reading. */
+export const lastKm = (car, trip) =>
+  (car.km == null || car.km === trip.km_start || car.km === trip.km_end ? null : car.km);
+/** "order" — the end is before the start, the server does not take it; "low" — less than the
+ * last reading of the car: it is kept, and the driver is told. */
+export function kmProblem(trip, moment, km, last) {
+  if (km == null) return null;
+  if (moment === "end" && trip.km_start != null && km < trip.km_start) return "order";
+  if (moment === "start" && trip.km_end != null && km > trip.km_end) return "order";
+  return last != null && km < last ? "low" : null;
 }
+const vehicles = (what) => get(`/assets/vehicles${what}`).then((d) => d.items || []);
+export const carsApi = Object.freeze({
+  kmUrl: (id) => `/assets/vehicles/${e(id)}/km`,
+  /** All company cars, the ones I answer for first and marked `mine`. */
+  list: async () => {
+    const [mine, all] = await Promise.all([vehicles("/my").catch(() => []), vehicles("").catch(() => [])]);
+    const ids = mine.map((c) => c.id);
+    return [...mine.map((c) => ({ ...c, mine: true })), ...all.filter((c) => !ids.includes(c.id))];
+  },
+});
 
-/** Articles whose name shares words with the text, best first. */
-export function matchItems(items, text, limit = 6) {
-  const words = norm(text).split(/[\s,.;/()-]+/).filter((w) => w.length > 1);
-  if (!words.length) return [];
-  return (items || [])
-    .map((i) => ({ i, score: words.filter((w) => norm(i.name).includes(w)).length }))
-    .filter((x) => x.score > 0)
-    .sort((a, b) => b.score - a.score || a.i.name.localeCompare(b.i.name, "bg"))
-    .slice(0, limit).map((x) => x.i);
-}
+// ── the delivery a link points at ──────────────────────────────────────────────────────
+/** /portal/delivery?trip=<id>&project=<id> (a notice) or ?request=<id> (from the request). */
+export const deliveryLink = ({ trip, project, request }) =>
+  `/portal/delivery?${new URLSearchParams(Object.entries({ trip, project, request }).filter(([, v]) => v)).toString()}`;
+/** The cards that wait for a count and match the link. */
+export const wantedCards = (cards, { trip, project, request }) => (cards || []).filter((c) =>
+  (!trip || c.trip_id === trip) && (!project || c.project_id === project)
+  && (!request || c.request_id === request || (c.lines || []).some((ln) => ln.request_id === request)));
 
 /** Line ids a refusal names (ITEM_ID_REQUIRED). */
 export function refusalLines(err) {

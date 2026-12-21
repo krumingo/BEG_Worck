@@ -34,28 +34,28 @@ def test_items_are_found_by_any_word_best_first_and_only_ours(w):
         {"id": "it-old", "tenant_id": ORG, "display_name": "Лепило старо",
          "canonical_unit": "чувал", "status": "merged", "merged_into": "it-real"},
         {"id": "it-arch", "tenant_id": ORG, "display_name": "Лепило архив", "status": "archived"}])
-    res = _ok(w.get("owner", "/items?q=ЛЕПИЛО за плочки"))
+    res = _ok(w.get("owner", "/material-requests/items?q=ЛЕПИЛО за плочки"))
     ids = [i["id"] for i in res["items"]]
     assert ids[0] == GLUE and res["items"][0]["exact"] is True
     assert set(ids) == {GLUE, "it-real", TILE}                 # not merged / archived / foreign
     assert {i["id"]: i["name"] for i in res["items"]}["it-real"] == "Лепило C2TE (гъвкаво)"
     assert res["items"][0]["unit"] == "чувал" and res["more"] is False
-    every = _ok(w.get("admin", "/items"))["items"]
+    every = _ok(w.get("admin", "/material-requests/items"))["items"]
     assert ITEM_OTHER not in [i["id"] for i in every] and len(every) == 4
-    assert len(_ok(w.get("owner", "/items?limit=1"))["items"]) == 1
-    assert _ok(w.get("owner", "/items?limit=1"))["more"] is True
-    assert _ok(w.get("owner", "/items?q=.*"))["items"] == []    # text, never a pattern
-    assert [i["id"] for i in _ok(w.get("owner-o", "/items"))["items"]] == [ITEM_OTHER]
+    assert len(_ok(w.get("owner", "/material-requests/items?limit=1"))["items"]) == 1
+    assert _ok(w.get("owner", "/material-requests/items?limit=1"))["more"] is True
+    assert _ok(w.get("owner", "/material-requests/items?q=.*"))["items"] == []    # text, never a pattern
+    assert [i["id"] for i in _ok(w.get("owner-o", "/material-requests/items"))["items"]] == [ITEM_OTHER]
 
 
 def test_only_the_roles_that_approve_read_the_items(w):
     for who in ("sm", "tech", "worker", "drv", "whk", "viewer"):
-        assert code(w.get(who, "/items")) == "DECIDER_ONLY", who
+        assert code(w.get(who, "/material-requests/items")) == "DECIDER_ONLY", who
 
 
 def test_a_field_text_line_is_approved_with_the_article_found_by_its_name(w):
     req = w.new_request(lines=[{"material_name": "профил ud", "qty": 5, "unit": "бр"}])
-    [item] = [i for i in _ok(w.get("owner", "/items?q=профил ud"))["items"] if i["exact"]]
+    [item] = [i for i in _ok(w.get("owner", "/material-requests/items?q=профил ud"))["items"] if i["exact"]]
     r = w.approve(req, items={req["lines"][0]["id"]: item["id"]})
     assert _ok(r)["lines"][0]["item_id"] == item["id"]
 

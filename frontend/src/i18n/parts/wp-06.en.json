@@ -77,7 +77,28 @@
       "when": "For when",
       "send": "Send"
     },
+    "km": {
+      "start": "Kilometres at the start",
+      "end": "Kilometres at the end",
+      "optional": "(optional)",
+      "unit": "km",
+      "car": "Choose a car",
+      "last": "Last: {{n}}",
+      "bad": "Write the kilometres as a whole number.",
+      "pick_car": "Choose a car so the kilometres can be saved.",
+      "below_start": "Less than the kilometres at the start ({{n}}). They will not be saved — check them. The trip goes on.",
+      "above_end": "More than the kilometres at the end ({{n}}). They will not be saved — check them. The trip goes on.",
+      "low": "Less than the last reading of the car ({{n}} km). Check the number. The trip goes on.",
+      "low_saved": "Saved, but less than the last reading of the car. Correct them if it is a mistake.",
+      "goes_on": "The kilometres were not saved. The trip goes on."
+    },
+    "photos": {
+      "title": "Photos",
+      "add": "Add a photo",
+      "failed": "The photos did not load."
+    },
     "accept": {
+      "gone": "This delivery is no longer waiting to be accepted.",
       "title": "Deliveries",
       "go": "Accept the delivery",
       "empty": "No delivery to accept.",
@@ -191,11 +212,6 @@
       "empty_refused": "None refused.",
       "empty_all": "No requests yet.",
       "items": "Which article is it",
-      "find_item": "Search an article by name",
-      "no_item": "Not among the articles in stock or in earlier requests. Enter its code from “Articles”.",
-      "item_code": "Article code",
-      "use": "Use",
-      "change": "Change",
       "supplier_name": "Supplier name",
       "assign": "Give to a driver",
       "rest_next": "Next trip",

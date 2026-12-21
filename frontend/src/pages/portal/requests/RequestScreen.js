@@ -4,9 +4,10 @@ import { useNavigate, useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { Truck } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
-import { bucketOf, canAcceptRole, knownProjects, projectLabel, requestsApi } from "@/lib/portal/deliveries";
+import { bucketOf, canAcceptRole, deliveryLink, knownProjects, projectLabel, requestsApi } from "@/lib/portal/deliveries";
 import { BigButton, Card, LoadState, PortalScreen } from "../delivery/ui";
 import { useLoad } from "../delivery/hooks";
+import RequestPhotos from "./RequestPhotos";
 import { History, LineRow, OwnerAnswer, StatusPill, StepBar, Warnings, whenLabel } from "./parts";
 
 const homeOf = (role) => (role === "Driver" ? "/portal/driver/pool" : "/portal/requests");
@@ -46,8 +47,9 @@ export default function RequestScreen() {
                 <p className="mt-2 text-sm text-amber-300" data-testid="owner-decides">{t("wp06.owner_decides")}</p>}
             </Card>
             {arrived && canAcceptRole(user?.role) && (
-              <BigButton icon={Truck} onClick={() => navigate("/portal/delivery", { state: { from: `/portal/requests/${requestId}` } })} data-testid="go-accept">{t("wp06.accept.go")}</BigButton>
+              <BigButton icon={Truck} onClick={() => navigate(deliveryLink({ request: requestId }), { state: { from: `/portal/requests/${requestId}` } })} data-testid="go-accept">{t("wp06.accept.go")}</BigButton>
             )}
+            <RequestPhotos requestId={requestId} />
             <History state={history} />
           </div>
         )}
