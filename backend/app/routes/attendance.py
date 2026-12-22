@@ -1060,6 +1060,9 @@ async def get_reminder_logs(user: dict = Depends(get_current_user), date: str = 
         uids = list({m["user_id"] for m in members})
         query["user_id"] = {"$in": uids}
     logs = await tenant.reminder_logs.find(query, {"_id": 0}).sort("updated_at", -1).to_list(500)
+    # fix-r4-01: the real reminder_logs hold rows without a user_id (no person to remind) —
+    # such a row names nobody, so it is left out instead of failing the whole list (500).
+    logs = [rl for rl in logs if rl.get("user_id")]
     for rl in logs:
         u = await tenant.users.find_one({"id": rl["user_id"]}, {"_id": 0, "first_name": 1, "last_name": 1, "email": 1})
         rl["user_name"] = f"{u['first_name']} {u['last_name']}" if u else "Unknown"
