@@ -20,15 +20,19 @@ async def _other_paid_on_supplier_invoices(tenant, org_id: str, payment_ids) -> 
     payment_ids = [p for p in payment_ids if p]
     if not payment_ids:
         return {}
-    allocs = await tenant.payment_allocations.find(
-        active_allocations({"org_id": org_id, "payment_id": {"$in": payment_ids}}),
-        {"_id": 0, "payment_id": 1, "invoice_id": 1, "amount_allocated": 1}).to_list(5000)
+    from app.services import org_batch       # fix-r4: one company-wide read in an org batch
+    allocs = await org_batch.find_many(
+        tenant, "payment_allocations", active_allocations({"org_id": org_id, "payment_id": {"$in": payment_ids}}),
+        {"_id": 0, "payment_id": 1, "invoice_id": 1, "amount_allocated": 1},
+        base=active_allocations({"org_id": org_id}), path="payment_id", values=payment_ids, limit=5000)
     inv_ids = sorted({a.get("invoice_id") for a in allocs if a.get("invoice_id")})
     official = set()
     if inv_ids:
-        official = {i["id"] for i in await tenant.invoices.find(
-            {"org_id": org_id, "id": {"$in": inv_ids}, "direction": "Received",
-             "status": {"$nin": list(_NOT_OFFICIAL)}}, {"_id": 0, "id": 1}).to_list(5000)}
+        _base = {"org_id": org_id, "direction": "Received", "status": {"$nin": list(_NOT_OFFICIAL)}}
+        official = {i["id"] for i in await org_batch.find_many(
+            tenant, "invoices", {"org_id": org_id, "id": {"$in": inv_ids}, "direction": "Received",
+                                 "status": {"$nin": list(_NOT_OFFICIAL)}}, {"_id": 0, "id": 1},
+            base=_base, path="id", values=inv_ids, limit=5000)}
     out: dict = {}
     for a in allocs:
         if a.get("invoice_id") in official:
@@ -42,8 +46,10 @@ async def accepted_offers(tenant, project_id: str) -> list:
     addendum A, ``client_acts.offer_family``): only the latest accepted version counts; an
     additional offer (``offer_type`` "extra") is its own scope and is added."""
     from app.services.client_acts import offer_family
-    offers = await tenant.offers.find(
-        {"project_id": project_id, "status": "Accepted"}, {"_id": 0}).to_list(None)
+    from app.services import org_batch       # fix-r4: one company-wide read in an org batch
+    offers = await org_batch.find_eq(tenant, "offers", {"project_id": project_id, "status": "Accepted"},
+                                     {"_id": 0}, base={"status": "Accepted"}, path="project_id",
+                                     value=project_id)
     out, seen = [], set()
     for o in sorted(offers, key=lambda x: (str(x.get("offer_no")), int(x.get("version") or 1))):
         if o["id"] in seen:
@@ -75,19 +81,22 @@ async def compute_project_pnl(org_id: str, project_id: str) -> dict:
     offers = await accepted_offers(tenant, project_id)
     offer_total = sum(o.get("subtotal") or o.get("total") or 0 for o in offers)
 
-    budgets = await tenant.activity_budgets.find(
-        {"org_id": org_id, "project_id": project_id}, {"_id": 0, "labor_budget": 1, "materials_budget": 1}
-    ).to_list(100)
+    from app.services import org_batch       # fix-r4-03: one company-wide read in an org batch
+    budgets = await org_batch.find_eq(
+        tenant, "activity_budgets", {"org_id": org_id, "project_id": project_id},
+        {"_id": 0, "labor_budget": 1, "materials_budget": 1},
+        base={"org_id": org_id}, path="project_id", value=project_id, limit=100)
     labor_budget = sum(b.get("labor_budget", 0) for b in budgets)
     materials_budget = sum(b.get("materials_budget", 0) for b in budgets)
     total_budget = offer_total if offer_total > 0 else (labor_budget + materials_budget)
 
     # ── b. REVENUE ─────────────────────────────────────────────────
-    invoices = await tenant.invoices.find(
+    invoices = await org_batch.find_eq(
+        tenant, "invoices",
         {"org_id": org_id, "project_id": project_id, "direction": "Issued"},  # WH81-03: revenue = Issued only (a supplier invoice is a cost, not revenue)
         {"_id": 0, "total": 1, "subtotal": 1, "vat_amount": 1, "status": 1, "paid_amount": 1,
          "kind": 1},
-    ).to_list(200)
+        base={"org_id": org_id, "direction": "Issued"}, path="project_id", value=project_id, limit=200)
     _rev_statuses = ["Sent", "Paid", "PartiallyPaid"]
     # FIX-PNL-01 (PARI-05, FLOW-008 „Авансът не е печалба“, Р86): a proforma is not
     # output VAT — its final invoice is.
@@ -105,17 +114,18 @@ async def compute_project_pnl(org_id: str, project_id: str) -> dict:
     paid_total = _rec["received_gross"]          # получено, с ДДС (cash)
 
     # Client acts revenue
-    acts = await tenant.client_acts.find(
+    acts = await org_batch.find_eq(
+        tenant, "client_acts",
         {"org_id": org_id, "project_id": project_id, "status": {"$in": list(ACT_CONFIRMED)}},
         {"_id": 0, "total_amount": 1, "subtotal": 1},
-    ).to_list(None)
+        base={"org_id": org_id, "status": {"$in": list(ACT_CONFIRMED)}}, path="project_id", value=project_id)
     acts_total = sum(act_net(a) for a in acts)
 
     # Additional SMR offered
-    additional = await tenant.missing_smr.find(
-        {"org_id": org_id, "project_id": project_id, "status": "offered"},
+    additional = await org_batch.find_eq(
+        tenant, "missing_smr", {"org_id": org_id, "project_id": project_id, "status": "offered"},
         {"_id": 0, "ai_estimated_price": 1},
-    ).to_list(200)
+        base={"org_id": org_id, "status": "offered"}, path="project_id", value=project_id, limit=200)
     additional_offered = sum(m.get("ai_estimated_price") or 0 for m in additional)
 
     # NET basis (без ДДС) for management P&L / margin — Р89: приход = получено
@@ -180,9 +190,9 @@ async def compute_project_pnl(org_id: str, project_id: str) -> dict:
     subcontractor_cost = round(subcontractor_cost + _sub_inv["counted"], 2)
 
     # Contract payments (external workers)
-    contract_docs = await tenant.contract_payments.find(
-        {"org_id": org_id, "site_id": project_id}, {"_id": 0, "tranches": 1}
-    ).to_list(200)
+    contract_docs = await org_batch.find_eq(
+        tenant, "contract_payments", {"org_id": org_id, "site_id": project_id}, {"_id": 0, "tranches": 1},
+        base={"org_id": org_id}, path="site_id", value=project_id, limit=200)
     contract_cost = 0
     for cd in contract_docs:
         for tr in cd.get("tranches", []):
@@ -201,10 +211,12 @@ async def compute_project_pnl(org_id: str, project_id: str) -> dict:
     overhead_recalculating = any(a.get("recalculating") for a in allocs)
 
     # ── f2. OTHER — documentless cash expenses booked straight to the project ──
-    other_docs = await tenant.finance_payments.find(  # PAY-01: a reversed pair counts 0
+    other_docs = await org_batch.find_eq(  # PAY-01: a reversed pair counts 0
+        tenant, "finance_payments",
         active_payments({"org_id": org_id, "project_id": project_id, "direction": "Outflow", "category": "Други"}),
         {"_id": 0, "id": 1, "amount": 1},
-    ).to_list(500)
+        base=active_payments({"org_id": org_id, "direction": "Outflow", "category": "Други"}),
+        path="project_id", value=project_id, limit=500)
     # FIX-PNL-01 (PARI-04; CLAUDE.md §7, FLOW-006): „Други" is the DOCUMENTLESS cash
     # expense. The part of it allocated (active allocation) to an officially entered
     # supplier invoice is the payment of that invoice; its cost is the invoice's own

@@ -105,7 +105,9 @@ from typing import Any, Dict, Iterable, List, Optional
 
 import app.db as _appdb   # read at call time: the database the app (or a test) points app.db.db at
 from app.services.labor_report_service import norm_activity
-from app.services.report_normalizer import enrich_hours_batch, fetch_normalized_report_lines
+from app.services import org_batch
+from app.services.report_normalizer import (batched_day_lines, batched_report_lines, enrich_hours_batch,
+                                            fetch_normalized_report_lines)
 from app.tenancy.data_access import TenantData
 
 STATE_REPORTED = "reported"
@@ -588,8 +590,9 @@ async def _profiles(tenant: TenantData, org_id: str, worker_ids: Iterable[str]) 
     ids = [w for w in set(worker_ids) if w]
     if not ids:
         return {}
-    rows = await tenant.employee_profiles.find({"org_id": org_id, "user_id": {"$in": ids}},
-                                               {"_id": 0}).to_list(len(ids) + 50)
+    rows = await org_batch.find_many(   # fix-r4: one company-wide read in an org batch
+        tenant, "employee_profiles", {"org_id": org_id, "user_id": {"$in": ids}}, {"_id": 0},
+        base={"org_id": org_id}, path="user_id", values=ids, limit=len(ids) + 50)
     return {p["user_id"]: p for p in rows}
 
 
@@ -597,9 +600,10 @@ async def _run_rows(tenant: TenantData, org_id: str, run_ids: Iterable[str]) -> 
     ids = [r for r in set(run_ids) if r]
     if not ids:
         return {}
-    runs = await tenant.pay_runs.find({"org_id": org_id, "id": {"$in": ids}},
-                                      {"_id": 0, "id": 1, "number": 1, "status": 1, "created_at": 1,
-                                       "employee_rows": 1}).to_list(len(ids) + 10)
+    proj = {"_id": 0, "id": 1, "number": 1, "status": 1, "created_at": 1, "employee_rows": 1}
+    runs = await org_batch.find_many(tenant, "pay_runs", {"org_id": org_id, "id": {"$in": ids}}, proj,
+                                     base={"org_id": org_id}, path="id", values=ids,
+                                     limit=len(ids) + 10)
     out = {}
     for run in runs:
         for row in run.get("employee_rows") or []:
@@ -635,10 +639,10 @@ async def akord_terms(tenant: TenantData, org_id: str, lines: List[dict]) -> Dic
     changed: set = set()
     open_by_line: Dict[str, List[dict]] = {}
     if report_ids:
-        recs = await tenant.labor_quantity_approvals.find(
-            {"org_id": org_id, "report_id": {"$in": report_ids},
-             "status": {"$in": ["approved", "pending", "rejected"]}},
-            {"_id": 0}).to_list(None)                     # AUDIT-2 M3: no silent cap
+        _base = {"org_id": org_id, "status": {"$in": ["approved", "pending", "rejected"]}}
+        recs = await org_batch.find_many(                 # AUDIT-2 M3: no silent cap
+            tenant, "labor_quantity_approvals", {**_base, "report_id": {"$in": report_ids}},
+            {"_id": 0}, base=_base, path="report_id", values=report_ids)
         # LAB-AKORD-01: an open (pending) or rejected record only explains the block
         for r in sorted((r for r in recs if r.get("status") != "approved"),
                         key=lambda r: (int(r.get("quantity_version") or 0), str(r.get("entered_at") or ""))):
@@ -664,9 +668,10 @@ async def akord_terms(tenant: TenantData, org_id: str, lines: List[dict]) -> Dic
                       if r.get("execution_package_id") and not ((_num(r.get("piece_rate")) or 0) > 0)})
     packages = {}
     if pkg_ids:
-        rows = await tenant.execution_packages.find(
-            {"org_id": org_id, "id": {"$in": pkg_ids}},
-            {"_id": 0, "id": 1, "project_id": 1, "labor_piece_rate": 1}).to_list(len(pkg_ids) + 5)
+        rows = await org_batch.find_many(
+            tenant, "execution_packages", {"org_id": org_id, "id": {"$in": pkg_ids}},
+            {"_id": 0, "id": 1, "project_id": 1, "labor_piece_rate": 1},
+            base={"org_id": org_id}, path="id", values=pkg_ids, limit=len(pkg_ids) + 5)
         packages = {p["id"]: p for p in rows}
     out = {}
     for ln in lines:
@@ -733,8 +738,10 @@ async def downtime_terms(tenant: TenantData, org_id: str, lines: List[dict]) -> 
     ids = sorted({ln["line_id"] for ln in lines if ln.get("format") == "flat" and ln.get("line_id")})
     if not ids:
         return {}
-    recs = await tenant.labor_line_classifications.find(
-        {"org_id": org_id, "line_id": {"$in": ids}, "status": "active"}, {"_id": 0}).to_list(None)
+    _base = {"org_id": org_id, "status": "active"}
+    recs = await org_batch.find_many(
+        tenant, "labor_line_classifications", {"org_id": org_id, "line_id": {"$in": ids}, "status": "active"},
+        {"_id": 0}, base=_base, path="line_id", values=ids)
     by_line: Dict[str, List[dict]] = defaultdict(list)
     for r in recs:
         by_line[r.get("line_id")].append(r)
@@ -831,7 +838,8 @@ async def labor_lines(org_id: str, *, project_id: Optional[str] = None,
     (Submitted) ones when ``include_reported`` — each with ``hours, normal_hours,
     overtime_hours, cost, overtime_cost, state, pay_run_id, cost_basis``."""
     tenant = TenantData.for_resolved_org(_appdb.db, org_id)
-    fetch = fetch or fetch_normalized_report_lines   # the caller's (pay run) query function
+    # the caller's (pay run) query function; fix-r4: in an org batch one company-wide read
+    fetch = fetch or (batched_report_lines if org_batch.current(org_id) else fetch_normalized_report_lines)
     raw = await fetch(
         org_id=org_id, date_from=date_from if date_to else None, date_to=date_to if date_from else None,
         worker_id=worker_id, project_id=project_id)
@@ -854,8 +862,12 @@ async def labor_lines(org_id: str, *, project_id: Optional[str] = None,
         days = {(v["worker_id"], v["date"]) for v in picked}
         workers = {w for w, _ in days}
         dates = sorted(d for _, d in days)
-        more = await fetch(org_id=org_id, date_from=dates[0], date_to=dates[-1],
-                                                   worker_id=worker_id if len(workers) == 1 else None)
+        if fetch is batched_report_lines:      # fix-r4: in an org batch, by (worker, day)
+            more = await batched_day_lines(org_id, days, date_from=dates[0], date_to=dates[-1],
+                                           worker_id=worker_id if len(workers) == 1 else None)
+        else:
+            more = await fetch(org_id=org_id, date_from=dates[0], date_to=dates[-1],
+                               worker_id=worker_id if len(workers) == 1 else None)
         mates = [_view(ln) for ln in more if (ln.get("worker_id"), ln.get("date")) in days]
         mates = [v for v in mates if v["state"] in ALL_STATES and v["line_id"] not in ids]
         everything = picked + mates
@@ -1046,10 +1058,11 @@ async def foreign_roundups(tenant: TenantData, org_id: str, lines: List[dict]) -
     ids = sorted({ln["line_id"] for ln in lines if ln.get("state") in (STATE_BATCHED, STATE_PAID)})
     if not ids:
         return {}
-    runs = await tenant.pay_runs.find(
-        {"org_id": org_id, "status": {"$in": list(ROUNDUP_COUNTED)},
-         "employee_rows.roundup_line_ids": {"$in": ids}},
-        {"_id": 0, "id": 1, "employee_rows": 1}).to_list(None)
+    _base = {"org_id": org_id, "status": {"$in": list(ROUNDUP_COUNTED)}}
+    runs = await org_batch.find_many(
+        tenant, "pay_runs", {**_base, "employee_rows.roundup_line_ids": {"$in": ids}},
+        {"_id": 0, "id": 1, "employee_rows": 1},
+        base=_base, path="employee_rows.roundup_line_ids", values=ids)
     wanted, out = set(ids), {}
     own = {ln["line_id"]: ln.get("pay_run_id") for ln in lines}
     for run in runs:
@@ -1094,7 +1107,12 @@ async def clock_sessions(org_id: str, *, project_id: Optional[str] = None,
             q["started_at"]["$gte"] = started_from
         if started_before:
             q["started_at"]["$lt"] = started_before
-    rows = await tenant.work_sessions.find(q, {"_id": 0}).to_list(None)   # AUDIT-2 M3: no silent cap
+    if project_id and not (worker_id or started_from or started_before):
+        base = {k: v for k, v in q.items() if k != "site_id"}       # fix-r4: org batch
+        rows = await org_batch.find_eq(tenant, "work_sessions", q, {"_id": 0}, base=base,
+                                       path="site_id", value=project_id)
+    else:
+        rows = await tenant.work_sessions.find(q, {"_id": 0}).to_list(None)   # AUDIT-2 M3: no silent cap
     if activity is not None:
         key = norm_activity(activity)
         rows = [s for s in rows if norm_activity(s.get("smr_type_id")) == key]

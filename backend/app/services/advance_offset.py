@@ -251,18 +251,21 @@ async def received_cost_share(tenant: Any, org_id: str, invoice_ids: Iterable[st
     if not ids:
         return {}
     kw = {"session": session} if session is not None else {}
-    rows = await tenant.advance_offsets.find(
-        active({"org_id": org_id, "proforma_id": {"$in": ids}}),
-        {"_id": 0, "proforma_id": 1, "amount": 1}, **kw).to_list(20000)
+    from app.services import org_batch       # fix-r4: one company-wide read in an org batch
+    rows = await org_batch.find_many(
+        tenant, "advance_offsets", active({"org_id": org_id, "proforma_id": {"$in": ids}}),
+        {"_id": 0, "proforma_id": 1, "amount": 1}, base=active({"org_id": org_id}),
+        path="proforma_id", values=ids, limit=20000, session=session)
     if not rows:
         return {}
     used: Dict[str, float] = {}
     for r in rows:
         used[r["proforma_id"]] = used.get(r["proforma_id"], 0.0) + abs(float(r.get("amount") or 0))
     out: Dict[str, float] = {}
-    async for inv in tenant.invoices.find(
-            {"org_id": org_id, "id": {"$in": sorted(used)}, "direction": "Received"},
-            {"_id": 0, "id": 1, "total": 1}, **kw):
+    for inv in await org_batch.find_many(
+            tenant, "invoices", {"org_id": org_id, "id": {"$in": sorted(used)}, "direction": "Received"},
+            {"_id": 0, "id": 1, "total": 1}, base={"org_id": org_id, "direction": "Received"},
+            path="id", values=sorted(used), **kw):
         total = float(inv.get("total") or 0)
         if total <= 0:
             continue

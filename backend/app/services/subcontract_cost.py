@@ -19,6 +19,11 @@ ADVANCE_KIND = "advance"
 
 
 async def _sum(tenant: Any, coll: str, match: dict, field: str) -> float:
+    if "project_id" in match:                 # fix-r4: one $group for the company in an org batch
+        from app.services import org_batch
+        return await org_batch.aggregate_sum_by(
+            tenant, coll, match, field, base={k: v for k, v in match.items() if k != "project_id"},
+            path="project_id", value=match["project_id"])
     rows = await getattr(tenant, coll).aggregate([
         {"$match": match},
         {"$group": {"_id": None, "total": {"$sum": "$" + field}}},
@@ -76,9 +81,11 @@ SUBCONTRACT_INVOICE_RULE = "FIX_PNL_01_subcontract_invoice_once"
 
 
 async def project_has_subcontract_packages(tenant: Any, org_id: str, project_id: str) -> bool:
-    row = await tenant.subcontractor_packages.find_one(
-        {"org_id": org_id, "project_id": project_id, "status": {"$ne": "draft"}},
-        {"_id": 0, "id": 1})
+    from app.services import org_batch       # fix-r4: one company-wide read in an org batch
+    row = await org_batch.find_one_eq(
+        tenant, "subcontractor_packages", {"org_id": org_id, "project_id": project_id, "status": {"$ne": "draft"}},
+        {"_id": 0, "id": 1}, base={"org_id": org_id, "status": {"$ne": "draft"}},
+        path="project_id", value=project_id)
     return bool(row)
 
 

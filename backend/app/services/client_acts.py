@@ -285,12 +285,27 @@ async def check_offer_version(tenant: TenantData, offer: Dict[str, Any], session
                    int(o.get("version") or 1) for o in accepted))
 
 
+def _project_offer_no(o: Dict[str, Any]) -> List[Tuple[Any, Any]]:
+    """fix-r4 — the (project_id, offer_no) pairs ``{project_id: P, offer_no: N}`` matches on
+    ``o`` (a missing ``offer_no`` matches N = None, as in MongoDB)."""
+    from app.services.org_batch import path_values
+    nos = path_values(o, "offer_no") if "offer_no" in o else [None]
+    return [(p, n) for p in path_values(o, "project_id") for n in nos]
+
+
 async def offer_family(tenant: TenantData, offer: Dict[str, Any], session=None):
     """(accepted versions, latest accepted version or None, every family offer id)."""
-    family_candidates = await tenant.offers.find(
-        {"project_id": offer.get("project_id"), "offer_no": offer.get("offer_no")},
-        {"_id": 0, "id": 1, "parent_offer_id": 1, "version": 1, "status": 1,
-         "accepted_at": 1, "created_at": 1}, session=session).to_list(None)
+    from app.services import org_batch       # fix-r4: one company-wide read in an org batch
+    query = {"project_id": offer.get("project_id"), "offer_no": offer.get("offer_no")}
+    proj = {"_id": 0, "id": 1, "parent_offer_id": 1, "version": 1, "status": 1,
+            "accepted_at": 1, "created_at": 1}
+    if offer.get("project_id") is None:
+        family_candidates = await tenant.offers.find(query, proj, session=session).to_list(None)
+    else:
+        family_candidates = await org_batch.find_indexed(
+            tenant, "offers", query, proj, base={}, index_name="project_offer_no",
+            index=_project_offer_no, need=("project_id", "offer_no"),
+            values=[(offer["project_id"], offer.get("offer_no"))], session=session)
     by_id = {o["id"]: o for o in family_candidates}
     links: Dict[str, set] = {oid: set() for oid in by_id}
     for o in family_candidates:

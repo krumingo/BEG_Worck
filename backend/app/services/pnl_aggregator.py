@@ -112,9 +112,19 @@ async def compute_org_profit_attribution(org_id: str) -> dict:
     project_pnls = []
     total_labor = total_materials = total_overhead = total_subcontractor = 0
 
+    from app.services import org_batch       # fix-r4-03: company-wide reads, once per request
+    pnls = {}
+    async with org_batch.org_batch(org_id):
+        for p in projects:
+            try:
+                pnls[id(p)] = await compute_project_pnl(org_id, p["id"])
+            except Exception as exc:              # as before: a failing object is left out
+                pnls[id(p)] = exc
     for p in projects:
         try:
-            pnl = await compute_project_pnl(org_id, p["id"])
+            pnl = pnls[id(p)]
+            if isinstance(pnl, Exception):
+                raise pnl
             summary = _extract_summary(pnl)
             summary["id"] = p["id"]
             summary["name"] = p["name"]

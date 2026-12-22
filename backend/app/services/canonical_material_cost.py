@@ -123,12 +123,13 @@ async def load_planned_mapping(tenant, org_id: str, project_id: str):
     """
     by_item: Dict[str, dict] = {}
     by_name: Dict[str, dict] = {}
-    cursor = tenant.planned_materials.find(
-        {"org_id": org_id, "project_id": project_id, "status": "active"},
+    from app.services import org_batch       # fix-r4: one company-wide read in an org batch
+    rows = await org_batch.find_eq(
+        tenant, "planned_materials", {"org_id": org_id, "project_id": project_id, "status": "active"},
         {"_id": 0, "id": 1, "item_id": 1, "material_name": 1,
          "execution_package_id": 1, "offer_line_id": 1},
-    )
-    async for pm in cursor:
+        base={"org_id": org_id, "status": "active"}, path="project_id", value=project_id)
+    for pm in rows:
         if pm.get("item_id"):
             by_item[pm["item_id"]] = pm
         name = (pm.get("material_name") or "").lower().strip()
@@ -196,7 +197,12 @@ def _moment(value: Any) -> Optional[datetime]:
 
 
 async def tenant_cutover(tenant, org_id: str) -> Dict[str, Any]:
-    """Р13 cutover of one tenant: its first canonical ledger row."""
+    """Р13 cutover of one tenant: its first canonical ledger row (fix-r4: once per org batch)."""
+    from app.services import org_batch
+    return await org_batch.memo(org_id, ("tenant_cutover", org_id), lambda: _tenant_cutover(tenant, org_id))
+
+
+async def _tenant_cutover(tenant, org_id: str) -> Dict[str, Any]:
     cursor = tenant.warehouse_transactions.find(
         {"org_id": org_id, "action": {"$exists": True},
          "recorded_at": {"$exists": True}},
@@ -217,13 +223,11 @@ async def project_cost_rows(tenant, org_id: str, project_id: str) -> List[dict]:
     """Canonical rows of a project, tenant-scoped: the R17 cost rows
     (accept / return / transfer_out) and the allocation rows (consume /
     write_off)."""
-    cursor = tenant.material_entries.find(
-        {"org_id": org_id, "project_id": project_id,
-         "projection_source": CANONICAL_SOURCE,
-         "movement_kind": {"$in": list(COST_KINDS) + list(ALLOCATION_KINDS)}},
-        {"_id": 0},
-    )
-    return [row async for row in cursor]
+    from app.services import org_batch
+    base = {"org_id": org_id, "projection_source": CANONICAL_SOURCE,
+            "movement_kind": {"$in": list(COST_KINDS) + list(ALLOCATION_KINDS)}}
+    return await org_batch.find_eq(tenant, "material_entries", {**base, "project_id": project_id},
+                                   {"_id": 0}, base=base, path="project_id", value=project_id)
 
 
 # ─────────────── Path B (FG-17, 5C-C26 — FLOW-043 D-04, FLOW-009) ───────────────
@@ -321,6 +325,25 @@ def effective_allocations(line: dict) -> List[dict]:
     return []
 
 
+def _line_project_refs(line: dict) -> List[Any]:
+    """fix-r4 — the project ids ``project_allocated_invoice_lines`` matches ``line`` for:
+    ``allocations`` $elemMatch {type project, ref_id P}, or allocation_type project +
+    allocation_ref_id P (the same ``$or``, read on the stored document)."""
+    from app.services.org_batch import elem_match_values, path_values
+    refs = elem_match_values(line, "allocations", {"type": "project"}, "ref_id")
+    if "project" in path_values(line, "allocation_type"):
+        refs += path_values(line, "allocation_ref_id")
+    return refs
+
+
+def _embedded_project_refs(inv: dict) -> List[Any]:
+    """fix-r4 — the project ids ``project_embedded_invoice_lines`` matches ``inv`` for."""
+    from app.services.org_batch import elem_match_values, path_values
+    return (path_values(inv, "lines.project_id")
+            + elem_match_values(inv, "lines.allocations", {"type": "project"}, "ref_id")
+            + elem_match_values(inv, "lines.allocations", {"type": "project"}, "refId"))
+
+
 # FIX-MAT-01 / FIX-MAT-02 (Р99, Крум 16.11.2026): a supplier invoice line is
 # project material cost (Path B) and project input VAT only while its invoice
 # is OFFICIALLY ENTERED — the one rule of ``app.services.official_invoice``
@@ -337,15 +360,17 @@ async def project_allocated_invoice_lines(tenant, org_id: str, project_id: str,
     parent invoice is officially entered (Р99 — FIX-MAT-02; FIX-MAT-01 for
     Cancelled). Every such reader goes through here so the cost and the VAT
     cannot diverge."""
-    cursor = tenant.invoice_lines.find(
+    from app.services import org_batch       # fix-r4: one company-wide read in an org batch
+    rows = await org_batch.find_indexed(
+        tenant, "invoice_lines",
         {"org_id": org_id,
          "$or": [
              {"allocations": {"$elemMatch": {"type": "project", "ref_id": project_id}}},
              {"allocation_type": "project", "allocation_ref_id": project_id},
          ]},
         {**projection, "_id": 0, "invoice_id": 1},
-    )
-    rows = [row async for row in cursor]
+        base={"org_id": org_id}, index_name="line_projects", index=_line_project_refs,
+        need=("allocations", "allocation_type", "allocation_ref_id"), values=[project_id])
     official = await official_invoice_ids(tenant, org_id, (r.get("invoice_id") for r in rows))
     rows = [r for r in rows if r.get("invoice_id") in official]
     rows = rows + await project_embedded_invoice_lines(tenant, org_id, project_id)
@@ -378,12 +403,17 @@ async def project_embedded_invoice_lines(tenant, org_id: str, project_id: str) -
     Read time only; nothing is stored, no migration."""
     from app.services.invoice_allocation import embedded_line_doc, invoices_with_line_docs
     from app.services.official_invoice import official_status_query
-    invoices = [inv async for inv in tenant.invoices.find(
-        {"org_id": org_id, "direction": "Received", "status": official_status_query(),
+    from app.services import org_batch       # fix-r4: one company-wide read in an org batch
+    base = {"org_id": org_id, "direction": "Received", "status": official_status_query()}
+    invoices = await org_batch.find_indexed(
+        tenant, "invoices",
+        {**base,
          "$or": [{"lines.project_id": project_id},
                  {"lines.allocations": {"$elemMatch": {"type": "project", "ref_id": project_id}}},
                  {"lines.allocations": {"$elemMatch": {"type": "project", "refId": project_id}}}]},
-        {"_id": 0, "id": 1, "lines": 1, "vat_percent": 1, "created_at": 1, "issue_date": 1})]
+        {"_id": 0, "id": 1, "lines": 1, "vat_percent": 1, "created_at": 1, "issue_date": 1},
+        base=base, index_name="embedded_line_projects", index=_embedded_project_refs,
+        need=("lines",), values=[project_id])
     if not invoices:
         return []
     with_docs = await invoices_with_line_docs(tenant, org_id, (i.get("id") for i in invoices))
@@ -469,8 +499,10 @@ async def ledger_invoice_line_links(tenant, org_id: str, ids: List[str]) -> Dict
     out: Dict[str, List[dict]] = {}
     if not ids:
         return out
-    cursor = tenant.warehouse_transactions.find(
-        {"org_id": org_id, "action": {"$exists": True}, "invoice_line_id": {"$in": ids}},
+    from app.services import org_batch       # fix-r4: one company-wide read in an org batch
+    base = {"org_id": org_id, "action": {"$exists": True}}
+    rows = await org_batch.find_many(
+        tenant, "warehouse_transactions", {**base, "invoice_line_id": {"$in": ids}},
         {"_id": 0, "invoice_line_id": 1, "action": 1, "quantity": 1, "unit": 1,
          "destination": 1, "movement_id": 1,
          # 5C-C26l Addendum L (FG-108): order + value of an over-linked lot.
@@ -478,8 +510,8 @@ async def ledger_invoice_line_links(tenant, org_id: str, ids: List[str]) -> Dict
          # 5C-C26k (F-55-C26-01): the server-bound project of the movement —
          # for a subproject destination, its DB-resolved parent (FG-38).
          "project_id": 1},
-    )
-    async for row in cursor:
+        base=base, path="invoice_line_id", values=ids)
+    for row in rows:
         out.setdefault(row["invoice_line_id"], []).append(row)
     return out
 
@@ -589,18 +621,22 @@ async def project_link_conflicts(tenant, org_id: str, project_id: str) -> List[d
     canon); the warning makes the conflicting allocation visible."""
     delivered: Dict[str, float] = {}
     units: Dict[str, set] = {}
-    async for row in tenant.warehouse_transactions.find(
-            {"org_id": org_id, "action": "receive_from_supplier_to_project",
-             "project_id": project_id, "invoice_line_id": {"$nin": [None, ""]}},
-            {"_id": 0, "invoice_line_id": 1, "quantity": 1, "unit": 1}):
+    from app.services import org_batch       # fix-r4: one company-wide read in an org batch
+    _base = {"org_id": org_id, "action": "receive_from_supplier_to_project",
+             "invoice_line_id": {"$nin": [None, ""]}}
+    for row in await org_batch.find_eq(
+            tenant, "warehouse_transactions", {**_base, "project_id": project_id},
+            {"_id": 0, "invoice_line_id": 1, "quantity": 1, "unit": 1},
+            base=_base, path="project_id", value=project_id):
         lid = row["invoice_line_id"]
         delivered[lid] = delivered.get(lid, 0.0) + (_f(row.get("quantity")) or 0.0)
         units.setdefault(lid, set()).add(_norm_unit(row.get("unit")))
     if not delivered:
         return []
     out = []
-    async for line in tenant.invoice_lines.find(
-            {"org_id": org_id, "id": {"$in": sorted(delivered)}}, {"_id": 0}):
+    for line in await org_batch.find_many(
+            tenant, "invoice_lines", {"org_id": org_id, "id": {"$in": sorted(delivered)}}, {"_id": 0},
+            base={"org_id": org_id}, path="id", values=sorted(delivered)):
         lid = line.get("id")
         mine = [a for a in effective_allocations(line)
                 if a["type"] == "project" and a["ref_id"] == project_id]
@@ -665,17 +701,20 @@ def _row_unit_value(row: dict) -> float:
 async def project_over_link_exclusions(tenant, org_id: str, project_id: str):
     """FG-108 legacy data — (exclusion lines, warnings) of THIS project: the
     over-linked quantity of its linked direct deliveries."""
-    ids = sorted({lid for lid in await tenant.warehouse_transactions.distinct(
-        "invoice_line_id", {"org_id": org_id, "action": "receive_from_supplier_to_project",
-                            "project_id": project_id,
-                            "invoice_line_id": {"$nin": [None, ""]}}) if lid})
+    from app.services import org_batch       # fix-r4: one company-wide read in an org batch
+    _base = {"org_id": org_id, "action": "receive_from_supplier_to_project",
+             "invoice_line_id": {"$nin": [None, ""]}}
+    ids = sorted({lid for lid in await org_batch.distinct_many(
+        tenant, "warehouse_transactions", "invoice_line_id", {**_base, "project_id": project_id},
+        base=_base, path="project_id", values=[project_id]) if lid})
     if not ids:
         return [], []
     links = await ledger_invoice_line_links(tenant, org_id, ids)
     exclusions, warnings = [], []
-    async for line in tenant.invoice_lines.find(
-            {"org_id": org_id, "id": {"$in": ids}},
-            {"_id": 0, "id": 1, "qty": 1, "unit": 1, "invoice_id": 1, "description": 1}):
+    for line in await org_batch.find_many(
+            tenant, "invoice_lines", {"org_id": org_id, "id": {"$in": ids}},
+            {"_id": 0, "id": 1, "qty": 1, "unit": 1, "invoice_id": 1, "description": 1},
+            base={"org_id": org_id}, path="id", values=ids):
         over = over_linked_lines(line, links.get(line["id"], []))
         if not over:
             continue
@@ -721,19 +760,20 @@ async def tenant_over_linked_warnings(tenant, org_id: str) -> List[dict]:
 
 
 async def _existing_line_ids(tenant, org_id, ids):
-    async for line in tenant.invoice_lines.find(
-            {"org_id": org_id, "id": {"$in": sorted(ids)}}, {"_id": 0, "id": 1}):
+    from app.services import org_batch
+    for line in await org_batch.find_many(
+            tenant, "invoice_lines", {"org_id": org_id, "id": {"$in": sorted(ids)}}, {"_id": 0, "id": 1},
+            base={"org_id": org_id}, path="id", values=sorted(ids)):
         yield line["id"]
 
 
 async def legacy_issue_rows(tenant, org_id: str, project_id: str) -> List[dict]:
     """Legacy (pre-canon) issue rows of a project: ``type=issue``, no ``action``."""
-    cursor = tenant.warehouse_transactions.find(
-        {"org_id": org_id, "project_id": project_id, "type": "issue",
-         "action": {"$exists": False}},
-        {"_id": 0, "id": 1, "lines": 1, "created_at": 1, "issue_date": 1},
-    )
-    return [row async for row in cursor]
+    from app.services import org_batch       # fix-r4: one company-wide read in an org batch
+    base = {"org_id": org_id, "type": "issue", "action": {"$exists": False}}
+    return await org_batch.find_eq(tenant, "warehouse_transactions", {**base, "project_id": project_id},
+                                   {"_id": 0, "id": 1, "lines": 1, "created_at": 1, "issue_date": 1},
+                                   base=base, path="project_id", value=project_id)
 
 
 def legacy_line_value(line: dict) -> float:
@@ -787,13 +827,16 @@ async def site_receipt_origin_parts(tenant, org_id: str, movement_ids: Iterable[
     todo = {m for m in movement_ids if m}
     while todo:
         asked |= todo
-        cursor = tenant.warehouse_transactions.find(      # (tenant_id, movement_id) index
+        from app.services import org_batch   # fix-r4: one company-wide read in an org batch
+        found = await org_batch.find_many(        # (tenant_id, movement_id) index
+            tenant, "warehouse_transactions",
             {"org_id": org_id, "tenant_id": org_id,
              # the partial unique index (tenant_id, movement_id) needs $type in the query
              "movement_id": {"$in": sorted(todo), "$type": "string"}},
             {"_id": 0, "movement_id": 1, "action": 1, "quantity": 1, "unit_value": 1,
-             "total_value": 1, "layer_allocations": 1})
-        found = [r async for r in cursor]
+             "total_value": 1, "layer_allocations": 1},
+            base={"org_id": org_id, "tenant_id": org_id, "movement_id": {"$type": "string"}},
+            path="movement_id", values=sorted(todo))
         todo = set()
         for r in found:
             ledger[r["movement_id"]] = r

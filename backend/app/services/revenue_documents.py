@@ -163,11 +163,16 @@ async def received_revenue(tenant: Any, org_id: str, project_ids: Optional[Itera
         "ignored_allocations": 0, "revenue_basis": REVENUE_BASIS}
     if not project_ids and not whole_company:
         return out
-    docs = {i["id"]: i for i in await tenant.invoices.find(
-        {"org_id": org_id, "direction": "Issued",
-         **({} if whole_company else {"project_id": {"$in": project_ids}}),
-         "status": {"$nin": list(NOT_OFFICIAL_STATUSES)}},
-        _REVENUE_INVOICE_FIELDS).to_list(20000) if i.get("id")}
+    from app.services import org_batch       # fix-r4: one company-wide read in an org batch
+    _base = {"org_id": org_id, "direction": "Issued", "status": {"$nin": list(NOT_OFFICIAL_STATUSES)}}
+    if whole_company:
+        _found = await tenant.invoices.find(_base, _REVENUE_INVOICE_FIELDS).to_list(20000)
+    else:
+        _found = await org_batch.find_many(
+            tenant, "invoices", {"org_id": org_id, "direction": "Issued", "project_id": {"$in": project_ids},
+                                 "status": {"$nin": list(NOT_OFFICIAL_STATUSES)}},
+            _REVENUE_INVOICE_FIELDS, base=_base, path="project_id", values=project_ids, limit=20000)
+    docs = {i["id"]: i for i in _found if i.get("id")}
 
     def add(bucket: str, month: str, amount: float) -> None:
         if month:
@@ -189,15 +194,17 @@ async def received_revenue(tenant: Any, org_id: str, project_ids: Optional[Itera
     # получено: the Payment ledger (FLOW-006), by payment month
     settled = {k: 0.0 for k in docs}      # gross received (or refunded) per document, all dates
     if docs:
-        allocs = await tenant.payment_allocations.find(
-            active_allocations({"invoice_id": {"$in": list(docs)}}),
-            {"_id": 0, "payment_id": 1, "invoice_id": 1, "amount_allocated": 1}).to_list(50000)
+        allocs = await org_batch.find_many(
+            tenant, "payment_allocations", active_allocations({"invoice_id": {"$in": list(docs)}}),
+            {"_id": 0, "payment_id": 1, "invoice_id": 1, "amount_allocated": 1},
+            base=active_allocations({}), path="invoice_id", values=list(docs), limit=50000)
         pay_ids = sorted({a.get("payment_id") for a in allocs if a.get("payment_id")})
         pays = {}
         if pay_ids:
-            pays = {p["id"]: p for p in await tenant.finance_payments.find(
-                active_payments({"org_id": org_id, "id": {"$in": pay_ids}}),
-                {"_id": 0, "id": 1, "date": 1, "direction": 1}).to_list(50000)}
+            pays = {p["id"]: p for p in await org_batch.find_many(
+                tenant, "finance_payments", active_payments({"org_id": org_id, "id": {"$in": pay_ids}}),
+                {"_id": 0, "id": 1, "date": 1, "direction": 1},
+                base=active_payments({"org_id": org_id}), path="id", values=pay_ids, limit=50000)}
         for a in allocs:
             pay, inv = pays.get(a.get("payment_id")), docs.get(a.get("invoice_id"))
             if not pay or not inv:
@@ -234,9 +241,11 @@ async def received_revenue(tenant: Any, org_id: str, project_ids: Optional[Itera
     offset_of = {k: 0.0 for k in docs}     # gross offset per proforma
     if docs:
         from app.services.advance_offset import active as _active_offset
-        for o in await tenant.advance_offsets.find(
-                _active_offset({"org_id": org_id, "final_invoice_id": {"$in": list(docs)}}),
-                {"_id": 0, "final_invoice_id": 1, "proforma_id": 1, "amount": 1}).to_list(20000):
+        for o in await org_batch.find_many(
+                tenant, "advance_offsets", _active_offset({"org_id": org_id, "final_invoice_id": {"$in": list(docs)}}),
+                {"_id": 0, "final_invoice_id": 1, "proforma_id": 1, "amount": 1},
+                base=_active_offset({"org_id": org_id}), path="final_invoice_id", values=list(docs),
+                limit=20000):
             fin, pf = docs.get(o.get("final_invoice_id")), docs.get(o.get("proforma_id"))
             if not fin or not pf or not is_proforma(pf) or is_proforma(fin) or is_credit_note(fin):
                 continue
