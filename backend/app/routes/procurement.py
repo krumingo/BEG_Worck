@@ -3,7 +3,7 @@ Routes - Material Requests + Supplier Invoice Intake + Warehouse Posting.
 Foundation layer for procurement flow.
 """
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, Request
-from typing import Optional, List
+from typing import Dict, List, Optional, Tuple
 from datetime import datetime, timezone
 from pydantic import BaseModel
 import uuid, os, shutil
@@ -907,25 +907,101 @@ async def return_to_warehouse(data: dict, user: dict = Depends(require_m2)):
 async def compute_project_ledger(org_id: str, project_id: str) -> list:
     """Compute material ledger for a project across all operations"""
     tenant = TenantData.for_resolved_org(db, org_id)
-    materials = {}  # key = material_name -> aggregated data
-    
-    # 1. Requested (from material_requests)
     reqs = await tenant.material_requests.find(
         {"org_id": org_id, "project_id": project_id, "status": {"$ne": "cancelled"}},
         {"_id": 0, "lines": 1}
     ).to_list(100)
+    intakes = await tenant.warehouse_transactions.find(
+        {"org_id": org_id, "project_id": project_id, "type": "intake"},
+        {"_id": 0, "lines": 1}
+    ).to_list(None)
+    issues = await tenant.warehouse_transactions.find(
+        {"org_id": org_id, "project_id": project_id, "type": "issue"},
+        {"_id": 0, "lines": 1}
+    ).to_list(None)
+    consumptions = await tenant.project_material_ops.find(
+        {"org_id": org_id, "project_id": project_id, "type": "consumption"},
+        {"_id": 0, "lines": 1}
+    ).to_list(100)
+    returns = await tenant.warehouse_transactions.find(
+        {"org_id": org_id, "project_id": project_id, "type": "return"},
+        {"_id": 0, "lines": 1}
+    ).to_list(None)
+    from app.services.canonical_material_cost import canonical_project_trail
+    trail = await canonical_project_trail(tenant, org_id, project_id)
+    return _ledger_of(reqs, intakes, issues, consumptions, returns, trail)
+
+
+async def compute_project_ledgers(org_id: str, project_ids: List[str]) -> Dict[str, list]:
+    """fix-r4-04 — ``compute_project_ledger`` of many objects, ``{project_id: ledger}``, from
+    ONE read per collection for the whole company instead of seven reads per object (the
+    inventory dashboard: 100 objects = 700 reads, 25 s on the test data). Each object gets the
+    rows its own queries select, in the same order and with the same limits."""
+    from app.services.canonical_material_cost import (
+        LEDGER_ROW_ORDER, _values_at, ledger_row_projects, trail_from_rows)
+    tenant = TenantData.for_resolved_org(db, org_id)
+    wanted = [p for p in dict.fromkeys(project_ids) if isinstance(p, str)]
+    want = set(wanted)
+
+    def group(docs, limit=None):
+        out: Dict[str, list] = {p: [] for p in wanted}
+        for d in docs:
+            for p in {v for v in _values_at(d, "project_id") if isinstance(v, str)} & want:
+                if limit is None or len(out[p]) < limit:
+                    out[p].append({k: v for k, v in d.items() if k == "lines"})
+        return out
+
+    reqs = group(await tenant.material_requests.find(
+        {"org_id": org_id, "project_id": {"$in": wanted}, "status": {"$ne": "cancelled"}},
+        {"_id": 0, "lines": 1, "project_id": 1}).to_list(None), limit=100)
+    legacy = await tenant.warehouse_transactions.find(
+        {"org_id": org_id, "project_id": {"$in": wanted}, "type": {"$in": ["intake", "issue", "return"]}},
+        {"_id": 0, "lines": 1, "project_id": 1, "type": 1}).to_list(None)
+    by_type = {t: group([d for d in legacy if t in _values_at(d, "type")])
+               for t in ("intake", "issue", "return")}
+    consumptions = group(await tenant.project_material_ops.find(
+        {"org_id": org_id, "project_id": {"$in": wanted}, "type": "consumption"},
+        {"_id": 0, "lines": 1, "project_id": 1}).to_list(None), limit=100)
+    rows: Dict[str, list] = {p: [] for p in wanted}
+    async for row in tenant.warehouse_transactions.find(
+            {"org_id": org_id, "action": {"$exists": True},
+             "$or": [{"project_id": {"$in": wanted}},
+                     {"source.location_id": {"$in": wanted}},
+                     {"destination.location_id": {"$in": wanted}}]},
+            {"_id": 0, "layer_allocations": 0}).sort(LEDGER_ROW_ORDER):
+        for p in ledger_row_projects(row) & want:
+            rows[p].append(row)
+    planned: Dict[str, Tuple[dict, dict]] = {p: ({}, {}) for p in wanted}
+    async for pm in tenant.planned_materials.find(
+            {"org_id": org_id, "project_id": {"$in": wanted}, "status": "active"},
+            {"_id": 0, "id": 1, "item_id": 1, "material_name": 1, "project_id": 1,
+             "execution_package_id": 1, "offer_line_id": 1}):
+        for p in {v for v in _values_at(pm, "project_id") if isinstance(v, str)} & want:
+            by_item, by_name = planned[p]
+            doc = {k: v for k, v in pm.items() if k != "project_id"}
+            if doc.get("item_id"):                      # load_planned_mapping's rule
+                by_item[doc["item_id"]] = doc
+            name = (doc.get("material_name") or "").lower().strip()
+            if name:
+                by_name.setdefault(name, doc)
+    return {p: _ledger_of(reqs[p], by_type["intake"][p], by_type["issue"][p], consumptions[p],
+                          by_type["return"][p], trail_from_rows(rows[p], *planned[p], p))
+            for p in wanted}
+
+
+def _ledger_of(reqs, intakes, issues, consumptions, returns, trail) -> list:
+    """The ledger of one object from its rows (``compute_project_ledger``)."""
+    materials = {}  # key = material_name -> aggregated data
+
+    # 1. Requested (from material_requests)
     for req in reqs:
         for line in req.get("lines", []):
             key = line.get("material_name", "")
             if key not in materials:
                 materials[key] = {"material_name": key, "unit": line.get("unit", ""), "requested": 0, "purchased": 0, "received_to_warehouse": 0, "issued_to_project": 0, "consumed": 0, "returned": 0}
             materials[key]["requested"] += float(line.get("qty_requested", 0))
-    
+
     # 2. Purchased / received to warehouse (from warehouse intake transactions)
-    intakes = await tenant.warehouse_transactions.find(
-        {"org_id": org_id, "project_id": project_id, "type": "intake"},
-        {"_id": 0, "lines": 1}
-    ).to_list(None)
     for txn in intakes:
         for line in txn.get("lines", []):
             key = line.get("material_name", "")
@@ -934,43 +1010,31 @@ async def compute_project_ledger(org_id: str, project_id: str) -> list:
             qty = float(line.get("qty_received", 0))
             materials[key]["purchased"] += qty
             materials[key]["received_to_warehouse"] += qty
-    
+
     # 3. Issued to project (from warehouse issue transactions)
-    issues = await tenant.warehouse_transactions.find(
-        {"org_id": org_id, "project_id": project_id, "type": "issue"},
-        {"_id": 0, "lines": 1}
-    ).to_list(None)
     for txn in issues:
         for line in txn.get("lines", []):
             key = line.get("material_name", "")
             if key not in materials:
                 materials[key] = {"material_name": key, "unit": line.get("unit", ""), "requested": 0, "purchased": 0, "received_to_warehouse": 0, "issued_to_project": 0, "consumed": 0, "returned": 0}
             materials[key]["issued_to_project"] += float(line.get("qty_issued", 0))
-    
+
     # 4. Consumed on project
-    consumptions = await tenant.project_material_ops.find(
-        {"org_id": org_id, "project_id": project_id, "type": "consumption"},
-        {"_id": 0, "lines": 1}
-    ).to_list(100)
     for op in consumptions:
         for line in op.get("lines", []):
             key = line.get("material_name", "")
             if key not in materials:
                 materials[key] = {"material_name": key, "unit": line.get("unit", ""), "requested": 0, "purchased": 0, "received_to_warehouse": 0, "issued_to_project": 0, "consumed": 0, "returned": 0}
             materials[key]["consumed"] += float(line.get("qty_consumed", 0))
-    
+
     # 5. Returned to warehouse
-    returns = await tenant.warehouse_transactions.find(
-        {"org_id": org_id, "project_id": project_id, "type": "return"},
-        {"_id": 0, "lines": 1}
-    ).to_list(None)
     for txn in returns:
         for line in txn.get("lines", []):
             key = line.get("material_name", "")
             if key not in materials:
                 materials[key] = {"material_name": key, "unit": line.get("unit", ""), "requested": 0, "purchased": 0, "received_to_warehouse": 0, "issued_to_project": 0, "consumed": 0, "returned": 0}
             materials[key]["returned"] += float(line.get("qty_returned", 0))
-    
+
     # 6. 5C-C20 F-11 — the CANONICAL ledger (`warehouse_transactions` rows
     # with `action`, written only by the canonical command service). The
     # legacy sections above read `type`+`lines` rows, which canonical rows
@@ -980,8 +1044,6 @@ async def compute_project_ledger(org_id: str, project_id: str) -> list:
     # not computed here.
     for mat in materials.values():
         mat.setdefault("source", "legacy")
-    from app.services.canonical_material_cost import canonical_project_trail
-    trail = await canonical_project_trail(tenant, org_id, project_id)
     for c in trail.values():
         key = c["material_name"]
         if key in materials:
@@ -1066,8 +1128,12 @@ async def get_inventory_dashboard(user: dict = Depends(require_m2)):
     for key, v in stock.items():
         if v["qty"] < 0.001:
             continue
-        threshold = thresholds.get(v["_threshold_key"], DEFAULT_LOW_STOCK_THRESHOLD)
-        is_low = v["qty"] <= threshold
+        # fix-r4-04 (FLOW-026 „наличност под минимум“): an item is low only against a minimum
+        # someone SET for it (PUT /inventory/threshold). An item with none — e.g. the 1 701
+        # imported ones on the test data, 1 592 of them "low" against an invented 5 — has no
+        # minimum, so it is not low; the row shows no threshold.
+        threshold = thresholds.get(v["_threshold_key"])
+        is_low = threshold is not None and v["qty"] <= threshold
         if is_low:
             low_stock_count += 1
         stock_items.append({
@@ -1132,9 +1198,15 @@ async def get_inventory_dashboard(user: dict = Depends(require_m2)):
     project_remainders = []
     total_on_projects = 0
     
+    # fix-r4-04: every object's ledger from one read per collection (was 7 reads per object)
+    try:
+        ledgers = await compute_project_ledgers(org_id, [p.get("id") for p in projects])
+    except Exception:
+        ledgers = {}                       # as before: each object on its own, a failing one skipped
     for proj in projects:
         try:
-            ledger = await compute_project_ledger(org_id, proj["id"])
+            ledger = (ledgers[proj["id"]] if proj["id"] in ledgers
+                      else await compute_project_ledger(org_id, proj["id"]))
             for mat in ledger:
                 if mat["remaining_on_project"] > 0.01:
                     total_on_projects += 1
