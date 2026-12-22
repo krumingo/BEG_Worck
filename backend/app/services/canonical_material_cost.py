@@ -1593,6 +1593,36 @@ def _at_project(loc: Optional[dict], project_id: str) -> bool:
         and loc.get("location_id") == project_id
 
 
+LEDGER_ROW_ORDER = [("ledger_sequence", 1), ("recorded_at", 1), ("movement_id", 1)]
+
+
+def _values_at(doc: Any, path: str) -> List[Any]:
+    """The values MongoDB compares for ``{path: x}``: a dotted path walks into sub-documents
+    and through arrays; an array at the end gives its elements and itself."""
+    cur = [doc]
+    for part in path.split("."):
+        nxt: List[Any] = []
+        for v in cur:
+            if isinstance(v, dict):
+                if part in v:
+                    nxt.append(v[part])
+            elif isinstance(v, list):
+                nxt.extend(el[part] for el in v if isinstance(el, dict) and part in el)
+        cur = nxt
+    out: List[Any] = []
+    for v in cur:
+        out.extend(v if isinstance(v, list) else [])
+        out.append(v)
+    return out
+
+
+def ledger_row_projects(row: dict) -> set:
+    """fix-r4-04 — the project ids ``project_ledger_rows`` selects ``row`` for: its
+    ``project_id``, ``source.location_id`` or ``destination.location_id``."""
+    return {v for path in ("project_id", "source.location_id", "destination.location_id")
+            for v in _values_at(row, path) if isinstance(v, str)}
+
+
 async def project_ledger_rows(tenant, org_id: str, project_id: str) -> List[dict]:
     """Canonical ledger rows that touch the project, tenant-scoped, ordered."""
     cursor = tenant.warehouse_transactions.find(
@@ -1603,7 +1633,7 @@ async def project_ledger_rows(tenant, org_id: str, project_id: str) -> List[dict
              {"destination.location_id": project_id},
          ]},
         {"_id": 0, "layer_allocations": 0},
-    ).sort([("ledger_sequence", 1), ("recorded_at", 1), ("movement_id", 1)])
+    ).sort(LEDGER_ROW_ORDER)
     return [row async for row in cursor]
 
 
@@ -1628,6 +1658,13 @@ async def canonical_project_trail(tenant, org_id: str, project_id: str) -> Dict[
     """
     rows = await project_ledger_rows(tenant, org_id, project_id)
     by_item, by_name = await load_planned_mapping(tenant, org_id, project_id)
+    return trail_from_rows(rows, by_item, by_name, project_id)
+
+
+def trail_from_rows(rows: List[dict], by_item: dict, by_name: dict, project_id: str) -> Dict[str, dict]:
+    """``canonical_project_trail`` from the project's ledger rows (``project_ledger_rows``, in
+    that order) and its planned mapping (``load_planned_mapping``) — fix-r4-04: the inventory
+    dashboard reads those once for every object."""
     out: Dict[str, dict] = {}
     for row in rows:
         act = row.get("action")
