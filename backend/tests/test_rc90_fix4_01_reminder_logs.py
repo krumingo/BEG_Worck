@@ -3,7 +3,7 @@ RC90 fix-r4-01 — GET /api/reminders/logs answered 500 (KeyError 'user_id') on 
 (:8091, 22.12.2026): the real ``reminder_logs`` hold rows without a ``user_id``. Such a row names
 nobody, so the list leaves it out; the rows with a person are listed as before.
 
-    PYTHONPATH=. pytest tests/test_rc90_fix_r4_01_reminder_logs.py -q --noconftest -p no:cacheprovider
+    PYTHONPATH=. pytest tests/test_rc90_fix4_01_reminder_logs.py -q --noconftest -p no:cacheprovider
 """
 from tests.test_lab_r96_rules import ORG, P, TODAY, W0, backend, headers, run
 
