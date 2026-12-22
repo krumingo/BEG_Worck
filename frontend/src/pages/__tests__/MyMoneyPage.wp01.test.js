@@ -80,3 +80,36 @@ test("a non-field role keeps the money view (/my-pay-summary)", async () => {
   await waitFor(() => expect(mockGet).toHaveBeenCalledWith("/my-pay-summary"));
   expect(screen.queryByTestId("my-hours-page")).not.toBeInTheDocument();
 });
+
+// fix-r4-05 (:8091, 22.12.2026): Owner opened /tech/my-money, the server answered 403
+// {"detail":"Disabled"} and the page showed "0,00 € за получаване".
+test("a refused pay summary says why and shows no amount", async () => {
+  mockRole = "Owner";
+  mockGet.mockRejectedValue({ response: { status: 403, data: { detail: "Disabled" } } });
+  const { container } = renderPage();
+  await waitFor(() => expect(screen.getByTestId("pay-refused-disabled")).toBeInTheDocument());
+  expect(container.textContent).toContain("Работниците виждат своите пари");
+  expect(container.textContent).not.toMatch(/€|EUR|За получаване/);
+});
+
+test("another refusal and a failed load are not shown as 0 €", async () => {
+  mockRole = "Accountant";
+  mockGet.mockRejectedValueOnce({ response: { status: 403, data: { detail: { message: "Не" } } } });
+  const { container, unmount } = renderPage();
+  await waitFor(() => expect(screen.getByTestId("pay-refused-forbidden")).toBeInTheDocument());
+  expect(container.textContent).not.toMatch(/€|EUR/);
+  unmount();
+  mockGet.mockRejectedValueOnce(new Error("Network Error"));
+  const second = renderPage();
+  await waitFor(() => expect(screen.getByTestId("pay-refused-error")).toBeInTheDocument());
+  expect(second.container.textContent).not.toMatch(/€|EUR/);
+});
+
+test("an allowed pay summary still shows the amount", async () => {
+  mockRole = "Owner";
+  mockGet.mockResolvedValue({ data: { owed: 12.5, slips: [] } });
+  const { container } = renderPage();
+  await waitFor(() => expect(container.textContent).toContain("За получаване сега"));
+  expect(container.textContent).toMatch(/12,50/);
+  expect(screen.queryByTestId("pay-refused-disabled")).not.toBeInTheDocument();
+});
