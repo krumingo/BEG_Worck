@@ -1128,8 +1128,12 @@ async def get_inventory_dashboard(user: dict = Depends(require_m2)):
     for key, v in stock.items():
         if v["qty"] < 0.001:
             continue
-        threshold = thresholds.get(v["_threshold_key"], DEFAULT_LOW_STOCK_THRESHOLD)
-        is_low = v["qty"] <= threshold
+        # fix-r4-04 (FLOW-026 „наличност под минимум“): an item is low only against a minimum
+        # someone SET for it (PUT /inventory/threshold). An item with none — e.g. the 1 701
+        # imported ones on the test data, 1 592 of them "low" against an invented 5 — has no
+        # minimum, so it is not low; the row shows no threshold.
+        threshold = thresholds.get(v["_threshold_key"])
+        is_low = threshold is not None and v["qty"] <= threshold
         if is_low:
             low_stock_count += 1
         stock_items.append({

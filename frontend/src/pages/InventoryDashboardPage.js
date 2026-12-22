@@ -124,7 +124,7 @@ export default function InventoryDashboardPage() {
                     <TableCell className="text-sm text-muted-foreground">{s.unit}</TableCell>
                     <TableCell className={`text-right font-mono text-sm font-bold ${s.is_low_stock ? "text-red-400" : "text-foreground"}`}>{s.qty}</TableCell>
                     <TableCell className="text-right font-mono text-sm text-muted-foreground">{s.value > 0 ? formatCurrency(s.value, "EUR") : "—"}</TableCell>
-                    <TableCell className="text-right font-mono text-sm text-muted-foreground">{s.low_stock_threshold}</TableCell>
+                    <TableCell className="text-right font-mono text-sm text-muted-foreground" title={s.low_stock_threshold == null ? "Няма зададен минимум" : undefined}>{s.low_stock_threshold ?? "—"}</TableCell>
                     <TableCell>
                       {s.is_low_stock ? (
                         <Badge variant="outline" className="text-[10px] bg-red-500/20 text-red-400 border-red-500/30"><AlertTriangle className="w-3 h-3 mr-0.5" /> Ниско</Badge>

@@ -106,3 +106,25 @@ def test_the_dashboard_is_the_same_and_its_calls_do_not_grow(monkeypatch, backen
     few, many = calls(10), calls(40)
     assert few <= CALL_CEILING and many <= CALL_CEILING, (few, many)
     assert many == few, (few, many)
+
+
+def test_an_item_is_low_only_against_a_minimum_someone_set(monkeypatch, backend):
+    """FLOW-026 „наличност под минимум“: the test data showed 1 592 of 1 701 imported items as
+    low against an invented default of 5. Without a set minimum an item is not low."""
+    async def body(db, projects):
+        from app.routes import procurement as pr
+        before = await pr.get_inventory_dashboard(user=OWNER)
+        assert before["overview"]["low_stock_count"] == 0
+        assert all(s["low_stock_threshold"] is None and s["is_low_stock"] is False for s in before["stock"])
+        few = next(s for s in before["stock"] if s["qty"] <= 3)
+        many = next(s for s in before["stock"] if s["qty"] >= 10)
+        for s in (few, many):
+            await pr.update_stock_threshold({"material_name": s["material_name"], "unit": s["unit"],
+                                             "threshold": 5}, user=OWNER)
+        after = await pr.get_inventory_dashboard(user=OWNER)
+        low = [s for s in after["stock"] if s["is_low_stock"]]
+        set_ = [s for s in after["stock"] if s["low_stock_threshold"] is not None]
+        assert {s["material_name"] for s in set_} == {few["material_name"], many["material_name"]}
+        assert [s["material_name"] for s in low] == [few["material_name"]]
+        assert after["overview"]["low_stock_count"] == 1
+    _run(monkeypatch, backend, body, n_projects=4)
