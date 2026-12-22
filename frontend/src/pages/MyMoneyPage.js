@@ -135,12 +135,33 @@ export function MyHoursView() {
   );
 }
 
+// fix-r4-05: why /my-pay-summary gave no money view. "Disabled" = the company switch
+// "Работниците виждат своите пари" is off (Настройки → Заплати на работниците).
+export function payRefusal(err) {
+  const status = err?.response?.status;
+  const detail = err?.response?.data?.detail;
+  if (status === 403 && detail === "Disabled") {
+    return {
+      kind: "disabled",
+      title: "Прегледът на собствените пари е изключен за фирмата",
+      text: "Включва се от Настройки → „Заплати на работниците“ → „Работниците виждат своите пари“.",
+    };
+  }
+  if (status === 403) {
+    const msg = (detail && typeof detail === "object" ? detail.message : detail) || "";
+    return { kind: "forbidden", title: "Нямате достъп до този преглед", text: msg };
+  }
+  return { kind: "error", title: "Данните не се заредиха", text: "Опитайте отново по-късно." };
+}
+
 function MyPayView() {
   const navigate = useNavigate();
   const [loading, setLoading] = useState(true);
   const [owed, setOwed] = useState(0);
   const [slips, setSlips] = useState([]);
   const [sel, setSel] = useState(null);
+  // fix-r4-05: a refused or failed load is said as such — never "0,00 € за получаване".
+  const [refusal, setRefusal] = useState(null);
 
   const load = useCallback(async () => {
     try {
@@ -148,7 +169,7 @@ function MyPayView() {
       setOwed(res.data.owed || 0);
       setSlips(res.data.slips || []);
     } catch (err) {
-      console.error(err);
+      setRefusal(payRefusal(err));
     } finally {
       setLoading(false);
     }
@@ -170,6 +191,11 @@ function MyPayView() {
 
         {loading ? (
           <div className="flex justify-center py-20"><Loader2 className="w-6 h-6 animate-spin text-muted-foreground" /></div>
+        ) : refusal ? (
+          <div className="rounded-2xl border border-border bg-card p-4 text-sm" data-testid={`pay-refused-${refusal.kind}`}>
+            <p className="font-medium text-foreground">{refusal.title}</p>
+            <p className="text-muted-foreground mt-1">{refusal.text}</p>
+          </div>
         ) : (
           <div className="space-y-4">
             {/* Owed */}
