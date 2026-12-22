@@ -163,8 +163,10 @@ async def unofficial_line_ids(tenant, org_id: str, line_ids: Iterable[str],
     ids = sorted({i for i in line_ids if i})
     if not ids:
         return set()
-    lines = {ln["id"]: ln.get("invoice_id") async for ln in tenant.invoice_lines.find(
-        {"id": {"$in": ids}}, {"_id": 0, "id": 1, "invoice_id": 1}, **_kw(session))}
+    from app.services import org_batch       # fix-r4: one company-wide read in an org batch
+    lines = {ln["id"]: ln.get("invoice_id") for ln in await org_batch.find_many(
+        tenant, "invoice_lines", {"id": {"$in": ids}}, {"_id": 0, "id": 1, "invoice_id": 1},
+        base={}, path="id", values=ids, session=session)}
     official = await official_invoice_ids(tenant, org_id, lines.values(), session=session)
     return {i for i in ids if lines.get(i) not in official}
 
@@ -181,12 +183,16 @@ async def site_receipts(tenant, org_id: str, *, project_id: Optional[str] = None
         flt["project_id"] = project_id
     if movement_id:
         flt["movement_id"] = movement_id
-    cursor = tenant.warehouse_transactions.find(
-        flt, {"_id": 0, "movement_id": 1, "project_id": 1, "item_id": 1, "unit": 1,
-              "quantity": 1, "recorded_at": 1, "invoice_line_id": 1,
-              "ledger_sequence": 1, "notes": 1, "actor_id": 1, "confirmed_by": 1},
-        **_kw(session))
-    found = [r async for r in cursor]
+    proj = {"_id": 0, "movement_id": 1, "project_id": 1, "item_id": 1, "unit": 1,
+            "quantity": 1, "recorded_at": 1, "invoice_line_id": 1,
+            "ledger_sequence": 1, "notes": 1, "actor_id": 1, "confirmed_by": 1}
+    if project_id and not movement_id:            # fix-r4: one company-wide read in an org batch
+        from app.services import org_batch
+        found = await org_batch.find_eq(
+            tenant, "warehouse_transactions", flt, proj, base={"org_id": org_id, "action": DIRECT_RECEIPT},
+            path="project_id", value=project_id, session=session)
+    else:
+        found = [r async for r in tenant.warehouse_transactions.find(flt, proj, **_kw(session))]
     bad = await unofficial_line_ids(tenant, org_id,
                                     (r.get("invoice_line_id") for r in found), session=session)
     rows = []
@@ -219,9 +225,10 @@ async def current_resolutions(tenant, org_id: str, movement_ids: Iterable[str],
     ids = sorted({m for m in movement_ids if m})
     if not ids:
         return {}
-    cursor = tenant.collection(RESOLUTIONS).find(
-        {"org_id": org_id, "movement_id": {"$in": ids}}, {"_id": 0}, **_kw(session))
-    return _current([d async for d in cursor], "movement_id")
+    from app.services import org_batch       # fix-r4: one company-wide read in an org batch
+    return _current(await org_batch.find_many(
+        tenant, RESOLUTIONS, {"org_id": org_id, "movement_id": {"$in": ids}}, {"_id": 0},
+        base={"org_id": org_id}, path="movement_id", values=ids, session=session), "movement_id")
 
 
 async def resolution_links(tenant, org_id: str, line_ids: Optional[Iterable[str]] = None,
@@ -233,8 +240,14 @@ async def resolution_links(tenant, org_id: str, line_ids: Optional[Iterable[str]
         if not ids:
             return {}
         flt["invoice_line_id"] = {"$in": ids}
-    movement_ids = await tenant.collection(RESOLUTIONS).distinct(
-        "movement_id", flt, **_kw(session))
+    if line_ids is not None:                    # fix-r4: one company-wide read in an org batch
+        from app.services import org_batch
+        movement_ids = await org_batch.distinct_many(
+            tenant, RESOLUTIONS, "movement_id", flt, base={"org_id": org_id, "kind": KIND_INVOICE_LINE},
+            path="invoice_line_id", values=flt["invoice_line_id"]["$in"], session=session)
+    else:
+        movement_ids = await tenant.collection(RESOLUTIONS).distinct(
+            "movement_id", flt, **_kw(session))
     heads = await current_resolutions(tenant, org_id, movement_ids, session=session)
     out: Dict[str, List[dict]] = {}
     for head in heads.values():
@@ -266,17 +279,29 @@ async def receipt_names(tenant, org_id: str, item_ids: Iterable[str],
     if not ids:
         return out
     raw = tenant._db                                   # pylint: disable=protected-access
+    from app.services import org_batch       # fix-r4: one company-wide read in an org batch
     for coll in ("md_item", "md_pending_mapping"):
-        async for doc in raw[coll].find({"tenant_id": org_id, "id": {"$in": ids}},
-                                        {"_id": 0, "id": 1, "display_name": 1, "name": 1}):
+        for doc in await org_batch.find_many(
+                tenant, coll, {"tenant_id": org_id, "id": {"$in": ids}},
+                {"_id": 0, "id": 1, "display_name": 1, "name": 1},
+                base={"tenant_id": org_id}, path="id", values=ids, source=raw[coll]):
             for key in ("display_name", "name"):
                 if doc.get(key):
                     out[doc["id"]].append(doc[key])
     pm_flt: Dict[str, Any] = {"org_id": org_id, "item_id": {"$in": ids}, "status": "active"}
+    pm_proj = {"_id": 0, "item_id": 1, "material_name": 1}
+    pm_base = {"org_id": org_id, "status": "active"}
     if project_id:
         pm_flt["project_id"] = project_id
-    async for pm in tenant.planned_materials.find(
-            pm_flt, {"_id": 0, "item_id": 1, "material_name": 1}):
+        planned = await org_batch.find_indexed(
+            tenant, "planned_materials", pm_flt, pm_proj, base=pm_base, index_name="project_item",
+            index=lambda d: [(p, i) for p in org_batch.path_values(d, "project_id")
+                             for i in org_batch.path_values(d, "item_id")],
+            need=("project_id", "item_id"), values=[(project_id, i) for i in ids])
+    else:
+        planned = await org_batch.find_many(tenant, "planned_materials", pm_flt, pm_proj,
+                                            base=pm_base, path="item_id", values=ids)
+    for pm in planned:
         if pm.get("material_name"):
             out[pm["item_id"]].append(pm["material_name"])
     for i in ids:
@@ -905,9 +930,10 @@ async def current_checks(tenant, line_ids: Iterable[str], *, session=None) -> Di
     ids = [i for i in line_ids if i]
     if not ids:
         return {}
-    kw = {"session": session} if session is not None else {}
-    return _current([d async for d in tenant.collection(CHECKS).find(
-        {"invoice_line_id": {"$in": ids}}, {"_id": 0}, **kw)], "subject")
+    from app.services import org_batch       # fix-r4: one company-wide read in an org batch
+    return _current(await org_batch.find_many(
+        tenant, CHECKS, {"invoice_line_id": {"$in": ids}}, {"_id": 0},
+        base={}, path="invoice_line_id", values=ids, session=session), "subject")
 
 
 async def project_technician_ids(tenant, project_id: str) -> List[str]:

@@ -65,7 +65,8 @@ async def official_invoice_ids(tenant, org_id: str, invoice_ids: Iterable[Any], 
     ids = sorted({i for i in invoice_ids if i})
     if not ids:
         return set()
-    kw = {"session": session} if session is not None else {}
-    return {inv["id"] async for inv in tenant.invoices.find(
-        {"org_id": org_id, "id": {"$in": ids}, "status": official_status_query()},
-        {"_id": 0, "id": 1}, **kw)}
+    from app.services import org_batch       # fix-r4: one company-wide read in an org batch
+    base = {"org_id": org_id, "status": official_status_query()}
+    return {inv["id"] for inv in await org_batch.find_many(
+        tenant, "invoices", {"org_id": org_id, "id": {"$in": ids}, "status": official_status_query()},
+        {"_id": 0, "id": 1}, base=base, path="id", values=ids, session=session)}

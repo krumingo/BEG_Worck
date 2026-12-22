@@ -77,15 +77,17 @@ def line_allocation_state(line: Dict[str, Any]) -> Dict[str, Any]:
     return {"status": status, "qty": qty, "allocated": allocated, "unallocated": unallocated}
 
 
-async def invoice_allocation_state(tenant, invoice_id: str, *, session=None) -> Dict[str, Any]:
-    """{status, pending_lines} of an invoice from its lines."""
+_LINE_FIELDS = {"_id": 0, "id": 1, "line_no": 1, "description": 1, "unit": 1, "qty": 1,
+                "line_total_ex_vat": 1, "allocations": 1, "allocation_type": 1,
+                "allocation_ref_id": 1}
+
+
+def _state_of(lines: List[dict], embedded: Optional[List[Any]]) -> Dict[str, Any]:
+    """{status, pending_lines, line_count} from the ``invoice_lines`` documents of one
+    invoice and — read only when it has none — its embedded ``invoices.lines[]``."""
     pending: List[dict] = []
     count = 0
-    async for line in tenant.invoice_lines.find(
-            {"invoice_id": invoice_id},
-            {"_id": 0, "id": 1, "line_no": 1, "description": 1, "unit": 1, "qty": 1,
-             "line_total_ex_vat": 1, "allocations": 1, "allocation_type": 1,
-             "allocation_ref_id": 1}, session=session):
+    for line in lines:
         count += 1
         st = line_allocation_state(line)
         if st["status"] != ALLOCATED:
@@ -98,9 +100,7 @@ async def invoice_allocation_state(tenant, invoice_id: str, *, session=None) -> 
         # FG-200: an invoice made in the finance UI keeps its lines EMBEDDED
         # (`invoices.lines[]`); a line's destination there is its
         # `allocations[]` or its `project_id` (the whole line).
-        inv = await tenant.invoices.find_one({"id": invoice_id}, {"_id": 0, "lines": 1},
-                                             session=session)
-        for i, el in enumerate((inv or {}).get("lines") or []):
+        for i, el in enumerate(embedded or []):
             if not isinstance(el, dict):
                 continue
             count += 1
@@ -114,6 +114,47 @@ async def invoice_allocation_state(tenant, invoice_id: str, *, session=None) -> 
                                 "allocations": el.get("allocations") or []})
     return {"status": PENDING if pending else ALLOCATED, "pending_lines": pending,
             "line_count": count}
+
+
+async def invoice_allocation_state(tenant, invoice_id: str, *, session=None) -> Dict[str, Any]:
+    """{status, pending_lines} of an invoice from its lines."""
+    lines = [line async for line in tenant.invoice_lines.find(
+        {"invoice_id": invoice_id}, _LINE_FIELDS, session=session)]
+    embedded = None
+    if not lines:
+        inv = await tenant.invoices.find_one({"id": invoice_id}, {"_id": 0, "lines": 1},
+                                             session=session)
+        embedded = (inv or {}).get("lines") or []
+    return _state_of(lines, embedded)
+
+
+#: fix-r4-02 — ids per ``$in`` read of the batch readers below
+BATCH_IDS = 1000
+
+
+def _chunks(ids: List[str]):
+    for i in range(0, len(ids), BATCH_IDS):
+        yield ids[i:i + BATCH_IDS]
+
+
+async def invoice_allocation_states(tenant, invoice_ids) -> Dict[str, Dict[str, Any]]:
+    """fix-r4-02 — ``invoice_allocation_state`` of many invoices with two reads per
+    ``BATCH_IDS`` invoices (their lines; the embedded lines of those without any), instead
+    of one or two reads per invoice. Same rule, same order of the lines."""
+    ids = list(dict.fromkeys(i for i in invoice_ids if i))
+    by_inv: Dict[str, List[dict]] = {i: [] for i in ids}
+    for part in _chunks(ids):
+        async for line in tenant.invoice_lines.find(
+                {"invoice_id": {"$in": part}}, {**_LINE_FIELDS, "invoice_id": 1}):
+            rows = by_inv.get(line.get("invoice_id"))
+            if rows is not None:
+                rows.append({k: v for k, v in line.items() if k != "invoice_id"})
+    bare = [i for i in ids if not by_inv[i]]
+    embedded: Dict[str, List[Any]] = {}
+    for part in _chunks(bare):
+        async for inv in tenant.invoices.find({"id": {"$in": part}}, {"_id": 0, "id": 1, "lines": 1}):
+            embedded.setdefault(inv.get("id"), inv.get("lines") or [])   # find_one: the first
+    return {i: _state_of(by_inv[i], embedded.get(i, []) if not by_inv[i] else None) for i in ids}
 
 
 def embedded_as_line(el: dict) -> dict:
@@ -135,9 +176,10 @@ async def invoices_with_line_docs(tenant, org_id: str, invoice_ids, *, session=N
     ids = sorted({i for i in invoice_ids if i})
     if not ids:
         return set()
-    kw = {"session": session} if session is not None else {}
-    return set(await tenant.invoice_lines.distinct(
-        "invoice_id", {"org_id": org_id, "invoice_id": {"$in": ids}}, **kw))
+    from app.services import org_batch       # fix-r4: one company-wide read in an org batch
+    return set(await org_batch.distinct_many(
+        tenant, "invoice_lines", "invoice_id", {"org_id": org_id, "invoice_id": {"$in": ids}},
+        base={"org_id": org_id}, path="invoice_id", values=ids, session=session))
 
 
 def embedded_line_doc(invoice: dict, el: dict, index: int) -> dict:
@@ -239,7 +281,10 @@ def single_header_destination(invoice: Optional[dict]) -> Optional[dict]:
 async def invoice_final_state(tenant, invoice: dict, *, session=None) -> Dict[str, Any]:
     """The invoice's state: pending when a line is pending, or when it carries a
     header allocation that no line carries yet (A4 #8/#9: never dropped)."""
-    state = await invoice_allocation_state(tenant, invoice["id"], session=session)
+    return _final_of(invoice, await invoice_allocation_state(tenant, invoice["id"], session=session))
+
+
+def _final_of(invoice: dict, state: Dict[str, Any]) -> Dict[str, Any]:
     if not under_r45(invoice):
         return {**state, "status": ALLOCATED}       # FG-215: income invoices unchanged
     if state["status"] == ALLOCATED and header_destinations(invoice) and not state["line_count"]:
@@ -505,17 +550,28 @@ async def invoices_to_allocate(tenant, org_id: str, *, now: Optional[datetime] =
     now = now or datetime.now(timezone.utc)
     days = await deadline_days(tenant)
     out = []
-    async for inv in tenant.invoices.find(
+    # fix-r4-02: the lines of every invoice and the open DQ issues are read in batches
+    # (``invoice_allocation_states``), not one or two reads per invoice (2 000 invoices =
+    # 4 000+ reads; GET /org/objects-cash called this once per object → 504).
+    invoices = [inv async for inv in tenant.invoices.find(
             {"org_id": org_id, "status": {"$ne": "Cancelled"},
              "direction": "Received"},                 # FG-215: supplier invoices only
             {"_id": 0, "id": 1, "invoice_no": 1, "issue_date": 1, "counterparty_name": 1,
              "total": 1, "status": 1, "direction": 1, "allocations": 1, "project_id": 1,
-             "created_at": 1}):
-        state = await invoice_final_state(tenant, inv)
-        if state["status"] == ALLOCATED:
-            continue
-        stored = await tenant.dq_issues.find_one(
-            {"id": f"dq-invoice-allocation-{inv['id']}", "status": "open"}, {"_id": 0})
+             "created_at": 1})]
+    states = await invoice_allocation_states(tenant, [i.get("id") for i in invoices])
+    pending = []
+    for inv in invoices:
+        state = (_final_of(inv, states[inv["id"]]) if inv.get("id") in states
+                 else await invoice_final_state(tenant, inv))                 # no id: as before
+        if state["status"] != ALLOCATED:
+            pending.append((inv, state))
+    issues: Dict[str, dict] = {}
+    for part in _chunks([f"dq-invoice-allocation-{inv['id']}" for inv, _s in pending]):
+        async for d in tenant.dq_issues.find({"id": {"$in": part}, "status": "open"}, {"_id": 0}):
+            issues.setdefault(d.get("id"), d)                                # find_one: the first
+    for inv, state in pending:
+        stored = issues.get(f"dq-invoice-allocation-{inv['id']}")
         issue = stored or {"id": None, "type": DQ_TYPE, "title": DQ_TITLE, "status": "open",
                            "owner_role": DQ_OWNER_ROLE, "opened_at": inv.get("created_at"),
                            "deadline_days": days, "stored": False}

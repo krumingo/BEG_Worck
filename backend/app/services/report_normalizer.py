@@ -13,6 +13,7 @@ Two raw formats exist in employee_daily_reports:
 
 This normalizer reads both and returns a unified flat list.
 """
+from typing import Any, Dict, List
 import app.db as _appdb   # PR 4 merge fix: read at call time — the database the app / a test points app.db.db at
 from app.db import db  # noqa: F401  (kept: callers / tests address report_normalizer.db)
 from app.services import paused_object
@@ -68,50 +69,7 @@ async def fetch_normalized_report_lines(
     # large tenant / period under-counted P&L and the pay run. The query is already filtered.
     new_docs = await tenant.employee_daily_reports.find(q_new, {"_id": 0}).to_list(None)
 
-    for d in new_docs:
-        reg = d.get("regular_hours")
-        ot = d.get("overtime_hours")
-        lines.append({
-            "id": d.get("id", ""),
-            "source_type": "new",
-            "date": d.get("date", ""),
-            "worker_id": d.get("worker_id", ""),
-            "worker_name": d.get("worker_name", ""),
-            "project_id": d.get("project_id", ""),
-            "smr_type": d.get("smr_type", ""),
-            "hours": safe_hours(d.get("hours")),
-            "status": (d.get("status") or "").upper(),
-            "payroll_status": d.get("payroll_status") or "none",
-            "payroll_source": d.get("payroll_source"),
-            "payroll_batch_id": d.get("payroll_batch_id"),
-            "notes": d.get("notes", ""),
-            "submitted_by": d.get("submitted_by"),
-            "approved_by": d.get("approved_by"),
-            "approved_at": d.get("approved_at"),
-            "entered_by_admin": d.get("entered_by_admin", False),
-            "entry_mode": d.get("entry_mode", ""),
-            "created_at": d.get("created_at", ""),
-            "slip_number": d.get("slip_number"),
-            "smr_id": d.get("smr_id"),            # LAB-R96 step 3b: package link (labor_smr)
-            "regular_hours": float(reg) if reg is not None else None,
-            "overtime_hours": float(ot) if ot is not None else None,
-            "overtime_coefficient": d.get("overtime_coefficient"),
-            "overtime_reason": d.get("overtime_reason"),   # Р108: the approver's override
-            "report_version": int(d.get("report_version") or 0),   # FIX-PAY-03: approval binding
-            "rate_snapshot": d.get("rate_snapshot"),   # Р158: the rates at approval
-            # RC90 WP-03: who filed it, how, and the late / backdated / moved marks (display)
-            "source": d.get("source"),
-            "filed_by": d.get("filed_by"),
-            "filed_by_name": d.get("filed_by_name"),
-            "filed_by_role": d.get("filed_by_role"),
-            "over_8_confirmed": bool(d.get("over_8_confirmed")),
-            "over_8_unconfirmed": bool(d.get("over_8_unconfirmed")),
-            "late_request": bool(d.get("late_request")),
-            "backdated": bool(d.get("backdated")),
-            **{k: d.get(k) for k in paused_object.FIELDS},   # Р203: the object is paused
-            "moved_from_project_id": d.get("moved_from_project_id"),
-            "file_ids": d.get("file_ids") or [],   # the photos of the line (File Registry ids)
-        })
+    lines.extend(_normalize_new(new_docs))
 
     # ── B) Old-style (structured with employee_id + day_entries) ───
     q_old = {"org_id": org_id, "employee_id": {"$exists": True}}
@@ -143,59 +101,8 @@ async def fetch_normalized_report_lines(
         q_old["report_date"] = {"$gte": date_from, "$lte": date_to}
     old_docs = await tenant.employee_daily_reports.find(q_old, {"_id": 0}).to_list(None)
 
-    for d in old_docs:
-        emp_id = d.get("employee_id", "")
-        if worker_id and emp_id != worker_id:
-            continue
-        report_date = d.get("report_date", "")
-        if date_from and date_to and (report_date < date_from or report_date > date_to):
-            continue
-
-        for entry in (d.get("day_entries") or []):       # Р171 review: null day_entries
-            if not isinstance(entry, dict):
-                continue
-            pid = entry.get("project_id", "")
-            if project_id and pid != project_id:
-                continue
-            desc = entry.get("work_description", "")
-            if smr_filter and smr_filter.lower() not in desc.lower():
-                continue
-
-            line_payroll = entry.get("payroll_status") or d.get("payroll_status") or "none"
-            if not _payroll_ok(line_payroll):
-                continue
-
-            lines.append({
-                "id": old_line_id(d, entry),
-                "source_type": "old",
-                "report_id": d.get("id", ""),
-                "entry_id": entry.get("id", ""),
-                "date": report_date,
-                "worker_id": emp_id,
-                "worker_name": "",
-                "project_id": pid,
-                "smr_type": desc,
-                "hours": safe_hours(entry.get("hours_worked")),
-                "status": (d.get("approval_status") or "").upper(),
-                "payroll_status": line_payroll,
-                "payroll_source": entry.get("payroll_source") or d.get("payroll_source"),
-                "payroll_batch_id": d.get("payroll_batch_id"),
-                "notes": d.get("notes", ""),
-                "submitted_by": d.get("submitted_by"),
-                "approved_by": d.get("approved_by"),
-                "approved_at": d.get("approved_at"),
-                "entered_by_admin": False,
-                "entry_mode": "",
-                "created_at": d.get("created_at", ""),
-                "slip_number": d.get("slip_number"),
-                "smr_id": entry.get("smr_id"),    # LAB-R96 step 3b: package link (labor_smr)
-                "regular_hours": None,
-                "overtime_hours": None,
-                "overtime_coefficient": None,
-                "report_version": int(d.get("report_version") or 0),   # FIX-PAY-03: approval binding
-                "rate_snapshot": d.get("rate_snapshot"),   # Р158 (one per stored report)
-                **{k: d.get(k) for k in paused_object.FIELDS},
-            })
+    lines.extend(_normalize_old(old_docs, worker_id=worker_id, date_from=date_from, date_to=date_to,
+                                project_id=project_id, smr_filter=smr_filter, payroll_ok=_payroll_ok))
 
     return lines
 
@@ -436,3 +343,241 @@ def safe_hours(value) -> float:
     except (TypeError, ValueError):
         return 0.0
     return hours if math.isfinite(hours) else 0.0
+
+
+def _normalize_new(new_docs) -> list:
+    """The unified lines of NEW-style reports (one per document)."""
+    lines = []
+    for d in new_docs:
+        reg = d.get("regular_hours")
+        ot = d.get("overtime_hours")
+        lines.append({
+            "id": d.get("id", ""),
+            "source_type": "new",
+            "date": d.get("date", ""),
+            "worker_id": d.get("worker_id", ""),
+            "worker_name": d.get("worker_name", ""),
+            "project_id": d.get("project_id", ""),
+            "smr_type": d.get("smr_type", ""),
+            "hours": safe_hours(d.get("hours")),
+            "status": (d.get("status") or "").upper(),
+            "payroll_status": d.get("payroll_status") or "none",
+            "payroll_source": d.get("payroll_source"),
+            "payroll_batch_id": d.get("payroll_batch_id"),
+            "notes": d.get("notes", ""),
+            "submitted_by": d.get("submitted_by"),
+            "approved_by": d.get("approved_by"),
+            "approved_at": d.get("approved_at"),
+            "entered_by_admin": d.get("entered_by_admin", False),
+            "entry_mode": d.get("entry_mode", ""),
+            "created_at": d.get("created_at", ""),
+            "slip_number": d.get("slip_number"),
+            "smr_id": d.get("smr_id"),            # LAB-R96 step 3b: package link (labor_smr)
+            "regular_hours": float(reg) if reg is not None else None,
+            "overtime_hours": float(ot) if ot is not None else None,
+            "overtime_coefficient": d.get("overtime_coefficient"),
+            "overtime_reason": d.get("overtime_reason"),   # Р108: the approver's override
+            "report_version": int(d.get("report_version") or 0),   # FIX-PAY-03: approval binding
+            "rate_snapshot": d.get("rate_snapshot"),   # Р158: the rates at approval
+            # RC90 WP-03: who filed it, how, and the late / backdated / moved marks (display)
+            "source": d.get("source"),
+            "filed_by": d.get("filed_by"),
+            "filed_by_name": d.get("filed_by_name"),
+            "filed_by_role": d.get("filed_by_role"),
+            "over_8_confirmed": bool(d.get("over_8_confirmed")),
+            "over_8_unconfirmed": bool(d.get("over_8_unconfirmed")),
+            "late_request": bool(d.get("late_request")),
+            "backdated": bool(d.get("backdated")),
+            **{k: d.get(k) for k in paused_object.FIELDS},   # Р203: the object is paused
+            "moved_from_project_id": d.get("moved_from_project_id"),
+            "file_ids": d.get("file_ids") or [],   # the photos of the line (File Registry ids)
+        })
+    return lines
+
+
+def _normalize_old(old_docs, *, worker_id=None, date_from=None, date_to=None, project_id=None,
+                   smr_filter=None, payroll_ok=None) -> list:
+    """The unified lines of OLD-style reports (one per ``day_entries`` item), with the Python
+    filters of ``fetch_normalized_report_lines``."""
+    _payroll_ok = payroll_ok or (lambda _state: True)
+    lines = []
+    for d in old_docs:
+        emp_id = d.get("employee_id", "")
+        if worker_id and emp_id != worker_id:
+            continue
+        report_date = d.get("report_date", "")
+        if date_from and date_to and (report_date < date_from or report_date > date_to):
+            continue
+
+        for entry in (d.get("day_entries") or []):       # Р171 review: null day_entries
+            if not isinstance(entry, dict):
+                continue
+            pid = entry.get("project_id", "")
+            if project_id and pid != project_id:
+                continue
+            desc = entry.get("work_description", "")
+            if smr_filter and smr_filter.lower() not in desc.lower():
+                continue
+
+            line_payroll = entry.get("payroll_status") or d.get("payroll_status") or "none"
+            if not _payroll_ok(line_payroll):
+                continue
+
+            lines.append({
+                "id": old_line_id(d, entry),
+                "source_type": "old",
+                "report_id": d.get("id", ""),
+                "entry_id": entry.get("id", ""),
+                "date": report_date,
+                "worker_id": emp_id,
+                "worker_name": "",
+                "project_id": pid,
+                "smr_type": desc,
+                "hours": safe_hours(entry.get("hours_worked")),
+                "status": (d.get("approval_status") or "").upper(),
+                "payroll_status": line_payroll,
+                "payroll_source": entry.get("payroll_source") or d.get("payroll_source"),
+                "payroll_batch_id": d.get("payroll_batch_id"),
+                "notes": d.get("notes", ""),
+                "submitted_by": d.get("submitted_by"),
+                "approved_by": d.get("approved_by"),
+                "approved_at": d.get("approved_at"),
+                "entered_by_admin": False,
+                "entry_mode": "",
+                "created_at": d.get("created_at", ""),
+                "slip_number": d.get("slip_number"),
+                "smr_id": entry.get("smr_id"),    # LAB-R96 step 3b: package link (labor_smr)
+                "regular_hours": None,
+                "overtime_hours": None,
+                "overtime_coefficient": None,
+                "report_version": int(d.get("report_version") or 0),   # FIX-PAY-03: approval binding
+                "rate_snapshot": d.get("rate_snapshot"),   # Р158 (one per stored report)
+                **{k: d.get(k) for k in paused_object.FIELDS},
+            })
+    return lines
+
+
+# ═══════════════════════════════════════════════════════════════════ fix-r4 (org batch)
+class _ReportIndex:
+    """Every report line of the company, normalized ONCE (both formats, no filter), with the
+    stored values the ``labor_lines`` filters compare — so a screen over every object reads
+    ``employee_daily_reports`` twice, not four times per object (fix-r4)."""
+
+    def __init__(self, lines, keys):
+        import bisect
+        from app.services.org_batch import _hashable
+        self.lines, self.keys = lines, keys
+        self._bisect = bisect
+        # candidates only (each one is checked in full by ``select``): by worker, by object, by date
+        self.by_worker: Dict[Any, List[int]] = {}
+        self.by_project: Dict[Any, List[int]] = {}
+        dated = []
+        for i, (ln, (fmt, dates, workers, projects)) in enumerate(zip(lines, keys)):
+            for w in set(map(_hashable, workers)) | ({_hashable(ln.get("worker_id"))} if fmt == "old" else set()):
+                self.by_worker.setdefault(w, []).append(i)
+            for p in (set(map(_hashable, projects)) if fmt == "new" else {_hashable(ln.get("project_id"))}):
+                self.by_project.setdefault(p, []).append(i)
+            for d in {v for v in dates if isinstance(v, str)}:
+                dated.append((d, i))
+        self.by_day: Dict[Any, List[int]] = {}
+        for i, ln in enumerate(lines):
+            self.by_day.setdefault((_hashable(ln.get("worker_id")), _hashable(ln.get("date"))), []).append(i)
+        dated.sort()
+        self.dates = [d for d, _ in dated]
+        self.dated = [i for _, i in dated]
+
+    def _candidates(self, date_from, date_to, worker_id, project_id):
+        from app.services.org_batch import _hashable
+        if worker_id:
+            return self.by_worker.get(_hashable(worker_id), [])
+        if project_id:
+            return self.by_project.get(_hashable(project_id), [])
+        if date_from and date_to:
+            lo = self._bisect.bisect_left(self.dates, date_from)
+            hi = self._bisect.bisect_right(self.dates, date_to)
+            return sorted(set(self.dated[lo:hi]))
+        return range(len(self.lines))
+
+    @classmethod
+    async def load(cls, org_id: str) -> "_ReportIndex":
+        from app.services.org_batch import path_values
+        tenant = TenantData.for_resolved_org(_appdb.db, org_id)
+        new_docs = await tenant.employee_daily_reports.find(
+            {"org_id": org_id, "worker_id": {"$exists": True}}, {"_id": 0}).to_list(None)
+        old_docs = await tenant.employee_daily_reports.find(
+            {"org_id": org_id, "employee_id": {"$exists": True}}, {"_id": 0}).to_list(None)
+        lines, keys = [], []
+        for d in new_docs:
+            for ln in _normalize_new([d]):
+                lines.append(ln)
+                keys.append(("new", path_values(d, "date"), path_values(d, "worker_id"),
+                             path_values(d, "project_id")))
+        for d in old_docs:
+            for ln in _normalize_old([d]):
+                lines.append(ln)
+                keys.append(("old", path_values(d, "report_date"), path_values(d, "employee_id"), None))
+        return cls(lines, keys)
+
+    def select(self, date_from, date_to, worker_id, project_id) -> list:
+        """The lines ``fetch_normalized_report_lines`` returns for these filters: the query's
+        conditions on the stored values, then (old format) its Python filters."""
+        return self._pick(self._candidates(date_from, date_to, worker_id, project_id),
+                          date_from, date_to, worker_id, project_id)
+
+    def select_days(self, date_from, date_to, worker_id, days) -> list:
+        """``select(date_from, date_to, worker_id, None)`` restricted to the lines whose
+        (worker_id, date) is in ``days`` — the same lines in the same order."""
+        from app.services.org_batch import _hashable
+        cands = sorted({i for w, d in days for i in self.by_day.get((_hashable(w), _hashable(d)), [])})
+        return self._pick(cands, date_from, date_to, worker_id, None)
+
+    def _pick(self, cands, date_from, date_to, worker_id, project_id) -> list:
+        ranged = bool(date_from and date_to)
+        out_new, out_old = [], []
+        for i in cands:
+            ln, (fmt, dates, workers, projects) = self.lines[i], self.keys[i]
+            if ranged and not any(isinstance(v, str) and date_from <= v <= date_to for v in dates):
+                continue
+            if worker_id and worker_id not in workers:
+                continue
+            if fmt == "new":
+                if project_id and project_id not in projects:
+                    continue
+                out_new.append(dict(ln))
+                continue
+            if worker_id and ln["worker_id"] != worker_id:
+                continue
+            if ranged and (ln["date"] < date_from or ln["date"] > date_to):
+                continue
+            if project_id and ln["project_id"] != project_id:
+                continue
+            out_old.append(dict(ln))
+        return out_new + out_old
+
+
+async def batched_report_lines(org_id: str, date_from: str = None, date_to: str = None,
+                               worker_id: str = None, project_id: str = None) -> list:
+    """``fetch_normalized_report_lines`` with the filters ``labor_lines`` passes. In an open
+    ``org_batch`` of the company the lines come from one company-wide read; outside it this IS
+    ``fetch_normalized_report_lines``."""
+    from app.services import org_batch
+    b = org_batch.current(org_id)
+    if b is None:
+        return await fetch_normalized_report_lines(org_id=org_id, date_from=date_from, date_to=date_to,
+                                                   worker_id=worker_id, project_id=project_id)
+    idx = await b.memo(("report_lines", org_id), lambda: _ReportIndex.load(org_id))
+    return idx.select(date_from, date_to, worker_id, project_id)
+
+
+async def batched_day_lines(org_id: str, days, date_from: str = None, date_to: str = None,
+                            worker_id: str = None) -> list:
+    """``[ln for ln in await batched_report_lines(org_id, date_from, date_to, worker_id)
+    if (ln["worker_id"], ln["date"]) in days]`` — found by (worker, day) in an org batch."""
+    from app.services import org_batch
+    b = org_batch.current(org_id)
+    if b is None:
+        return [ln for ln in await fetch_normalized_report_lines(
+            org_id=org_id, date_from=date_from, date_to=date_to, worker_id=worker_id)
+            if (ln.get("worker_id"), ln.get("date")) in days]
+    idx = await b.memo(("report_lines", org_id), lambda: _ReportIndex.load(org_id))
+    return idx.select_days(date_from, date_to, worker_id, days)

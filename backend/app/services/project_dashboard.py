@@ -119,8 +119,9 @@ async def _client_side(tenant, org_id: str, pid: str, offers: List[dict]) -> Dic
     rec = await received_revenue(tenant, org_id, [pid], detail=detail)
     docs = detail.get("documents") or []
     pays = detail.get("payments") or []
-    inv = await tenant.invoices.get_many([d["invoice_id"] for d in docs],
-                                         {"_id": 0, "id": 1, "invoice_no": 1, "counterparty_name": 1})
+    from app.services import org_batch       # fix-r4-02: company-wide reads in an org batch
+    inv = await org_batch.get_many(tenant, "invoices", [d["invoice_id"] for d in docs],
+                                   {"_id": 0, "id": 1, "invoice_no": 1, "counterparty_name": 1})
 
     def no(iid):
         return (inv.get(iid) or {}).get("invoice_no") or iid
@@ -179,8 +180,9 @@ async def _client_side(tenant, org_id: str, pid: str, offers: List[dict]) -> Dic
     figs["advance_unpaid"] = figure([doc_rec(d, max(0.0, d["total"] - d["paid"])) for d in proformas])
 
     # актувано (без ДДС): acts accepted by the client (FLOW-004); a reversal pair sums to 0
-    acts = await tenant.client_acts.find(
-        {"project_id": pid, "status": {"$in": list(ACT_CONFIRMED)}}, {"_id": 0}).to_list(None)
+    acts = await org_batch.find_eq(tenant, "client_acts", {"project_id": pid, "status": {"$in": list(ACT_CONFIRMED)}},
+                                   {"_id": 0}, base={"status": {"$in": list(ACT_CONFIRMED)}},
+                                   path="project_id", value=pid)
 
     def act_rec(a, amount, **x):
         return record("client_act", a["id"], a.get("act_number") or "Акт", amount,
@@ -292,26 +294,35 @@ def _labor_by_activity(lines: List[dict], budget: Dict[str, Any]) -> List[Dict[s
 # ═══════════════════════════════════════════════════════════════════ materials
 async def _invoice_money(tenant, org_id: str, ids: List[str]) -> Dict[str, Dict[str, Any]]:
     """{supplier invoice id: its number, total, active payments, active advance offsets}."""
-    invs = await tenant.invoices.get_many(ids, {
+    from app.services import org_batch       # fix-r4-02: company-wide reads in an org batch
+    invs = await org_batch.get_many(tenant, "invoices", ids, {
         "_id": 0, "id": 1, "invoice_no": 1, "counterparty_name": 1, "issue_date": 1, "due_date": 1,
         "subtotal": 1, "total": 1, "vat_percent": 1})
     out = {i: {**v, "paid": 0.0, "offsets": {}, "used": 0.0} for i, v in invs.items()}
     if not out:
         return out
-    allocs = await tenant.payment_allocations.find(
-        active_allocations({"invoice_id": {"$in": list(out)}}),
-        {"_id": 0, "payment_id": 1, "invoice_id": 1, "amount_allocated": 1}).to_list(None)
-    pays = {p["id"] for p in await tenant.finance_payments.find(
-        active_payments({"org_id": org_id, "direction": "Outflow",
-                         "id": {"$in": sorted({a["payment_id"] for a in allocs if a.get("payment_id")})}}),
-        {"_id": 0, "id": 1}).to_list(None)}
+    allocs = await org_batch.find_many(
+        tenant, "payment_allocations", active_allocations({"invoice_id": {"$in": list(out)}}),
+        {"_id": 0, "payment_id": 1, "invoice_id": 1, "amount_allocated": 1},
+        base=active_allocations({}), path="invoice_id", values=list(out))
+    pay_ids = sorted({a["payment_id"] for a in allocs if a.get("payment_id")})
+    pays = {p["id"] for p in await org_batch.find_many(
+        tenant, "finance_payments", active_payments({"org_id": org_id, "direction": "Outflow",
+                                                     "id": {"$in": pay_ids}}),
+        {"_id": 0, "id": 1}, base=active_payments({"org_id": org_id, "direction": "Outflow"}),
+        path="id", values=pay_ids)}
     for a in allocs:
         if a.get("payment_id") in pays:
             out[a["invoice_id"]]["paid"] += abs(_f(a.get("amount_allocated")))
-    async for o in tenant.advance_offsets.find(
+    for o in await org_batch.find_indexed(
+            tenant, "advance_offsets",
             active_offsets({"org_id": org_id, "$or": [{"final_invoice_id": {"$in": list(out)}},
                                                       {"proforma_id": {"$in": list(out)}}]}),
-            {"_id": 0, "final_invoice_id": 1, "proforma_id": 1, "amount": 1}):
+            {"_id": 0, "final_invoice_id": 1, "proforma_id": 1, "amount": 1},
+            base=active_offsets({"org_id": org_id}), index_name="offset_invoices",
+            index=lambda o: (org_batch.path_values(o, "final_invoice_id")
+                             + org_batch.path_values(o, "proforma_id")),
+            need=("final_invoice_id", "proforma_id"), values=list(out)):
         amt = abs(_f(o.get("amount")))
         if o.get("final_invoice_id") in out:
             offs = out[o["final_invoice_id"]]["offsets"]
@@ -450,8 +461,10 @@ async def _materials(tenant, org_id: str, pid: str) -> Dict[str, Any]:
     # price, so this is a count of lines, never an invented sum.
     from app.services.deliveries.constants import CLOSED, OPEN_STATUSES, RECV, WAIT
     open_lines = []
-    async for rq in tenant.material_requests.find(
-            {"project_id": pid, "status": {"$in": [s for s in OPEN_STATUSES if s != WAIT]}}, {"_id": 0}):
+    from app.services import org_batch       # fix-r4-02: company-wide reads in an org batch
+    _open = {"status": {"$in": [s for s in OPEN_STATUSES if s != WAIT]}}
+    for rq in await org_batch.find_eq(tenant, "material_requests", {"project_id": pid, **_open}, {"_id": 0},
+                                      base=_open, path="project_id", value=pid):
         for ln in rq.get("lines") or []:
             left = _f(ln.get("qty_requested")) - _f(ln.get("qty_fulfilled"))
             if left > 1e-9 and ln.get("stage") not in (RECV, CLOSED):
@@ -490,12 +503,17 @@ async def _tranches(tenant, org_id: str, pid: str) -> Dict[str, List[dict]]:
     from app.services.manager_stats import today as local_today
     today = local_today().isoformat()
     out: Dict[str, List[dict]] = {"paid": [], "owed": [], "future": []}
-    contracts = await tenant.contract_payments.find({"org_id": org_id, "site_id": pid}, {"_id": 0}).to_list(None)
+    from app.services import org_batch       # fix-r4-02: company-wide reads in an org batch
+    contracts = await org_batch.find_eq(tenant, "contract_payments", {"org_id": org_id, "site_id": pid}, {"_id": 0},
+                                        base={"org_id": org_id}, path="site_id", value=pid)
     in_ledger: Dict[Tuple[str, Any], float] = defaultdict(float)
     if contracts:
-        async for p in tenant.finance_payments.find(
+        for p in await org_batch.find_many(
+                tenant, "finance_payments",
                 active_payments({"org_id": org_id, "direction": "Outflow",
-                                 "contract_payment_id": {"$in": [c["id"] for c in contracts]}}), {"_id": 0}):
+                                 "contract_payment_id": {"$in": [c["id"] for c in contracts]}}), {"_id": 0},
+                base=active_payments({"org_id": org_id, "direction": "Outflow"}),
+                path="contract_payment_id", values=[c["id"] for c in contracts]):
             in_ledger[(p["contract_payment_id"], p.get("tranche_index"))] += _f(p.get("amount"))
     for c in contracts:
         for i, tr in enumerate(c.get("tranches") or []):
@@ -525,10 +543,11 @@ async def _other(tenant, org_id: str, pid: str, mat: Dict[str, Any]) -> Dict[str
     owed: List[dict] = []
     attrib: Dict[Tuple[str, str], float] = defaultdict(float)
     ops = "/projects/%s/operations" % pid
-    async for p in tenant.subcontractor_payments.find(
-            {"org_id": org_id, "project_id": pid,
-             "$or": [{"status": {"$in": PAID_STATUSES}},
-                     {"status": "reversed", "kept_amount": {"$gt": 0}}]}, {"_id": 0}):
+    from app.services import org_batch       # fix-r4-02: company-wide reads in an org batch
+    _paid = {"org_id": org_id, "$or": [{"status": {"$in": PAID_STATUSES}},
+                                       {"status": "reversed", "kept_amount": {"$gt": 0}}]}
+    for p in await org_batch.find_eq(tenant, "subcontractor_payments", {**_paid, "project_id": pid}, {"_id": 0},
+                                     base=_paid, path="project_id", value=pid):
         amt = _f(p.get("kept_amount") if p.get("status") == "reversed" else p.get("amount"))
         adv = p.get("kind") == "advance"
         paid.append(record("subcontractor_payment", p.get("id"),
@@ -537,8 +556,9 @@ async def _other(tenant, org_id: str, pid: str, mat: Dict[str, Any]) -> Dict[str
                            date=p.get("payment_date") or p.get("created_at"),
                            group="subcontractor_advance" if adv else "subcontractor"))
         attrib[("subcontractor", p.get("id"))] -= amt
-    pkgs = await tenant.subcontractor_packages.find(
-        {"org_id": org_id, "project_id": pid, "status": {"$ne": "draft"}}, {"_id": 0}).to_list(None)
+    _live = {"org_id": org_id, "status": {"$ne": "draft"}}
+    pkgs = await org_batch.find_eq(tenant, "subcontractor_packages", {**_live, "project_id": pid}, {"_id": 0},
+                                   base=_live, path="project_id", value=pid)
     for p in pkgs:
         owed.append(record("subcontractor_package", p.get("id"),
                            "Дължимо по %s %s" % (p.get("package_no") or "", p.get("title") or ""),
@@ -548,9 +568,11 @@ async def _other(tenant, org_id: str, pid: str, mat: Dict[str, Any]) -> Dict[str
     owed += tranches["owed"]
     for r in tranches["paid"]:
         attrib[("contract", r["contract_id"])] -= r["amount"]
-    others = await tenant.finance_payments.find(
+    others = await org_batch.find_eq(
+        tenant, "finance_payments",
         active_payments({"org_id": org_id, "project_id": pid, "direction": "Outflow", "category": "Други"}),
-        {"_id": 0}).to_list(None)
+        {"_id": 0}, base=active_payments({"org_id": org_id, "direction": "Outflow", "category": "Други"}),
+        path="project_id", value=pid)
     on_inv = await _other_paid_on_supplier_invoices(tenant, org_id, [p.get("id") for p in others])
     for p in others:
         amt = max(0.0, _f(p.get("amount")) - on_inv.get(p.get("id"), 0.0))
@@ -575,12 +597,18 @@ async def _other(tenant, org_id: str, pid: str, mat: Dict[str, Any]) -> Dict[str
 
 
 # ═══════════════════════════════════════════════════════════════════ pending positions
-async def _pending(tenant, org_id: str, pid: str) -> Dict[str, Any]:
-    """FLOW-008 „Drill-down на висящи позиции“ that are not a figure above."""
+async def _pending(tenant, org_id: str, pid: str,
+                   to_allocate: Optional[List[dict]] = None) -> Dict[str, Any]:
+    """FLOW-008 „Drill-down на висящи позиции“ that are not a figure above.
+
+    ``to_allocate`` — the company's „фактури за разпределяне“ when the caller already read
+    them (fix-r4-02: ``objects_cash`` reads them once, not once per object)."""
     from app.services.invoice_allocation import invoices_to_allocate
     from app.services.official_invoice import is_officially_entered
     figs: Dict[str, Any] = {}
-    unalloc = [i for i in await invoices_to_allocate(tenant, org_id)
+    if to_allocate is None:
+        to_allocate = await invoices_to_allocate(tenant, org_id)
+    unalloc = [i for i in to_allocate
                if is_officially_entered(i) and (i.get("project_id") == pid or any(
                    d.get("type") == "project" and d.get("ref_id") == pid
                    for d in i.get("header_destinations") or []))]
@@ -588,8 +616,9 @@ async def _pending(tenant, org_id: str, pid: str) -> Dict[str, Any]:
         "invoice", i["id"], i.get("invoice_no") or "—", i.get("total"),
         "/finance/invoices/%s/lines" % i["id"], date=i.get("issue_date"),
         supplier=i.get("counterparty_name")) for i in unalloc])
-    pend = await tenant.pending_expenses.find(
-        {"project_id": pid, "status": "pending_approval"}, {"_id": 0}).to_list(None)
+    from app.services import org_batch       # fix-r4-02: company-wide reads in an org batch
+    pend = await org_batch.find_eq(tenant, "pending_expenses", {"project_id": pid, "status": "pending_approval"},
+                                   {"_id": 0}, base={"status": "pending_approval"}, path="project_id", value=pid)
     figs["expenses_pending"] = figure([record(
         "pending_expense", e.get("id"), e.get("description") or e.get("supplier") or "Разход",
         e.get("amount"), "/ocr-invoices", date=e.get("created_at"), keep=True) for e in pend])
@@ -635,7 +664,8 @@ def negative_reasons(figs: Dict[str, Any], budget: Dict[str, Any], last_act_date
 
 
 # ═══════════════════════════════════════════════════════════════════ one object
-async def object_figures(tenant, org_id: str, project: Dict[str, Any]) -> Dict[str, Any]:
+async def object_figures(tenant, org_id: str, project: Dict[str, Any], *,
+                         to_allocate: Optional[List[dict]] = None) -> Dict[str, Any]:
     from app.services.project_pnl import accepted_offers
     pid = project["id"]
     offers = await accepted_offers(tenant, pid)
@@ -644,9 +674,11 @@ async def object_figures(tenant, org_id: str, project: Dict[str, Any]) -> Dict[s
     mat = await _materials(tenant, org_id, pid)
     other = await _other(tenant, org_id, pid, mat)
     figs = {**client["figs"], **labor["figs"], **mat["figs"], **other["figs"],
-            **await _pending(tenant, org_id, pid)}
+            **await _pending(tenant, org_id, pid, to_allocate)}
     _derive(figs)
-    budgets = await tenant.activity_budgets.find({"project_id": pid}, {"_id": 0}).to_list(None)
+    from app.services import org_batch       # fix-r4-02: company-wide reads in an org batch
+    budgets = await org_batch.find_eq(tenant, "activity_budgets", {"project_id": pid}, {"_id": 0},
+                                      base={}, path="project_id", value=pid)
     budget = _budgets(budgets, offers)
     attrib: Dict[Tuple[str, str], float] = defaultdict(float)
     for part in (client, labor, mat, other):
@@ -821,8 +853,12 @@ async def objects_cash(tenant, org_id: str, *, with_records: Optional[str] = Non
         {"_id": 0, "id": 1, "name": 1, "code": 1, "status": 1, "parent_project_id": 1}).sort("code", 1).to_list(None)
     rows: List[dict] = []
     attrib: Dict[Tuple[str, str], float] = defaultdict(float)
-    for p in projects:
-        data = await object_figures(tenant, org_id, p)
+    from app.services.invoice_allocation import invoices_to_allocate
+    to_allocate = await invoices_to_allocate(tenant, org_id)       # fix-r4-02: once, not per object
+    from app.services import org_batch
+    async with org_batch.org_batch(org_id):     # fix-r4-02: company-wide reads, once per request
+        figures = [await object_figures(tenant, org_id, p, to_allocate=to_allocate) for p in projects]
+    for p, data in zip(projects, figures):
         a = {k: v["amount"] for k, v in data["figs"].items()}
         for k, v in data["attrib"].items():
             attrib[k] += v

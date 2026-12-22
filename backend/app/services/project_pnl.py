@@ -20,15 +20,19 @@ async def _other_paid_on_supplier_invoices(tenant, org_id: str, payment_ids) -> 
     payment_ids = [p for p in payment_ids if p]
     if not payment_ids:
         return {}
-    allocs = await tenant.payment_allocations.find(
-        active_allocations({"org_id": org_id, "payment_id": {"$in": payment_ids}}),
-        {"_id": 0, "payment_id": 1, "invoice_id": 1, "amount_allocated": 1}).to_list(5000)
+    from app.services import org_batch       # fix-r4: one company-wide read in an org batch
+    allocs = await org_batch.find_many(
+        tenant, "payment_allocations", active_allocations({"org_id": org_id, "payment_id": {"$in": payment_ids}}),
+        {"_id": 0, "payment_id": 1, "invoice_id": 1, "amount_allocated": 1},
+        base=active_allocations({"org_id": org_id}), path="payment_id", values=payment_ids, limit=5000)
     inv_ids = sorted({a.get("invoice_id") for a in allocs if a.get("invoice_id")})
     official = set()
     if inv_ids:
-        official = {i["id"] for i in await tenant.invoices.find(
-            {"org_id": org_id, "id": {"$in": inv_ids}, "direction": "Received",
-             "status": {"$nin": list(_NOT_OFFICIAL)}}, {"_id": 0, "id": 1}).to_list(5000)}
+        _base = {"org_id": org_id, "direction": "Received", "status": {"$nin": list(_NOT_OFFICIAL)}}
+        official = {i["id"] for i in await org_batch.find_many(
+            tenant, "invoices", {"org_id": org_id, "id": {"$in": inv_ids}, "direction": "Received",
+                                 "status": {"$nin": list(_NOT_OFFICIAL)}}, {"_id": 0, "id": 1},
+            base=_base, path="id", values=inv_ids, limit=5000)}
     out: dict = {}
     for a in allocs:
         if a.get("invoice_id") in official:
@@ -42,8 +46,10 @@ async def accepted_offers(tenant, project_id: str) -> list:
     addendum A, ``client_acts.offer_family``): only the latest accepted version counts; an
     additional offer (``offer_type`` "extra") is its own scope and is added."""
     from app.services.client_acts import offer_family
-    offers = await tenant.offers.find(
-        {"project_id": project_id, "status": "Accepted"}, {"_id": 0}).to_list(None)
+    from app.services import org_batch       # fix-r4: one company-wide read in an org batch
+    offers = await org_batch.find_eq(tenant, "offers", {"project_id": project_id, "status": "Accepted"},
+                                     {"_id": 0}, base={"status": "Accepted"}, path="project_id",
+                                     value=project_id)
     out, seen = [], set()
     for o in sorted(offers, key=lambda x: (str(x.get("offer_no")), int(x.get("version") or 1))):
         if o["id"] in seen:
