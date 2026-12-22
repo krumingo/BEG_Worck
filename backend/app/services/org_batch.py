@@ -139,10 +139,17 @@ def _key(*parts: Any) -> str:
     return json.dumps(parts, sort_keys=True, default=str)
 
 
+class _FindOnly:
+    def __init__(self, find):
+        self.find = find
+
+
 def _coll(tenant, coll: str, source):
-    """The collection to read: ``source`` (e.g. a raw Master Data collection the caller scopes
-    itself) or the tenant's own ``coll``."""
-    return source if source is not None else getattr(tenant, coll)
+    """The collection to read: ``source`` (a raw Master Data collection the caller scopes
+    itself, or a ``find(query, projection)`` function) or the tenant's own ``coll``."""
+    if source is None:
+        return getattr(tenant, coll)
+    return source if hasattr(source, "find") else _FindOnly(source)
 
 
 async def _company_read(tenant, b: OrgBatch, coll: str, base: Dict[str, Any],

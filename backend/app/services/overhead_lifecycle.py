@@ -342,7 +342,8 @@ async def _read_current_pointers(tenant) -> Dict[str, str]:
 
 
 async def current_allocations(tenant, flt: Dict[str, Any],
-                              projection: Optional[Dict[str, Any]] = None) -> list:
+                              projection: Optional[Dict[str, Any]] = None, *,
+                              by_project: Optional[str] = None) -> list:
     """OH74-03/05: the CURRENT allocation rows matching ``flt`` — the one rule every reader
     (project P&L, financial results, snapshot detail, /overhead/allocations, full_cost,
     profit views) follows.
@@ -356,15 +357,23 @@ async def current_allocations(tenant, flt: Dict[str, Any],
     A row is current when its period has a pointer (as read above) and the row is in that
     batch; for a period without a pointer (legacy data), a row without a batch id. A staged
     row (batch id, not published in the pointers read) is never current."""
-    current = await _read_current_pointers(tenant)
+    from app.services import org_batch       # fix-r4-03: in an org batch, company-wide reads
+    # the pointers FIRST (OH74-05) — in a batch once, before the batch's one read of the rows
+    current = await org_batch.memo(tenant.org_id, ("overhead_pointers",),
+                                   lambda: _read_current_pointers(tenant))
     proj = None
     if projection is not None:
         proj = {**projection, "_id": 0, "overhead_snapshot_id": 1, "allocation_batch_id": 1}
-    rows = await tenant.project_overhead_allocations.find(flt, proj or {"_id": 0}).to_list(None)
+    if by_project is not None and flt == {"org_id": tenant.org_id, "project_id": by_project}:
+        rows = await org_batch.find_eq(tenant, "project_overhead_allocations", flt, proj or {"_id": 0},
+                                       base={"org_id": tenant.org_id}, path="project_id", value=by_project)
+    else:
+        rows = await tenant.project_overhead_allocations.find(flt, proj or {"_id": 0}).to_list(None)
     sids = sorted({r.get("overhead_snapshot_id") for r in rows if r.get("overhead_snapshot_id")})
-    snaps = await tenant.overhead_snapshots.find(
-        {"id": {"$in": sids}}, {"_id": 0, "id": 1, "period_start": 1, "period_end": 1}
-    ).to_list(None) if sids else []
+    snaps = await org_batch.find_many(
+        tenant, "overhead_snapshots", {"id": {"$in": sids}},
+        {"_id": 0, "id": 1, "period_start": 1, "period_end": 1}, base={}, path="id", values=sids
+    ) if sids else []
     pkey_of = {s["id"]: period_key(s["period_start"], s["period_end"])
                for s in snaps if s.get("period_start") and s.get("period_end")}
     period_of = {s["id"]: (s.get("period_start"), s.get("period_end")) for s in snaps}
@@ -395,12 +404,16 @@ async def project_overhead_current(tenant, project_id: str) -> Dict[str, Any]:
     "преизчислява се" — for every month the project has NO current OH-01 allocation
     covering; once an OH-01 allocation covers that month, the legacy figure is out. Read
     only: nothing is written, nothing deleted (no backfill needed)."""
-    rows = await current_allocations(tenant, {"org_id": tenant.org_id, "project_id": project_id})
+    rows = await current_allocations(tenant, {"org_id": tenant.org_id, "project_id": project_id},
+                                     by_project=project_id)
     covered = [((r.get("period_start") or "")[:7], (r.get("period_end") or "")[:7])
                for r in rows if r.get("period_start")]
-    legacy = await tenant.project_overhead_alloc.find(
-        {"org_id": tenant.org_id, "project_id": project_id},
-        {"_id": 0, "period": 1, "allocated_amount": 1}).to_list(None)
+    from app.services import org_batch       # fix-r4-03: in an org batch, one read for the company
+    legacy = await org_batch.find_eq(
+        tenant, "legacy_overhead", {"org_id": tenant.org_id, "project_id": project_id},
+        {"_id": 0, "period": 1, "allocated_amount": 1}, base={"org_id": tenant.org_id},
+        path="project_id", value=project_id,
+        source=lambda q, p: tenant.project_overhead_alloc.find(q, p))
     for lg in legacy:
         month = (lg.get("period") or "")[:7]
         if not month or any(a <= month <= b for a, b in covered):

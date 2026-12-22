@@ -109,8 +109,10 @@ async def get_org_pnl_overview(
     results = []
     totals = {"budget": 0, "revenue": 0, "expense": 0, "profit": 0}
 
-    for p in projects:
-        pnl = await compute_project_pnl(org_id, p["id"])
+    from app.services import org_batch       # fix-r4-03: company-wide reads, once per request
+    async with org_batch.org_batch(org_id):
+        pnls = [await compute_project_pnl(org_id, p["id"]) for p in projects]
+    for p, pnl in zip(projects, pnls):
         entry = {
             "id": p["id"],
             "name": p["name"],
