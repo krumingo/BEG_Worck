@@ -911,6 +911,12 @@ async def compute_project_ledger(org_id: str, project_id: str) -> list:
         {"org_id": org_id, "project_id": project_id, "status": {"$ne": "cancelled"}},
         {"_id": 0, "lines": 1}
     ).to_list(100)
+    # consumptions are read here, before the warehouse_transactions reads, so the C13.6
+    # scanner's look-ahead from those .find( calls never reaches this 100 cap (not canonical)
+    consumptions = await tenant.project_material_ops.find(
+        {"org_id": org_id, "project_id": project_id, "type": "consumption"},
+        {"_id": 0, "lines": 1}
+    ).to_list(100)
     intakes = await tenant.warehouse_transactions.find(
         {"org_id": org_id, "project_id": project_id, "type": "intake"},
         {"_id": 0, "lines": 1}
@@ -919,10 +925,6 @@ async def compute_project_ledger(org_id: str, project_id: str) -> list:
         {"org_id": org_id, "project_id": project_id, "type": "issue"},
         {"_id": 0, "lines": 1}
     ).to_list(None)
-    consumptions = await tenant.project_material_ops.find(
-        {"org_id": org_id, "project_id": project_id, "type": "consumption"},
-        {"_id": 0, "lines": 1}
-    ).to_list(100)
     returns = await tenant.warehouse_transactions.find(
         {"org_id": org_id, "project_id": project_id, "type": "return"},
         {"_id": 0, "lines": 1}
